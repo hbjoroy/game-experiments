@@ -1,0 +1,110 @@
+# paros
+
+> A third-person stroll through Parikia, Paros: the real town from OpenStreetMap, free-running
+> over whitewashed rooftops, and the people who slowly get to know you.
+
+**Status:** prototype (first vertical slice) · **Targets:** web (wasm + three.js)
+
+## Goal
+
+You are a part-time resident who arrives in Parikia for the summer. The long arc is getting to know the
+town and its people. Later layers (stories, seasons, more of the island) will be added on top.
+
+The question for this first slice: **can we build a believable Parikia from real map data and move through
+it the way open-world games do (jog, sprint, climb, leap from roof to roof), on a clean functional core?**
+Done means: the real street layout and buildings, a playable character with parkour movement, a few locals
+to talk to, and places to discover. All of that is in this slice.
+
+## Run
+
+```bash
+cargo test --workspace                 # rules (movement, conversations, discovery, real-map sanity)
+npm install && npm run dev             # browser (forwards to web/)
+```
+
+Controls: **WASD** move (camera-relative) · **mouse** look (click to capture) · **wheel** zoom ·
+**Shift** free-run (run up walls, vault, leap off roof edges) · **Space** jump / kick off a wall ·
+**X** let go of a wall · **E** talk / continue · **C** walk ↔ jog · **J** journal. Gamepad: left stick,
+right stick, A jump, X talk, B let go, RT sprint.
+
+Development URL parameters: `?play` skips the title, and `?at=kastro` (any place id from
+`assets/source/story.json`) or `?at=-80,10` (metres east, north of the origin) starts you somewhere else.
+
+Regenerate the world after changing the map extract or the story:
+
+```bash
+python3 assets/scripts/osm_to_world.py --preview /tmp/parikia.png   # stdlib only; --preview needs Pillow
+```
+
+## Structure
+
+- `assets/source/parikia.osm.gz` — raw OpenStreetMap extract of central Parikia (bbox in the script)
+- `assets/source/story.json` — hand-written places, people and their lines, in real lat/lon
+- `assets/scripts/osm_to_world.py` — OSM + story → `assets/export/world.json` (local metres, x east / y north)
+- `crates/core` — pure rules, no I/O:
+  - `world.rs` — loads `world.json`: terrain raster (sea / land / pier), buildings with a spatial index
+  - `geom.rs` — point-in-polygon and circle push-out against building footprints
+  - `movement.rs` — the body: `Grounded{gait} | Airborne | Climbing | Mantling | Swimming`
+  - `social.rs` — conversations, familiarity (`Stranger → Acquainted → Friend`), discovering places
+  - `rules.rs` — `update(&World, State, Event) -> (State, Vec<Effect>)`; `view.rs` — HUD prompt
+- `crates/web` — wasm-bindgen `Game` (owns `World` + `State`, fixed 60 Hz step, render interpolation)
+- `web/src` — three.js client: `render/town.ts` (meshes from world.json), `render/environment.ts`
+  (sky, sun, sea), `render/character.ts` (procedural people), `render/textures.ts` (procedural
+  textures), `camera.ts`, `input.ts`, `hud.ts`, `main.ts`
+
+## Decisions
+
+- 2026-12-06 — Started from `templates/rust-game`, **web only** (`--no-native`). The goal is "as photo-real as
+  feasible" 3D. three.js (PBR, image-based lighting, a reflective water shader, a huge ecosystem of glTF
+  tooling) gets much further than macroquad, and the core stays portable if a bevy/Godot shell is wanted later.
+- 2026-12-06 — **Real map from OpenStreetMap** (ODbL, attribution shown in-game and here). An offline Python
+  converter, not runtime fetching: the build is reproducible, the game works offline, and core never does I/O.
+  The raw extract is committed (gzipped, 170 kB) so `world.json` can always be regenerated.
+- 2026-12-06 — **Land comes from buildings and paths, not only the coastline.** The OSM coastline around Parikia
+  is a coarse import that cuts through the old town. Land = inside the coastline, *or* near a building or a path,
+  then a morphological close, with enclosed "lakes" filled in. Stored as a 2 m run-length raster (sea/land/pier)
+  that both the rules and the renderer use.
+- 2026-12-06 — **Building heights are invented, deterministically.** OSM has levels for only about 20 of the 406
+  buildings. Houses get 1 or 2 storeys (3.1 m each + a parapet), picked by hashing the OSM way id, so heights
+  never shift between runs. Churches and the windmill get fixed heights.
+- 2026-12-06 — **Movement modelled on open-world parkour games.** Jog by default. Sprint is "high profile": run
+  into a wall to climb it, pull up over the top, leap automatically off roof edges, grab ledges in the air. Low
+  walls (≤ 1.5 m) are vaulted at a jog. Parikia's flat, packed roofs suit this well. Collision is 2D (circle
+  vs footprint polygons) plus heights: no physics engine is needed for prisms.
+- 2026-12-06 — **`World` is separate from `State`.** The map is immutable and big, so `update` takes `&World`
+  and the state stays small, cheap to clone and deterministic (proptests check walls and determinism).
+- 2026-12-06 — **Procedural people and textures for now.** No licensed photo-real character assets are available
+  offline here. People are jointed bodies with PBR skin (a sheen stands in for subsurface scattering) and
+  hand-tuned gait cycles. Plaster, flagstones and sea normals are generated on canvases. Everything sits behind
+  small interfaces (`Character`, `Pose`) so real assets can drop in. See "Towards photo-real" below.
+- 2026-12-06 — **Morning light.** The sun sits low in the east-south-east, so walking from home into the old town
+  (westwards) shows sunlit facades. The scene's sky-based ambient light is kept low, so the sun casts readable shadows.
+- 2026-12-06 — The player's home is the "Villa Bjorøy" point that is on the OpenStreetMap map near the north
+  beach road. Change `home` in `story.json` to move it.
+- 2026-12-06 — The locals (Despina, Stelios, Eleni, Manolis, Sofia) are fictional and not tied to real businesses.
+
+## Towards photo-real
+
+1. **People**: replace `render/character.ts` with a glTF loader behind the same `Character` interface. Candidates:
+   MakeHuman/MPFB2 (CC0 bodies, Blender add-on), Reallusion Character Creator (commercial, very realistic), or
+   scanned assets. Retarget Mixamo-style clips (`Idle`, `Walk`, `Run`, `Sprint`, `Climb`, `Mantle`, `Jump`,
+   `Swim`, `Talk`) and map them from `Pose`. Add skin subsurface (`MeshPhysicalMaterial` transmission/thickness
+   or a custom SSS pass) and hair cards.
+2. **Buildings**: a Blender (or Houdini) step that turns footprints into detailed Cycladic houses: rounded
+   parapets, stair-cases, door frames, balconies, bougainvillea. Bake to `.glb` per town block with KTX2
+   textures. Use photographed plaster and stone materials, not procedural ones.
+3. **Rendering**: post-processing (SSAO/GTAO, bloom, colour grading), cascaded shadows, baked or probe GI, and
+   time-of-day.
+4. **Terrain**: real elevation (Copernicus/SRTM DEM). The Kastro sits on a small hill.
+
+## Ideas / next steps
+
+- Bake textures offline (or in a worker): they take about 2 s on the main thread at startup.
+- Fishing boats (caïques) in the marina, café tables on the square, trees and bougainvillea, cats.
+- Day/night cycle and time as an input to core: shops open and close, people move between places on schedules.
+- People who remember what you talked about; small favours and errands as the first "quests".
+- Save/load (serialise `Explore`; `World` is regenerated from `world.json`).
+- Fast travel to discovered places (`Event::Teleport` already exists as a development aid).
+- Audio: footsteps per surface, sea, cicadas, church bells; effects already come out of core (`Jumped`, `Landed`, `Splashed` …).
+- Expand the map: the rest of Parikia, then Naoussa and Lefkes. Raise the bbox in `osm_to_world.py` once the
+  renderer streams town blocks.

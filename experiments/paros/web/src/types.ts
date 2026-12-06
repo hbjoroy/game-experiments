@@ -1,0 +1,148 @@
+// Mirrors of the Rust core types as discriminated unions.
+// Keep in sync with crates/core/src/{model,view,world}.rs (or generate with `tsify` when this grows).
+
+export type Vec2 = readonly [number, number];
+export type Vec3 = readonly [number, number, number];
+
+// --- core state (crates/core/src/model.rs) ------------------------------------------------------
+
+export type Gait = "Idle" | "Walk" | "Run" | "Sprint";
+export type Pace = "Walk" | "Run" | "Sprint";
+export type Familiarity = "Stranger" | "Acquainted" | "Friend";
+
+export type Motion =
+  | { readonly kind: "Grounded"; readonly gait: Gait }
+  | { readonly kind: "Airborne"; readonly velZ: number }
+  | { readonly kind: "Climbing"; readonly normal: Vec2; readonly top: number }
+  | { readonly kind: "Mantling"; readonly from: Vec3; readonly to: Vec3; readonly t: number }
+  | { readonly kind: "Swimming" };
+
+export type Player = {
+  readonly pos: Vec3;
+  readonly vel: Vec2;
+  readonly heading: number;
+  readonly motion: Motion;
+};
+
+export type Activity =
+  | { readonly kind: "Roaming" }
+  | { readonly kind: "Talking"; readonly person: number; readonly line: number };
+
+export type Explore = {
+  readonly player: Player;
+  readonly activity: Activity;
+  readonly familiarity: readonly Familiarity[];
+  readonly journal: readonly number[];
+};
+
+export type Phase = { readonly kind: "Title" } | ({ readonly kind: "Exploring" } & Explore);
+
+export type Prompt =
+  | { readonly kind: "Nothing" }
+  | { readonly kind: "Talk"; readonly person: number }
+  | { readonly kind: "Continue"; readonly person: number };
+
+export type View = { readonly phase: Phase; readonly prompt: Prompt };
+
+export type GameEvent =
+  | { readonly kind: "Tick"; readonly dt: number }
+  | { readonly kind: "Move"; readonly x: number; readonly y: number; readonly pace: Pace }
+  | { readonly kind: "Jump" }
+  | { readonly kind: "Drop" }
+  | { readonly kind: "Interact" }
+  | { readonly kind: "Start" }
+  | { readonly kind: "Teleport"; readonly x: number; readonly y: number };
+
+export type Effect =
+  | { readonly kind: "Started" }
+  | { readonly kind: "Jumped" }
+  | { readonly kind: "Landed"; readonly speed: number }
+  | { readonly kind: "StartedClimbing" }
+  | { readonly kind: "Splashed" }
+  | { readonly kind: "Discovered"; readonly place: number }
+  | { readonly kind: "ConversationStarted"; readonly person: number }
+  | { readonly kind: "ConversationEnded"; readonly person: number; readonly familiarity: Familiarity };
+
+// --- world.json (assets/scripts/osm_to_world.py) --------------------------------------------
+
+export type BuildingKind = "House" | "Church" | "Windmill" | "Castle";
+
+export type Building = {
+  readonly id: number;
+  readonly kind: BuildingKind;
+  readonly height: number;
+  readonly footprint: readonly Vec2[];
+  readonly name?: string;
+};
+
+export type PathKind = "Road" | "Street" | "Alley" | "Steps";
+
+export type Path = {
+  readonly id: number;
+  readonly kind: PathKind;
+  readonly width: number;
+  readonly points: readonly Vec2[];
+  readonly name?: string;
+};
+
+export type PierShape =
+  | { readonly kind: "Area"; readonly polygon: readonly Vec2[] }
+  | { readonly kind: "Line"; readonly points: readonly Vec2[]; readonly width: number };
+
+export type Pier = { readonly id: number; readonly kind: "Pier" | "Breakwater"; readonly shape: PierShape };
+
+export type Terrain = {
+  readonly cell: number;
+  readonly origin: Vec2;
+  readonly cols: number;
+  readonly rows: number;
+  readonly runs: readonly (readonly number[])[];
+};
+
+export type Place = {
+  readonly id: string;
+  readonly name: string;
+  readonly nameEl: string;
+  readonly pos: Vec2;
+  readonly radius: number;
+  readonly blurb: string;
+};
+
+export type Build = "Slight" | "Lean" | "Stocky";
+
+export type Look = {
+  readonly skin: string;
+  readonly hair: string;
+  readonly top: string;
+  readonly bottom: string;
+  readonly build: Build;
+  readonly height: number;
+};
+
+export type Person = {
+  readonly id: string;
+  readonly name: string;
+  readonly role: string;
+  readonly pos: Vec2;
+  readonly facing: number;
+  readonly look: Look;
+  readonly lines: { readonly stranger: readonly string[]; readonly acquainted: readonly string[]; readonly friend: readonly string[] };
+};
+
+export type WorldData = {
+  readonly attribution: string;
+  readonly bounds: { readonly min: Vec2; readonly max: Vec2 };
+  readonly terrain: Terrain;
+  readonly buildings: readonly Building[];
+  readonly paths: readonly Path[];
+  readonly piers: readonly Pier[];
+  readonly places: readonly Place[];
+  readonly people: readonly Person[];
+  readonly spawn: { readonly name: string; readonly pos: Vec2; readonly facing: number };
+};
+
+export const SEA_LEVEL = -0.7;
+
+export const assertNever = (value: never): never => {
+  throw new Error(`Unhandled variant: ${JSON.stringify(value)}`);
+};

@@ -1,0 +1,30 @@
+//! Pure game rules for `paros`: a stroll through Parikia built on real OpenStreetMap data.
+//!
+//! The contract: load a [`World`] once, [`init`] a [`State`], feed it [`Event`]s through
+//! [`update`], and let the shell carry out the returned [`Effect`]s. No I/O, no clock, no
+//! global RNG.
+
+mod clock;
+mod geom;
+mod model;
+pub mod movement;
+mod rng;
+mod rules;
+pub mod social;
+mod view;
+mod world;
+
+#[cfg(test)]
+mod tests;
+
+pub use clock::{FixedStep, fixed_steps};
+pub use model::{
+    Activity, Effect, Event, Explore, Familiarity, Gait, Intent, Motion, Pace, Phase, Player, State,
+};
+pub use rng::Rng;
+pub use rules::{init, start, update, update_all};
+pub use view::{Prompt, View, view};
+pub use world::{
+    Building, BuildingKind, Ground, Lines, Person, PersonId, Place, PlaceId, SEA_LEVEL, Spawn,
+    World, WorldError,
+};
