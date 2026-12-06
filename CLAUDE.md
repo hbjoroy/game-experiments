@@ -76,6 +76,16 @@ npm install && npm run dev                               # web client (root pack
 | `assets-pipeline` | Blender, Godot, glTF, textures, audio |
 | `check` | Before committing; verifying an experiment builds and runs |
 
+## Branches and sessions
+
+- `main` is the shared base and GitHub's default branch: always buildable, holds every experiment.
+- Each Claude session works on its own branch (`claude/...`) created from `main`, usually one
+  session per experiment. When a chunk of work is done, merge it into `main` with a pull request
+  so the next session starts from it.
+- Switching experiments: start a new session and point it at the experiment's README
+  ("continue <name>, read its README first"). The README's Decisions and Ideas sections are the
+  hand-over notes, so keep them current before ending a session.
+
 ## Conventions
 
 - Commit messages: imperative, prefixed with the experiment name, e.g. `orbit: add gravity wells`.
