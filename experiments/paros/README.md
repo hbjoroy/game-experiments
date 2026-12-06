@@ -1,0 +1,201 @@
+# paros
+
+> A third-person stroll through Parikia, Paros: the real town from OpenStreetMap, free-running
+> over whitewashed rooftops, and the people who slowly get to know you.
+
+**Status:** prototype (first vertical slice) · **Targets:** web (wasm + three.js)
+
+## Goal
+
+You are a part-time resident who arrives in Parikia for the summer. The long arc is getting to know the
+town and its people. Later layers (stories, seasons, more of the island) will be added on top.
+
+The question for this first slice: **can we build a believable Parikia from real map data and move through
+it the way open-world games do (jog, sprint, climb, leap from roof to roof), on a clean functional core?**
+Done means: the real street layout and buildings, a playable character with parkour movement, a few locals
+to talk to, and places to discover. All of that is in this slice.
+
+## Run
+
+```bash
+cargo test --workspace                 # rules (movement, conversations, discovery, real-map sanity)
+npm install && npm run dev             # browser (forwards to web/)
+```
+
+Controls: **WASD** move (camera-relative) · **mouse** look (click to capture) · **wheel** zoom ·
+**Shift** free-run (run up walls, vault, leap off roof edges) · **Space** jump / kick off a wall ·
+**X** let go of a wall · **E** talk / continue · **C** walk ↔ jog · **J** journal. Gamepad: left stick,
+right stick, A jump, X talk, B let go, RT sprint.
+
+Development URL parameters: `?play` skips the title, and `?at=kastro` (any place id from
+`assets/source/story.json`) or `?at=-80,10` (metres east, north of the origin) starts you somewhere else.
+
+Regenerate the world after changing the map extract or the story:
+
+```bash
+python3 assets/scripts/osm_to_world.py --preview /tmp/parikia.png   # stdlib only; --preview needs Pillow
+```
+
+Street textures (CC0 photo scans, see "Street reference" below) are committed in `assets/export/textures/`.
+To rebuild them (downloads the source scans into an ignored cache; needs Pillow):
+
+```bash
+python3 assets/scripts/make_textures.py
+```
+
+The elevation tiles are committed in `assets/source/dem/`. To fetch them again (or more tiles after widening the bbox):
+
+```bash
+curl -o assets/source/dem/terrarium-15-18672-12744.png https://s3.amazonaws.com/elevation-tiles-prod/terrarium/15/18672/12744.png
+```
+
+```bash
+curl -o assets/source/dem/terrarium-15-18673-12744.png https://s3.amazonaws.com/elevation-tiles-prod/terrarium/15/18673/12744.png
+```
+
+## Structure
+
+- `assets/source/parikia.osm.gz` — raw OpenStreetMap extract of central Parikia (bbox in the script)
+- `assets/source/dem/` — Terrain Tiles elevation (Terrarium PNGs, zoom 15) covering the bbox
+- `assets/source/story.json` — hand-written places, people and their lines, in real lat/lon
+- `assets/scripts/make_textures.py` — CC0 scans → `assets/export/textures/` (lane flags with lime joints, asphalt, concrete)
+- `assets/scripts/osm_to_world.py` — OSM + story → `assets/export/world.json` (local metres, x east / y north)
+- `crates/core` — pure rules, no I/O:
+  - `world.rs` — loads `world.json`: terrain raster (sea / pier / land by cover: paved, scrub, grass, sand, wood), elevation grid (`land_height`), buildings with a spatial index
+  - `geom.rs` — point-in-polygon and circle push-out against building footprints
+  - `movement.rs` — the body: `Grounded{gait} | Airborne | Climbing | Mantling | Swimming`
+  - `social.rs` — conversations, familiarity (`Stranger → Acquainted → Friend`), discovering places
+  - `rules.rs` — `update(&World, State, Event) -> (State, Vec<Effect>)`; `view.rs` — HUD prompt
+- `crates/web` — wasm-bindgen `Game` (owns `World` + `State`, fixed 60 Hz step, render interpolation)
+- `web/src` — three.js client: `render/town.ts` (meshes from world.json), `render/ground.ts` (land
+  surface with cover blending), `render/vegetation.ts` (bushes, stones, pines, olives), `render/streets.ts` (paving, kerbs, markings,
+  stairs), `render/shore.ts` (seafront boulders), `render/scans.ts` (photo-scan textures), `render/environment.ts`
+  (sky, sun, sea), `render/character.ts` (procedural people), `render/textures.ts` (procedural
+  textures), `camera.ts`, `input.ts`, `hud.ts`, `main.ts`
+
+## Decisions
+
+- 2026-12-06 — Started from `templates/rust-game`, **web only** (`--no-native`). The goal is "as photo-real as
+  feasible" 3D. three.js (PBR, image-based lighting, a reflective water shader, a huge ecosystem of glTF
+  tooling) gets much further than macroquad, and the core stays portable if a bevy/Godot shell is wanted later.
+- 2026-12-06 — **Real map from OpenStreetMap** (ODbL, attribution shown in-game and here). An offline Python
+  converter, not runtime fetching: the build is reproducible, the game works offline, and core never does I/O.
+  The raw extract is committed (gzipped, 170 kB) so `world.json` can always be regenerated.
+- 2026-12-06 — **Land comes from buildings and paths, not only the coastline.** The OSM coastline around Parikia
+  is a coarse import that cuts through the old town. Land = inside the coastline, *or* near a building or a path,
+  then a morphological close, with enclosed "lakes" filled in. Stored as a 2 m run-length raster (sea/land/pier)
+  that both the rules and the renderer use.
+- 2026-12-06 — **Building heights are invented, deterministically.** OSM has levels for only about 20 of the 406
+  buildings. Houses get 1 or 2 storeys (3.1 m each + a parapet), picked by hashing the OSM way id, so heights
+  never shift between runs. Churches and the windmill get fixed heights.
+- 2026-12-06 — **Movement modelled on open-world parkour games.** Jog by default. Sprint is "high profile": run
+  into a wall to climb it, pull up over the top, leap automatically off roof edges, grab ledges in the air. Low
+  walls (≤ 1.5 m) are vaulted at a jog. Parikia's flat, packed roofs suit this well. Collision is 2D (circle
+  vs footprint polygons) plus heights: no physics engine is needed for prisms.
+- 2026-12-06 — **`World` is separate from `State`.** The map is immutable and big, so `update` takes `&World`
+  and the state stays small, cheap to clone and deterministic (proptests check walls and determinism).
+- 2026-12-06 — **Procedural people and textures for now.** No licensed photo-real character assets are available
+  offline here. People are jointed bodies with PBR skin (a sheen stands in for subsurface scattering) and
+  hand-tuned gait cycles. Plaster, flagstones and sea normals are generated on canvases. Everything sits behind
+  small interfaces (`Character`, `Pose`) so real assets can drop in. See "Towards photo-real" below.
+- 2026-12-06 — **Morning light.** The sun sits low in the east-south-east, so walking from home into the old town
+  (westwards) shows sunlit facades. The scene's sky-based ambient light is kept low, so the sun casts readable shadows.
+- 2026-12-06 — The player's home is the "Villa Bjorøy" point that is on the OpenStreetMap map near the north
+  beach road. Change `home` in `story.json` to move it.
+- 2026-12-06 — **Real topography from Terrain Tiles** (Mapzen/AWS open data, Terrarium PNGs; SRTM and EU-DEM
+  © Copernicus underneath, about 30 m real resolution). The converter samples it bilinearly onto a 4 m grid, smooths
+  it lightly and stores it in `world.json` as base64 u16 centimetres. Core and renderer interpolate it identically
+  (`World::land_height`, `render/terrain.ts`). Sea level is z = 0. The DEM is too coarse to find the shoreline, so
+  the terrain raster still decides land vs sea and land is clamped to ≥ 0.9 m (quay height). Heights range 0.9 to
+  ~40 m inside the bbox, rising south-east behind the town. Walking follows the ground (snap tolerance grows with
+  speed × slope), so climbing stays a wall-only thing.
+- 2026-12-06 — **Buildings are seated on the slope**, not on a flat plinth: walls start 0.5 m below the lowest
+  footprint corner, and the roof is at max(mean ground + height, highest corner + 2.4 m), so the uphill wall
+  never shrinks to nothing. `Building.height` became `top` (absolute roof z).
+- 2026-12-06 — **Land cover from OpenStreetMap, inferred where untagged.** OSM tags only a few areas here (a park,
+  grassland, the pine grove by Ekatontapiliani, the beach, squares and car parks), so: tagged areas win (smallest
+  last); untagged land within 7 m of a building or next to a path is paved town ground; everything else is
+  phrygana scrub. Paths through parks and groves stay worn ground. The terrain raster's land value now carries the
+  cover (1 paved, 3 scrub, 4 grass, 5 sand, 6 wood; 0 sea and 2 pier unchanged) and core models it as
+  `Ground::Land(Cover)`. Beaches count as land even where the coarse coastline says sea.
+- 2026-12-06 — **Ground is one mesh with per-vertex cover weights** (blurred over neighbouring cells for soft
+  edges) and a patched `MeshStandardMaterial` that blends five procedural textures, each sampled at two scales to
+  hide tiling. Bushes and stones are hashed per cell (deterministic) and, like the trees, instanced in 128 m tiles so the camera culls them.
+  Only trees cast shadows; the ~15 000 bushes don't.
+- 2026-12-06 — **Trees are solid.** The converter plants pines (in the grove) and olives (parks, grassland, the odd
+  one on the hills) by hashing cell indices, keeping 2 m clear of buildings, people and home, and writes them to
+  `world.json` as `trees`. Core reads them into their own spatial index and pushes the player off each trunk
+  circle, up to a trunk height per kind (pine 4.5 m, olive 1.8 m: you can jump or leap from a roof over an olive's
+  trunk, into its crown). The renderer draws exactly that list, with trunk geometry sized to the collision radius.
+  Bushes and stones stay renderer-only scenery you walk through.
+- 2026-12-06 — **Streets follow photos of the real town.** Openly licensed Wikimedia Commons photos of Parikia
+  (see "Street reference") were studied for what each kind of street is paved with; the Hellenic Cadastre
+  orthophoto was viewed for layout. Neither is committed or redistributed: they are references only (the
+  orthophoto is watermarked). Each path now carries `surface` (OSM `surface`, else a default per kind: lanes,
+  steps and squares → Flagstone, side streets → Concrete, through roads → Asphalt), `sidewalk` (OSM tags, main
+  roads default to both sides, dropped on the side facing the sea) and `markings` (secondary/tertiary roads).
+- 2026-12-06 — **Photo-scanned CC0 textures instead of procedural ones for streets** (Poly Haven:
+  `stone_tiles_02`, `asphalt_04`, `brushed_concrete_03`). Parikia's whitewashed joints don't exist as a scan, so
+  `make_textures.py` finds the joints in the stone scan's height map (valleys after a high-pass, small pits
+  dropped), widens them and paints them with lime, tinting the slabs to the blue-grey seen in the photos.
+  Sources are downloaded into an ignored cache; only the processed 1k JPEGs (~2 MB) are committed. Town ground
+  (squares, yards) uses the same flags, so lanes and squares match.
+- 2026-12-06 — **Street geometry:** strips have UVs running along the street (flags and lines follow it),
+  lined roads get faded edge and dashed centre lines in the shader, main roads get flag pavements behind a
+  limewashed kerb (raised only 10 cm: core still stands you on the terrain), steps are real treads with
+  whitewashed nosings, and the open shore gets a bank of boulders like Akti Poseidonos (not near quays or
+  beaches). The town mask is now closed by 14 m, so squares enclosed by buildings are paved, not scrub.
+- 2026-12-06 — The locals (Despina, Stelios, Eleni, Manolis, Sofia) are fictional and not tied to real businesses.
+- 2026-12-06 — **Published on https://games.bjoroy.me/paros/** (listed in `site/games.json`): merging to `main`
+  rebuilds and deploys it. Keep asset URLs relative (Vite imports, `base: "./"`), since it is served under `/paros/`.
+
+## Street reference
+
+Openly licensed photos used as visual reference (not redistributed), all on Wikimedia Commons:
+`Alley_in_Parikia,_Paros.075858.jpg`, `Alley_near_Kastro,_Paroikia,_Paros,_075820.jpg`,
+`Alley_behind_the_Kastro,_Paroikia,_Paros,_080387.jpg`, `Alleyway_in_Parikia_with_staircase,_130537.jpg`,
+`External_staircases,_Parikia,_Paros,_113621.jpg`, `Remnants_of_the_ancient_world_in_a_walkway,_Paroikia,_Paro22.jpg`
+(lanes, flags, steps), `20221101_439/441/443/437/489_Paros.jpg` (port road, Agios Nikolaos square, seafront
+Akti Poseidonos), `20230506_Paros315.jpg` (paved terrace). What they show, and what the game now does:
+
+- Old-town lanes 2–4 m wide: irregular grey-blue slate/marble flags, 40–80 cm, with 5–10 cm lime joints → `lane` texture.
+- External stairs and steps: whitewashed treads and nosings → stair geometry with lime nosings.
+- Port road and squares: asphalt beside flag pavements; Agios Nikolaos square is flags with white joints.
+- Seafront: pale asphalt road, parking strip, palms and a bank of white boulders above the water → `shore.ts`
+  (palms are still missing).
+- Side streets: patched concrete → `concrete` texture.
+
+Textures: CC0 from [Poly Haven](https://polyhaven.com) — Stone Tiles 02 (Charlotte Baglioni), Asphalt 04
+(Jenelle van Heerden, Sergej Majboroda), Brushed Concrete 03 (Amal Kumar). CC0 needs no attribution; it is
+given anyway.
+
+## Towards photo-real
+
+1. **People**: replace `render/character.ts` with a glTF loader behind the same `Character` interface. Candidates:
+   MakeHuman/MPFB2 (CC0 bodies, Blender add-on), Reallusion Character Creator (commercial, very realistic), or
+   scanned assets. Retarget Mixamo-style clips (`Idle`, `Walk`, `Run`, `Sprint`, `Climb`, `Mantle`, `Jump`,
+   `Swim`, `Talk`) and map them from `Pose`. Add skin subsurface (`MeshPhysicalMaterial` transmission/thickness
+   or a custom SSS pass) and hair cards.
+2. **Buildings**: a Blender (or Houdini) step that turns footprints into detailed Cycladic houses: rounded
+   parapets, stair-cases, door frames, balconies, bougainvillea. Bake to `.glb` per town block with KTX2
+   textures. Use photographed plaster and stone materials, not procedural ones.
+3. **Rendering**: post-processing (SSAO/GTAO, bloom, colour grading), cascaded shadows, baked or probe GI, and
+   time-of-day.
+4. **Terrain**: plants are simple blobs. Swap in scanned or SpeedTree-style glTF bushes and pines behind
+   `render/vegetation.ts`, add dry-stone terrace walls (OSM `barrier=wall` where mapped) and a finer DEM (Greek
+   Cadastre 5 m) for the small Kastro rise the 30 m data smooths away.
+
+## Ideas / next steps
+
+- Bake textures offline (or in a worker): they take about 2 s on the main thread at startup.
+- Seafront palms and tamarisks along Akti Poseidonos; parked cars and scooters; the whitewashed base
+  strip on house walls; drainage channels down the middle of some lanes.
+- Pavements and kerbs in core (stand on them, step up) once the rules know about paths.
+- Fishing boats (caïques) in the marina, café tables on the square, trees and bougainvillea, cats.
+- Day/night cycle and time as an input to core: shops open and close, people move between places on schedules.
+- People who remember what you talked about; small favours and errands as the first "quests".
+- Save/load (serialise `Explore`; `World` is regenerated from `world.json`).
+- Fast travel to discovered places (`Event::Teleport` already exists as a development aid).
+- Audio: footsteps per surface (`Ground::Land(Cover)` is ready for it), sea, cicadas, church bells; effects already come out of core (`Jumped`, `Landed`, `Splashed` …).
+- Expand the map: the rest of Parikia, then Naoussa and Lefkes. Raise the bbox in `osm_to_world.py` once the
+  renderer streams town blocks.

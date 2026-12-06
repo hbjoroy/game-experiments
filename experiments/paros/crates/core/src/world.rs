@@ -1,0 +1,556 @@
+//! The static world of Parikia: terrain, buildings, places and people.
+//!
+//! Loaded once from `assets/export/world.json` (generated from OpenStreetMap by
+//! `assets/scripts/osm_to_world.py`) and never changed by the rules. Coordinates are metres:
+//! `x` east, `y` north, `z` up, origin near the harbour.
+
+use glam::Vec2;
+use serde::{Deserialize, Serialize};
+use thiserror::Error;
+
+use crate::geom;
+
+/// Height of the sea surface. Heights are metres above sea level; the waterfront is a little above.
+pub const SEA_LEVEL: f32 = 0.0;
+const INDEX_CELL: f32 = 16.0;
+/// Buildings are inserted into every index cell their bounds touch, grown by this margin, so a
+/// single-cell lookup finds every wall within reach of the player.
+const INDEX_MARGIN: f32 = 1.5;
+
+#[derive(Debug, Error)]
+pub enum WorldError {
+    #[error("world.json is not valid: {0}")]
+    Json(#[from] serde_json::Error),
+    #[error("terrain row {row} covers {got} cells, expected {expected}")]
+    TerrainRow {
+        row: usize,
+        got: usize,
+        expected: usize,
+    },
+    #[error("terrain has {got} rows, expected {expected}")]
+    TerrainRows { got: usize, expected: usize },
+    #[error("terrain cell value {0} is not a known ground (0 to 6)")]
+    TerrainValue(u32),
+    #[error("building {0} has fewer than three corners")]
+    Footprint(i64),
+    #[error("elevation data is not valid base64")]
+    ElevationEncoding,
+    #[error("elevation grid holds {got} heights, expected {expected}")]
+    ElevationSize { got: usize, expected: usize },
+    #[error("{0} has no lines for one of the familiarity levels")]
+    Lines(String),
+}
+
+/// What the ground is made of at a point.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Ground {
+    Sea,
+    Land(Cover),
+    Pier,
+}
+
+/// What covers open land: from OpenStreetMap where it is tagged, inferred elsewhere
+/// (paved near buildings, scrub beyond).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Cover {
+    /// Town ground: squares, lanes, yards, car parks.
+    Paved,
+    /// Phrygana: dry thyme, sage and thorny burnet on stony earth.
+    Scrub,
+    /// Parks, gardens, pitches and grassland.
+    Grass,
+    /// Beaches.
+    Sand,
+    /// Pine groves.
+    Wood,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum BuildingKind {
+    House,
+    Church,
+    Windmill,
+    Castle,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Building {
+    pub id: i64,
+    pub kind: BuildingKind,
+    /// Absolute height of the flat roof (metres above sea level).
+    pub top: f32,
+    pub footprint: Vec<Vec2>,
+    pub min: Vec2,
+    pub max: Vec2,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TreeKind {
+    /// Aleppo pine: tall trunk, umbrella crown.
+    Pine,
+    /// Olive: short gnarled trunk, wide crown.
+    Olive,
+}
+
+/// A tree you bump into: its trunk is a solid circle up to `TRUNK_HEIGHT` above the ground.
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+pub struct Tree {
+    pub kind: TreeKind,
+    pub pos: Vec2,
+    /// Trunk radius at the ground (metres).
+    pub trunk: f32,
+}
+
+impl Tree {
+    /// How far above the ground the trunk blocks you: crowns start above this, and you can leap
+    /// from a roof over them.
+    pub const fn trunk_height(self) -> f32 {
+        match self.kind {
+            TreeKind::Pine => 4.5,
+            TreeKind::Olive => 1.8,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub struct PlaceId(pub u16);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub struct PersonId(pub u16);
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Place {
+    pub id: String,
+    pub name: String,
+    pub pos: Vec2,
+    pub radius: f32,
+}
+
+/// What a person says, depending on how well they know you.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct Lines {
+    pub stranger: Vec<String>,
+    pub acquainted: Vec<String>,
+    pub friend: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct Person {
+    pub id: String,
+    pub name: String,
+    pub pos: Vec2,
+    pub facing: f32,
+    pub lines: Lines,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+pub struct Spawn {
+    pub pos: Vec2,
+    pub facing: f32,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+struct Terrain {
+    cell: f32,
+    origin: Vec2,
+    cols: usize,
+    rows: usize,
+    cells: Vec<Ground>,
+}
+
+/// Land-surface heights on a regular grid of nodes, interpolated bilinearly.
+#[derive(Debug, Clone, PartialEq)]
+struct Elevation {
+    cell: f32,
+    origin: Vec2,
+    cols: usize,
+    rows: usize,
+    heights: Vec<f32>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+struct Index {
+    origin: Vec2,
+    cols: usize,
+    rows: usize,
+    buckets: Vec<Vec<usize>>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct World {
+    pub min: Vec2,
+    pub max: Vec2,
+    pub buildings: Vec<Building>,
+    pub places: Vec<Place>,
+    pub people: Vec<Person>,
+    pub spawn: Spawn,
+    pub trees: Vec<Tree>,
+    terrain: Terrain,
+    elevation: Elevation,
+    index: Index,
+    tree_index: Index,
+}
+
+// --- file format (only the fields the rules need; the renderer reads the rest) -----------------
+
+#[derive(Deserialize)]
+struct WorldFile {
+    bounds: BoundsFile,
+    terrain: TerrainFile,
+    elevation: ElevationFile,
+    buildings: Vec<BuildingFile>,
+    trees: Vec<Tree>,
+    places: Vec<Place>,
+    people: Vec<Person>,
+    spawn: Spawn,
+}
+
+#[derive(Deserialize)]
+struct BoundsFile {
+    min: Vec2,
+    max: Vec2,
+}
+
+#[derive(Deserialize)]
+struct TerrainFile {
+    cell: f32,
+    origin: Vec2,
+    cols: usize,
+    rows: usize,
+    /// Per row: alternating `value, count` pairs.
+    runs: Vec<Vec<u32>>,
+}
+
+#[derive(Deserialize)]
+struct ElevationFile {
+    cell: f32,
+    origin: Vec2,
+    cols: usize,
+    rows: usize,
+    /// Metres = `offset + scale * value`, values little-endian `u16`, row-major from the south-west.
+    offset: f32,
+    scale: f32,
+    data: String,
+}
+
+#[derive(Deserialize)]
+struct BuildingFile {
+    id: i64,
+    kind: BuildingKind,
+    top: f32,
+    footprint: Vec<Vec2>,
+}
+
+impl World {
+    pub fn from_json(json: &str) -> Result<World, WorldError> {
+        let file: WorldFile = serde_json::from_str(json)?;
+        let terrain = decode_terrain(&file.terrain)?;
+        let buildings = file
+            .buildings
+            .into_iter()
+            .map(|b| {
+                let (min, max) = geom::bounds(&b.footprint);
+                (b.footprint.len() >= 3)
+                    .then_some(Building {
+                        id: b.id,
+                        kind: b.kind,
+                        top: b.top,
+                        footprint: b.footprint,
+                        min,
+                        max,
+                    })
+                    .ok_or(WorldError::Footprint(b.id))
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        let people = file
+            .people
+            .into_iter()
+            .map(|p| {
+                let l = &p.lines;
+                if l.stranger.is_empty() || l.acquainted.is_empty() || l.friend.is_empty() {
+                    Err(WorldError::Lines(p.name))
+                } else {
+                    Ok(p)
+                }
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        let elevation = decode_elevation(&file.elevation)?;
+        let index = build_index(
+            file.bounds.min,
+            file.bounds.max,
+            &buildings.iter().map(|b| (b.min, b.max)).collect::<Vec<_>>(),
+        );
+        let tree_index = build_index(
+            file.bounds.min,
+            file.bounds.max,
+            &file
+                .trees
+                .iter()
+                .map(|t| (t.pos - t.trunk, t.pos + t.trunk))
+                .collect::<Vec<_>>(),
+        );
+        Ok(World {
+            min: file.bounds.min,
+            max: file.bounds.max,
+            buildings,
+            places: file.places,
+            people,
+            spawn: file.spawn,
+            trees: file.trees,
+            terrain,
+            elevation,
+            index,
+            tree_index,
+        })
+    }
+
+    /// Ground type at a point; outside the map is open sea.
+    pub fn ground_at(&self, p: Vec2) -> Ground {
+        let t = &self.terrain;
+        let c = (p - t.origin) / t.cell;
+        if c.x < 0.0 || c.y < 0.0 {
+            return Ground::Sea;
+        }
+        let (col, row) = (c.x as usize, c.y as usize);
+        if col >= t.cols || row >= t.rows {
+            return Ground::Sea;
+        }
+        t.cells
+            .get(row * t.cols + col)
+            .copied()
+            .unwrap_or(Ground::Sea)
+    }
+
+    /// Buildings whose walls could be within reach of `p`.
+    pub fn buildings_near(&self, p: Vec2) -> impl Iterator<Item = &Building> {
+        self.index
+            .bucket(p)
+            .into_iter()
+            .flatten()
+            .filter_map(|&i| self.buildings.get(i))
+    }
+
+    /// Trees whose trunks could be within reach of `p`.
+    pub fn trees_near(&self, p: Vec2) -> impl Iterator<Item = &Tree> {
+        self.tree_index
+            .bucket(p)
+            .into_iter()
+            .flatten()
+            .filter_map(|&i| self.trees.get(i))
+    }
+
+    /// The highest roof under `p` whose top is at most `max_z`.
+    pub fn roof_under(&self, p: Vec2, max_z: f32) -> Option<f32> {
+        self.buildings_near(p)
+            .filter(|b| b.top <= max_z && geom::contains(&b.footprint, p))
+            .map(|b| b.top)
+            .reduce(f32::max)
+    }
+
+    /// Height of the land surface at `p` (bilinear between grid nodes, clamped at the edges).
+    /// Defined over the sea too, where it means "if this were land"; check [`World::ground_at`].
+    pub fn land_height(&self, point: Vec2) -> f32 {
+        let grid = &self.elevation;
+        let cell = ((point - grid.origin) / grid.cell).max(Vec2::ZERO);
+        let col = (cell.x as usize).min(grid.cols.saturating_sub(2));
+        let row = (cell.y as usize).min(grid.rows.saturating_sub(2));
+        let frac = (cell - Vec2::new(col as f32, row as f32)).clamp(Vec2::ZERO, Vec2::ONE);
+        let node = |c: usize, r: usize| grid.heights.get(r * grid.cols + c).copied().unwrap_or(0.0);
+        let south = node(col, row) + (node(col + 1, row) - node(col, row)) * frac.x;
+        let north = node(col, row + 1) + (node(col + 1, row + 1) - node(col, row + 1)) * frac.x;
+        south + (north - south) * frac.y
+    }
+
+    pub fn person(&self, id: PersonId) -> Option<&Person> {
+        self.people.get(usize::from(id.0))
+    }
+
+    pub fn person_ids(&self) -> impl Iterator<Item = PersonId> + '_ {
+        (0..self.people.len()).map(|i| PersonId(i as u16))
+    }
+
+    pub fn place_ids(&self) -> impl Iterator<Item = PlaceId> + '_ {
+        (0..self.places.len()).map(|i| PlaceId(i as u16))
+    }
+
+    pub fn place(&self, id: PlaceId) -> Option<&Place> {
+        self.places.get(usize::from(id.0))
+    }
+}
+
+fn decode_terrain(t: &TerrainFile) -> Result<Terrain, WorldError> {
+    if t.runs.len() != t.rows {
+        return Err(WorldError::TerrainRows {
+            got: t.runs.len(),
+            expected: t.rows,
+        });
+    }
+    let cells = t
+        .runs
+        .iter()
+        .enumerate()
+        .map(|(row, runs)| {
+            let decoded = runs
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .map(|pair| {
+                    let ground = match pair[0] {
+                        0 => Ok(Ground::Sea),
+                        1 => Ok(Ground::Land(Cover::Paved)),
+                        2 => Ok(Ground::Pier),
+                        3 => Ok(Ground::Land(Cover::Scrub)),
+                        4 => Ok(Ground::Land(Cover::Grass)),
+                        5 => Ok(Ground::Land(Cover::Sand)),
+                        6 => Ok(Ground::Land(Cover::Wood)),
+                        other => Err(WorldError::TerrainValue(other)),
+                    }?;
+                    Ok(std::iter::repeat_n(ground, pair[1] as usize))
+                })
+                .collect::<Result<Vec<_>, WorldError>>()?
+                .into_iter()
+                .flatten()
+                .collect::<Vec<_>>();
+            if decoded.len() == t.cols {
+                Ok(decoded)
+            } else {
+                Err(WorldError::TerrainRow {
+                    row,
+                    got: decoded.len(),
+                    expected: t.cols,
+                })
+            }
+        })
+        .collect::<Result<Vec<_>, _>>()?
+        .into_iter()
+        .flatten()
+        .collect();
+    Ok(Terrain {
+        cell: t.cell,
+        origin: t.origin,
+        cols: t.cols,
+        rows: t.rows,
+        cells,
+    })
+}
+
+fn decode_elevation(e: &ElevationFile) -> Result<Elevation, WorldError> {
+    let bytes = base64_decode(&e.data).ok_or(WorldError::ElevationEncoding)?;
+    let heights: Vec<f32> = bytes
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|&pair| e.offset + e.scale * f32::from(u16::from_le_bytes(pair)))
+        .collect();
+    let expected = e.cols * e.rows;
+    if heights.len() != expected || e.cols < 2 || e.rows < 2 {
+        return Err(WorldError::ElevationSize {
+            got: heights.len(),
+            expected,
+        });
+    }
+    Ok(Elevation {
+        cell: e.cell,
+        origin: e.origin,
+        cols: e.cols,
+        rows: e.rows,
+        heights,
+    })
+}
+
+/// Standard base64 (RFC 4648, with padding). Small enough to keep the dependency list short.
+fn base64_decode(text: &str) -> Option<Vec<u8>> {
+    let value = |c: u8| match c {
+        b'A'..=b'Z' => Some(c - b'A'),
+        b'a'..=b'z' => Some(c - b'a' + 26),
+        b'0'..=b'9' => Some(c - b'0' + 52),
+        b'+' => Some(62),
+        b'/' => Some(63),
+        _ => None,
+    };
+    let body = text.trim_end_matches('=').as_bytes();
+    let sextets = body
+        .iter()
+        .map(|&c| value(c))
+        .collect::<Option<Vec<u8>>>()?;
+    Some(
+        sextets
+            .chunks(4)
+            .flat_map(|chunk| {
+                let n = chunk
+                    .iter()
+                    .enumerate()
+                    .fold(0_u32, |acc, (i, &v)| acc | (u32::from(v) << (18 - 6 * i)));
+                let bytes = n.to_be_bytes();
+                // 4 sextets → 3 bytes; a final chunk of 2 or 3 sextets → 1 or 2 bytes.
+                bytes[1..chunk.len().max(1)].to_vec()
+            })
+            .collect(),
+    )
+}
+
+#[cfg(test)]
+pub(crate) fn base64_encode(bytes: &[u8]) -> String {
+    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    bytes
+        .chunks(3)
+        .flat_map(|chunk| {
+            let n = chunk
+                .iter()
+                .enumerate()
+                .fold(0_u32, |acc, (i, &b)| acc | (u32::from(b) << (16 - 8 * i)));
+            (0..4).map(move |i| {
+                if i <= chunk.len() {
+                    char::from(ALPHABET[((n >> (18 - 6 * i)) & 63) as usize])
+                } else {
+                    '='
+                }
+            })
+        })
+        .collect()
+}
+
+impl Index {
+    fn bucket(&self, p: Vec2) -> Option<&Vec<usize>> {
+        let c = (p - self.origin) / INDEX_CELL;
+        (c.x >= 0.0 && c.y >= 0.0)
+            .then_some((c.x as usize, c.y as usize))
+            .filter(|&(col, row)| col < self.cols && row < self.rows)
+            .and_then(|(col, row)| self.buckets.get(row * self.cols + col))
+    }
+}
+
+/// Spatial index over bounding boxes: each cell lists every box it touches, grown by a margin.
+fn build_index(min: Vec2, max: Vec2, boxes: &[(Vec2, Vec2)]) -> Index {
+    let cols = ((max.x - min.x) / INDEX_CELL).ceil().max(1.0) as usize;
+    let rows = ((max.y - min.y) / INDEX_CELL).ceil().max(1.0) as usize;
+    let cell_of = |p: Vec2| {
+        let c = ((p - min) / INDEX_CELL).floor();
+        (
+            (c.x.max(0.0) as usize).min(cols - 1),
+            (c.y.max(0.0) as usize).min(rows - 1),
+        )
+    };
+    let buckets = (0..rows * cols)
+        .map(|cell| {
+            let (col, row) = (cell % cols, cell / cols);
+            boxes
+                .iter()
+                .enumerate()
+                .filter(|(_, (lo, hi))| {
+                    let (c0, r0) = cell_of(*lo - INDEX_MARGIN);
+                    let (c1, r1) = cell_of(*hi + INDEX_MARGIN);
+                    (c0..=c1).contains(&col) && (r0..=r1).contains(&row)
+                })
+                .map(|(i, _)| i)
+                .collect()
+        })
+        .collect();
+    Index {
+        origin: min,
+        cols,
+        rows,
+        buckets,
+    }
+}

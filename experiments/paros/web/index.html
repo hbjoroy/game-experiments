@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Parikia — Paros</title>
+    <style>
+      html, body { margin: 0; height: 100%; background: #0e1a24; color: #f4efe4; font-family: "Georgia", "Times New Roman", serif; overflow: hidden; }
+      #app { position: fixed; inset: 0; }
+      #app canvas { display: block; }
+      #hud { position: fixed; inset: 0; pointer-events: none; }
+      .hidden { display: none !important; }
+      .loading { position: absolute; inset: 0; display: grid; place-items: center; font-size: 26px; font-style: italic; opacity: 0.85; }
+
+      .title { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+               background: linear-gradient(180deg, rgba(10,30,50,0.15), rgba(10,30,50,0.55)); text-shadow: 0 2px 12px rgba(0,0,0,0.5); }
+      .title h1 { font-size: 88px; margin: 0; letter-spacing: 0.12em; font-weight: normal; }
+      .title .sub { font-size: 22px; margin: 4px 0 40px; font-style: italic; opacity: 0.9; }
+      .title .start { font-size: 20px; padding: 10px 26px; border: 1px solid rgba(255,255,255,0.7); border-radius: 30px; animation: pulse 2.4s ease-in-out infinite; }
+      .title .controls { margin-top: 36px; display: grid; grid-template-columns: repeat(4, auto); gap: 8px 26px; font: 14px system-ui, sans-serif; opacity: 0.9; }
+      .title .controls b { display: inline-block; min-width: 18px; padding: 1px 6px; margin-right: 6px; border-radius: 4px; background: rgba(255,255,255,0.18); }
+      @keyframes pulse { 50% { opacity: 0.55; } }
+
+      .prompt { position: absolute; left: 50%; bottom: 22%; transform: translateX(-50%); font: 17px system-ui, sans-serif; text-shadow: 0 1px 6px rgba(0,0,0,0.8); }
+      .prompt b, .dialogue .next b { padding: 1px 7px; border-radius: 4px; background: rgba(255,255,255,0.22); margin-right: 4px; }
+
+      .dialogue { position: absolute; left: 50%; bottom: 40px; transform: translateX(-50%); width: min(760px, 86vw); padding: 18px 24px 14px;
+                  background: rgba(14, 22, 30, 0.78); border-left: 4px solid #2a6db5; border-radius: 6px; opacity: 0; transition: opacity 0.25s; }
+      .dialogue.open { opacity: 1; }
+      .dialogue .who { font-size: 20px; color: #9cc6ff; }
+      .dialogue .role { font: italic 13px system-ui, sans-serif; opacity: 0.7; margin-bottom: 8px; }
+      .dialogue .line { font-size: 19px; line-height: 1.45; }
+      .dialogue .next { margin-top: 10px; text-align: right; font: 12px system-ui, sans-serif; opacity: 0.7; }
+
+      .toasts { position: absolute; top: 24px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; gap: 10px; width: min(560px, 80vw); }
+      .toast { background: rgba(250, 247, 240, 0.92); color: #1c2733; padding: 12px 18px; border-radius: 6px; box-shadow: 0 6px 24px rgba(0,0,0,0.25);
+               animation: drop 0.4s ease-out; transition: opacity 1s; }
+      .toast b { display: block; font-size: 18px; color: #1d4f8f; margin-bottom: 3px; }
+      .toast span { font-size: 15px; line-height: 1.4; }
+      .toast.fade { opacity: 0; }
+      @keyframes drop { from { transform: translateY(-14px); opacity: 0; } }
+
+      .journal { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: min(560px, 86vw); max-height: 80vh; overflow: auto;
+                 background: rgba(250, 247, 240, 0.96); color: #1c2733; padding: 22px 30px; border-radius: 8px; display: none; }
+      .journal.open { display: block; }
+      .journal h2 { margin: 0 0 6px; font-weight: normal; color: #1d4f8f; }
+      .journal h3 { font: 600 13px system-ui, sans-serif; text-transform: uppercase; letter-spacing: 0.08em; opacity: 0.6; margin: 16px 0 6px; }
+      .journal ul { margin: 0; padding-left: 18px; line-height: 1.6; }
+      .journal .unknown { opacity: 0.4; }
+      .journal .hint { font: 12px system-ui, sans-serif; opacity: 0.5; text-align: right; }
+
+      .minimap { position: absolute; right: 20px; top: 20px; width: 200px; height: 200px; border-radius: 50%; overflow: hidden;
+                 border: 3px solid rgba(255,255,255,0.85); box-shadow: 0 4px 18px rgba(0,0,0,0.35); }
+      .attribution { position: absolute; right: 8px; bottom: 6px; font: 11px system-ui, sans-serif; opacity: 0.75; text-shadow: 0 1px 3px rgba(0,0,0,0.8); }
+    </style>
+  </head>
+  <body>
+    <div id="app"></div>
+    <div id="hud"></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

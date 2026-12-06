@@ -1,0 +1,594 @@
+//! Rule tests on a tiny hand-made world, plus sanity checks on the real Parikia data.
+
+use glam::{Vec2, Vec3Swizzles};
+use proptest::prelude::*;
+
+use crate::movement::{RADIUS, STEP_UP, SWIM_Z};
+use crate::{
+    Activity, Cover, Effect, Event, Explore, Familiarity, Ground, Motion, Pace, PersonId, Phase,
+    PlaceId, State, World, init, start, update, update_all,
+};
+
+const DT: f32 = 1.0 / 60.0;
+
+/// Height of the test world's hill: flat (0 m) north of y = -25, rising 0.3 m per metre southwards.
+fn hill(y: f32) -> f32 {
+    (-25.0 - y).max(0.0) * 0.3
+}
+
+/// 100 × 100 m: land west of x = 30, sea east of it, a hill in the south.
+/// The hill is scrub, grass and pine wood (west to east); a beach sits on the northern shore.
+/// A: house 0..6 × 0..6, 3.55 m. B: garden wall 10..12 × 0..6, 1.2 m. C: house 0..6 × 8..14.
+/// A pine stands at (-15, 8), an olive at (-30, 8).
+fn test_world() -> World {
+    let rows: Vec<String> = (0..50)
+        .map(|r| match r {
+            0..10 => "[3,20,4,10,6,10,0,10]",
+            45..50 => "[1,35,5,5,0,10]",
+            _ => "[1,40,0,10]",
+        })
+        .map(str::to_string)
+        .collect();
+    // 21 × 21 nodes, 5 m apart, centimetres above -50 m.
+    let heights: Vec<u8> = (0..21)
+        .flat_map(|j| (0..21).map(move |_| hill(-50.0 + 5.0 * j as f32)))
+        .flat_map(|h| (((h + 50.0) * 100.0).round() as u16).to_le_bytes())
+        .collect();
+    let elevation = crate::world::base64_encode(&heights);
+    let json = format!(
+        r#"{{
+        "bounds": {{ "min": [-50, -50], "max": [50, 50] }},
+        "terrain": {{ "cell": 2, "origin": [-50, -50], "cols": 50, "rows": 50, "runs": [{}] }},
+        "elevation": {{ "cell": 5, "origin": [-50, -50], "cols": 21, "rows": 21, "offset": -50, "scale": 0.01,
+          "data": "{elevation}" }},
+        "buildings": [
+          {{ "id": 1, "kind": "House", "top": 3.55, "footprint": [[0,0],[6,0],[6,6],[0,6]] }},
+          {{ "id": 2, "kind": "House", "top": 1.2, "footprint": [[10,0],[12,0],[12,6],[10,6]] }},
+          {{ "id": 3, "kind": "House", "top": 3.55, "footprint": [[0,8],[6,8],[6,14],[0,14]] }}
+        ],
+        "trees": [
+          {{ "kind": "Pine", "pos": [-15, 8], "trunk": 0.25 }},
+          {{ "kind": "Olive", "pos": [-30, 8], "trunk": 0.3 }}
+        ],
+        "places": [ {{ "id": "plaza", "name": "Plaza", "pos": [-20, -20], "radius": 5 }} ],
+        "people": [ {{ "id": "ana", "name": "Ana", "pos": [-10, 0], "facing": 0,
+          "lines": {{ "stranger": ["a", "b"], "acquainted": ["c"], "friend": ["d"] }} }} ],
+        "spawn": {{ "pos": [-5, 3], "facing": 0 }}
+      }}"#,
+        rows.join(",")
+    );
+    World::from_json(&json).expect("test world parses")
+}
+
+fn real_world() -> World {
+    World::from_json(include_str!("../../../assets/export/world.json")).expect("world.json parses")
+}
+
+fn exploring_at(world: &World, x: f32, y: f32, z: f32) -> State {
+    let (state, _) = update(world, init(1), Event::Start);
+    map_explore(state, |e| Explore {
+        player: crate::Player {
+            pos: glam::Vec3::new(x, y, z),
+            ..e.player
+        },
+        ..e
+    })
+}
+
+fn map_explore(state: State, f: impl FnOnce(Explore) -> Explore) -> State {
+    match state.phase {
+        Phase::Exploring(e) => State {
+            phase: Phase::Exploring(f(e)),
+            ..state
+        },
+        Phase::Title => state,
+    }
+}
+
+fn explore(state: &State) -> &Explore {
+    match &state.phase {
+        Phase::Exploring(e) => e,
+        Phase::Title => panic!("not exploring"),
+    }
+}
+
+/// Hold a movement for `seconds`, returning the final state and every effect.
+fn hold(world: &World, state: State, dir: Vec2, pace: Pace, seconds: f32) -> (State, Vec<Effect>) {
+    let steps = (seconds / DT) as usize;
+    let events = std::iter::once(Event::Move {
+        x: dir.x,
+        y: dir.y,
+        pace,
+    })
+    .chain(std::iter::repeat_n(Event::Tick { dt: DT }, steps));
+    update_all(world, state, events)
+}
+
+/// Like [`hold`], but returns the player after every tick.
+fn trace(
+    world: &World,
+    state: State,
+    dir: Vec2,
+    pace: Pace,
+    seconds: f32,
+) -> (Vec<crate::Player>, Vec<Effect>) {
+    let (state, _) = update(
+        world,
+        state,
+        Event::Move {
+            x: dir.x,
+            y: dir.y,
+            pace,
+        },
+    );
+    let steps = (seconds / DT) as usize;
+    let (_, path, effects) = (0..steps).fold(
+        (state, Vec::new(), Vec::new()),
+        |(state, path, effects), _| {
+            let (state, new) = update(world, state, Event::Tick { dt: DT });
+            let player = explore(&state).player;
+            (
+                state,
+                path.into_iter().chain([player]).collect(),
+                effects.into_iter().chain(new).collect(),
+            )
+        },
+    );
+    (path, effects)
+}
+
+fn inside_any_wall(world: &World, p: glam::Vec3) -> bool {
+    let in_building = world
+        .buildings
+        .iter()
+        .any(|b| b.top > p.z + STEP_UP && crate::geom::contains(&b.footprint, p.xy()));
+    let ground = world.land_height(p.xy());
+    let in_trunk = world.trees.iter().any(|t| {
+        p.z < ground + t.trunk_height() && p.xy().distance(t.pos) < RADIUS + t.trunk - 0.02
+    });
+    in_building || in_trunk
+}
+
+// --- phases --------------------------------------------------------------------------------
+
+#[test]
+fn title_waits_for_start() {
+    let world = test_world();
+    let (state, effects) = update_all(
+        &world,
+        init(3),
+        [Event::Tick { dt: DT }, Event::Jump, Event::Interact],
+    );
+    assert_eq!(state.phase, Phase::Title);
+    assert_eq!(effects, vec![]);
+    let (state, effects) = update(&world, state, Event::Start);
+    assert_eq!(effects, vec![Effect::Started]);
+    assert_eq!(explore(&state).player.pos.xy(), Vec2::new(-5.0, 3.0));
+}
+
+// --- movement ------------------------------------------------------------------------------
+
+#[test]
+fn walls_stop_a_jog() {
+    let world = test_world();
+    let state = exploring_at(&world, -3.0, 3.0, 0.0);
+    let (state, _) = hold(&world, state, Vec2::X, Pace::Run, 3.0);
+    let p = explore(&state).player;
+    assert!(
+        matches!(p.motion, Motion::Grounded { .. }),
+        "{:?}",
+        p.motion
+    );
+    assert!(
+        (p.pos.x - (0.0 - RADIUS)).abs() < 0.05,
+        "stopped at the wall: {}",
+        p.pos
+    );
+    assert_eq!(p.pos.z, 0.0);
+}
+
+#[test]
+fn sprinting_at_a_wall_climbs_onto_the_roof() {
+    let world = test_world();
+    let state = exploring_at(&world, -3.0, 3.0, 0.0);
+    let (path, effects) = trace(&world, state, Vec2::X, Pace::Sprint, 4.0);
+    assert!(effects.contains(&Effect::StartedClimbing));
+    assert!(
+        path.iter()
+            .any(|p| matches!(p.motion, Motion::Grounded { .. }) && (p.pos.z - 3.55).abs() < 1e-4),
+        "never stood on the roof"
+    );
+}
+
+#[test]
+fn low_walls_are_vaulted_at_a_jog() {
+    let world = test_world();
+    let state = exploring_at(&world, 8.0, 3.0, 0.0);
+    let (path, _) = trace(&world, state, Vec2::X, Pace::Run, 2.0);
+    assert!(
+        path.iter()
+            .any(|p| matches!(p.motion, Motion::Mantling { .. })),
+        "vaulted"
+    );
+    assert!(
+        path.last().is_some_and(|p| p.pos.x > 12.0),
+        "got past the wall"
+    );
+}
+
+#[test]
+fn sprinting_off_a_roof_leaps_the_alley() {
+    let world = test_world();
+    // On roof A, running north across the 2 m gap to roof C.
+    let state = exploring_at(&world, 3.0, 1.0, 3.55);
+    let (state, effects) = hold(&world, state, Vec2::Y, Pace::Sprint, 1.6);
+    let p = explore(&state).player;
+    assert!(effects.contains(&Effect::Jumped), "auto-leap: {effects:?}");
+    assert!(p.pos.y > 8.0, "made it across: {}", p.pos);
+    assert!((p.pos.z - 3.55).abs() < 1e-4, "landed on roof C: {}", p.pos);
+}
+
+#[test]
+fn jumping_lands_again() {
+    let world = test_world();
+    let state = exploring_at(&world, -20.0, 0.0, 0.0);
+    let (state, effects) = update_all(
+        &world,
+        state,
+        std::iter::once(Event::Jump).chain(std::iter::repeat_n(Event::Tick { dt: DT }, 90)),
+    );
+    assert_eq!(effects.first(), Some(&Effect::Jumped));
+    assert!(effects.iter().any(|e| matches!(e, Effect::Landed { .. })));
+    assert_eq!(explore(&state).player.pos.z, 0.0);
+}
+
+#[test]
+fn the_sea_is_for_swimming_and_the_quay_climbs_out() {
+    let world = test_world();
+    let state = exploring_at(&world, 28.0, -20.0, 0.0);
+    let (state, effects) = hold(&world, state, Vec2::X, Pace::Run, 2.0);
+    assert!(effects.contains(&Effect::Splashed));
+    let p = explore(&state).player;
+    assert_eq!(p.motion, Motion::Swimming);
+    assert_eq!(world.ground_at(p.pos.xy()), Ground::Sea);
+    assert_eq!(p.pos.z, SWIM_Z);
+    let (state, _) = hold(&world, state, -Vec2::X, Pace::Run, 6.0);
+    let p = explore(&state).player;
+    assert!(
+        matches!(p.motion, Motion::Grounded { .. }),
+        "{:?}",
+        p.motion
+    );
+    assert_eq!(p.pos.z, 0.0);
+}
+
+#[test]
+fn teleporting_onto_a_roof_lands_on_it() {
+    let world = test_world();
+    let state = exploring_at(&world, -20.0, 0.0, 0.0);
+    let (state, _) = update(&world, state, Event::Teleport { x: 3.0, y: 3.0 });
+    let (state, _) = update_all(
+        &world,
+        state,
+        std::iter::repeat_n(Event::Tick { dt: DT }, 60),
+    );
+    let p = explore(&state).player;
+    assert!(matches!(p.motion, Motion::Grounded { .. }));
+    assert!((p.pos.z - 3.55).abs() < 1e-4, "{}", p.pos);
+}
+
+// --- topography ---------------------------------------------------------------------------
+
+#[test]
+fn tree_trunks_are_solid_and_you_slip_round_them() {
+    let world = test_world();
+    let pine = world.trees[0];
+    let state = exploring_at(&world, -22.0, 8.1, 0.0);
+    let (path, _) = trace(&world, state, Vec2::X, Pace::Run, 3.0);
+    let closest = path
+        .iter()
+        .map(|p| p.pos.xy().distance(pine.pos))
+        .fold(f32::INFINITY, f32::min);
+    assert!(
+        closest >= RADIUS + pine.trunk - 0.01,
+        "went through the trunk ({closest})"
+    );
+    let end = path.last().expect("ticks ran").pos;
+    assert!(end.x > pine.pos.x + 2.0, "stuck behind the tree at {end}");
+}
+
+#[test]
+fn you_can_jump_over_an_olive_trunk_but_not_a_pine() {
+    let world = test_world();
+    let olive = world.trees[1];
+    let pine = world.trees[0];
+    let blocked = |tree: crate::Tree, z: f32| {
+        let state = exploring_at(&world, tree.pos.x, tree.pos.y + 0.1, z);
+        let (state, _) = update(&world, state, Event::Tick { dt: DT });
+        explore(&state).player.pos.xy().distance(tree.pos) > 0.2
+    };
+    assert!(blocked(olive, 0.0), "olive trunk at the ground");
+    assert!(!blocked(olive, 2.0), "above the olive trunk");
+    assert!(blocked(pine, 2.0), "pine trunk is tall");
+}
+
+#[test]
+fn land_cover_is_decoded() {
+    let world = test_world();
+    let at = |x, y| world.ground_at(Vec2::new(x, y));
+    assert_eq!(at(-40.0, -45.0), Ground::Land(Cover::Scrub));
+    assert_eq!(at(0.0, -45.0), Ground::Land(Cover::Grass));
+    assert_eq!(at(20.0, -45.0), Ground::Land(Cover::Wood));
+    assert_eq!(at(25.0, 45.0), Ground::Land(Cover::Sand));
+    assert_eq!(at(-5.0, 3.0), Ground::Land(Cover::Paved));
+    assert_eq!(at(40.0, 0.0), Ground::Sea);
+    assert_eq!(at(400.0, 0.0), Ground::Sea, "off the map");
+}
+
+#[test]
+fn elevation_is_decoded_and_interpolated() {
+    let world = test_world();
+    assert!(world.land_height(Vec2::new(0.0, 0.0)).abs() < 0.01);
+    assert!((world.land_height(Vec2::new(-20.0, -50.0)) - 7.5).abs() < 0.01);
+    assert!((world.land_height(Vec2::new(-20.0, -37.5)) - hill(-37.5)).abs() < 0.01);
+}
+
+#[test]
+fn walking_uphill_and_down_follows_the_ground() {
+    let world = test_world();
+    let state = exploring_at(&world, -20.0, -24.0, 0.0);
+    let (up, _) = trace(&world, state, -Vec2::Y, Pace::Run, 4.0);
+    let start_down = exploring_at(&world, -20.0, -48.0, hill(-48.0));
+    let (down, _) = trace(&world, start_down, Vec2::Y, Pace::Sprint, 3.0);
+    [up, down].iter().flatten().for_each(|p| {
+        assert!(
+            matches!(p.motion, Motion::Grounded { .. }),
+            "left the ground at {}: {:?}",
+            p.pos,
+            p.motion
+        );
+        assert!(
+            (p.pos.z - hill(p.pos.y)).abs() < 0.06,
+            "feet {} vs ground {}",
+            p.pos.z,
+            hill(p.pos.y)
+        );
+    });
+}
+
+// --- people and places ----------------------------------------------------------------------
+
+#[test]
+fn conversations_make_friends() {
+    let world = test_world();
+    let ana = PersonId(0);
+    let state = exploring_at(&world, -11.5, 0.0, 0.0);
+    let (state, effects) = update(&world, state, Event::Interact);
+    assert_eq!(effects, vec![Effect::ConversationStarted { person: ana }]);
+    assert_eq!(
+        explore(&state).activity,
+        Activity::Talking {
+            person: ana,
+            line: 0
+        }
+    );
+    // Two stranger lines: one more press shows the second, the next ends it.
+    let (state, effects) = update_all(&world, state, [Event::Interact, Event::Interact]);
+    assert_eq!(
+        effects,
+        vec![Effect::ConversationEnded {
+            person: ana,
+            familiarity: Familiarity::Acquainted
+        }]
+    );
+    let talk = [Event::Interact, Event::Interact];
+    let (state, _) = update_all(&world, state, talk);
+    assert_eq!(explore(&state).familiarity, vec![Familiarity::Friend]);
+    let (state, _) = update_all(&world, state, talk);
+    assert_eq!(explore(&state).familiarity, vec![Familiarity::Friend]);
+}
+
+#[test]
+fn walking_away_ends_the_conversation_without_progress() {
+    let world = test_world();
+    let state = exploring_at(&world, -11.5, 0.0, 0.0);
+    let (state, _) = update(&world, state, Event::Interact);
+    let (state, effects) = update(
+        &world,
+        state,
+        Event::Move {
+            x: -1.0,
+            y: 0.0,
+            pace: Pace::Run,
+        },
+    );
+    assert_eq!(explore(&state).activity, Activity::Roaming);
+    assert_eq!(
+        effects,
+        vec![Effect::ConversationEnded {
+            person: PersonId(0),
+            familiarity: Familiarity::Stranger
+        }]
+    );
+}
+
+#[test]
+fn nobody_to_talk_to_far_away() {
+    let world = test_world();
+    let state = exploring_at(&world, -30.0, 0.0, 0.0);
+    let (state, effects) = update(&world, state, Event::Interact);
+    assert_eq!(effects, vec![]);
+    assert_eq!(explore(&state).activity, Activity::Roaming);
+}
+
+#[test]
+fn places_are_discovered_once() {
+    let world = test_world();
+    let state = exploring_at(&world, -20.0, -17.0, 0.0);
+    let ticks = std::iter::repeat_n(Event::Tick { dt: DT }, 30);
+    let (state, effects) = update_all(&world, state, ticks.clone());
+    assert_eq!(effects, vec![Effect::Discovered { place: PlaceId(0) }]);
+    let (state, effects) = update_all(&world, state, ticks);
+    assert_eq!(effects, vec![]);
+    assert_eq!(explore(&state).journal, vec![PlaceId(0)]);
+}
+
+// --- the real map ---------------------------------------------------------------------------
+
+#[test]
+fn parikia_loads_and_everyone_stands_somewhere_sensible() {
+    let world = real_world();
+    assert!(
+        world.buildings.len() > 300,
+        "{} buildings",
+        world.buildings.len()
+    );
+    let open_ground = |p: Vec2| {
+        matches!(world.ground_at(p), Ground::Land(_))
+            && !world
+                .buildings
+                .iter()
+                .any(|b| crate::geom::contains(&b.footprint, p))
+    };
+    assert!(open_ground(world.spawn.pos), "spawn at {}", world.spawn.pos);
+    // Parikia climbs gently from the harbour: everything between the quay and the hills.
+    let heights: Vec<f32> = (0..200)
+        .map(|i| world.land_height(Vec2::new(-500.0 + i as f32 * 5.0, -400.0 + i as f32 * 4.0)))
+        .collect();
+    assert!(
+        heights.iter().all(|h| (0.85..80.0).contains(h)),
+        "{heights:?}"
+    );
+    assert!(
+        heights.iter().copied().fold(0.0, f32::max) > 10.0,
+        "there are hills"
+    );
+    world.buildings.iter().for_each(|b| {
+        let corner_ground = b
+            .footprint
+            .iter()
+            .map(|&p| world.land_height(p))
+            .fold(f32::NEG_INFINITY, f32::max);
+        assert!(
+            b.top > corner_ground + 1.0,
+            "building {} roof below the slope",
+            b.id
+        );
+    });
+    world.people.iter().for_each(|p| {
+        assert!(open_ground(p.pos), "{} stands at {}", p.name, p.pos);
+    });
+    assert!(world.trees.len() > 300, "{} trees", world.trees.len());
+    world.trees.iter().for_each(|t| {
+        assert!(open_ground(t.pos), "tree in a building at {}", t.pos);
+        assert!(
+            matches!(world.ground_at(t.pos), Ground::Land(_)),
+            "tree in the sea at {}",
+            t.pos
+        );
+    });
+    world.places.iter().for_each(|p| {
+        assert!(
+            p.pos.cmpge(world.min).all() && p.pos.cmple(world.max).all(),
+            "{} is off the map",
+            p.name
+        );
+    });
+}
+
+#[test]
+fn parikia_has_every_kind_of_ground() {
+    let world = real_world();
+    let size = world.max - world.min;
+    let samples: Vec<Ground> = (0..(size.x / 2.0) as usize)
+        .flat_map(|i| (0..(size.y / 2.0) as usize).map(move |j| (i, j)))
+        .map(|(i, j)| world.ground_at(world.min + Vec2::new(i as f32, j as f32) * 2.0 + 1.0))
+        .collect();
+    let share =
+        |g: Ground| samples.iter().filter(|&&s| s == g).count() as f32 / samples.len() as f32;
+    let missing: Vec<Cover> = [
+        Cover::Paved,
+        Cover::Scrub,
+        Cover::Grass,
+        Cover::Sand,
+        Cover::Wood,
+    ]
+    .into_iter()
+    .filter(|&c| share(Ground::Land(c)) < 0.001)
+    .collect();
+    assert!(missing.is_empty(), "no {missing:?}");
+    assert!(
+        share(Ground::Land(Cover::Scrub)) > 0.15,
+        "the hills are scrub"
+    );
+    // The pine grove beside Ekatontapiliani is tagged as forest.
+    let church = world
+        .places
+        .iter()
+        .find(|p| p.id == "ekatontapiliani")
+        .expect("story has the church");
+    let grove = (0..40)
+        .flat_map(|i| (0..40).map(move |j| Vec2::new(i as f32, j as f32) * 5.0 - 100.0))
+        .any(|d| world.ground_at(church.pos + d) == Ground::Land(Cover::Wood));
+    assert!(grove, "pines near the church");
+}
+
+#[test]
+fn the_start_is_a_short_stroll() {
+    let world = real_world();
+    let (state, _) = update(&world, init(9), Event::Start);
+    let (state, _) = hold(&world, state, Vec2::new(-1.0, -0.4), Pace::Run, 5.0);
+    let p = explore(&state).player;
+    assert!(p.pos.is_finite());
+    assert!(!inside_any_wall(&world, p.pos));
+}
+
+// --- invariants -----------------------------------------------------------------------------
+
+fn arb_event() -> impl Strategy<Value = Event> {
+    prop_oneof![
+        6 => Just(Event::Tick { dt: DT }),
+        2 => (-1.0f32..1.0, -1.0f32..1.0, prop_oneof![Just(Pace::Walk), Just(Pace::Run), Just(Pace::Sprint)])
+            .prop_map(|(x, y, pace)| Event::Move { x, y, pace }),
+        1 => Just(Event::Jump),
+        1 => Just(Event::Drop),
+        1 => Just(Event::Interact),
+    ]
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(64))]
+
+    #[test]
+    fn never_inside_a_wall_or_off_the_map(
+        x in -30.0f32..25.0,
+        y in -30.0f32..30.0,
+        events in proptest::collection::vec(arb_event(), 1..600),
+    ) {
+        let world = test_world();
+        let start_ok = !inside_any_wall(&world, glam::Vec3::new(x, y, 0.0))
+            && world.buildings.iter().all(|b| crate::geom::push_out(&b.footprint, Vec2::new(x, y), RADIUS).is_none());
+        prop_assume!(start_ok);
+        let state = exploring_at(&world, x, y, 0.0);
+        let (state, _) = update_all(&world, state, events);
+        let p = explore(&state).player;
+        prop_assert!(p.pos.is_finite());
+        prop_assert!(p.pos.xy().cmpge(world.min).all() && p.pos.xy().cmple(world.max).all());
+        let settled = matches!(p.motion, Motion::Grounded { .. } | Motion::Swimming);
+        prop_assert!(!settled || !inside_any_wall(&world, p.pos), "inside a wall at {} ({:?})", p.pos, p.motion);
+    }
+
+    #[test]
+    fn same_events_same_state(events in proptest::collection::vec(arb_event(), 1..200)) {
+        let world = test_world();
+        let run = || update_all(&world, start_state(&world), events.clone());
+        prop_assert_eq!(run(), run());
+    }
+}
+
+fn start_state(world: &World) -> State {
+    State {
+        phase: Phase::Exploring(start(world)),
+        ..init(5)
+    }
+}

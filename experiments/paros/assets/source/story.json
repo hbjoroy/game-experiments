@@ -1,0 +1,64 @@
+{
+  "_comment": "Hand-authored story data in real-world coordinates. assets/scripts/osm_to_world.py merges it into assets/export/world.json. Places reference OSM ways (centroid) or lat/lon. People are fictional.",
+  "home": {
+    "name": "Your place",
+    "lat": 37.08700,
+    "lon": 25.15495,
+    "facing_deg": 250
+  },
+  "places": [
+    { "id": "windmill", "name": "The harbour windmill", "name_el": "Ο ανεμόμυλος", "osm_way": 310422553, "radius": 14,
+      "blurb": "The little windmill by the quay: the first thing you see when the ferry swings into the bay." },
+    { "id": "port", "name": "Paros port", "name_el": "Λιμάνι Πάρου", "osm_way": 310422565, "radius": 16,
+      "blurb": "Ferries to Piraeus, Naxos, Ios and Santorini. Half the island seems to meet every boat." },
+    { "id": "square", "name": "Mavrogenous Square", "name_el": "Πλατεία Μαντώς Μαυρογένους", "lat": 37.0856093, "lon": 25.1494282, "radius": 14,
+      "blurb": "Named after Manto Mavrogenous, heroine of the 1821 War of Independence, who lived her last years in Parikia." },
+    { "id": "ekatontapiliani", "name": "Panagia Ekatontapiliani", "name_el": "Παναγία Εκατονταπυλιανή", "osm_way": 30773346, "radius": 26,
+      "blurb": "The 'church of a hundred doors', founded in the 4th century. Legend says only 99 doors have been found." },
+    { "id": "kastro", "name": "The Frankish Castle", "name_el": "Κάστρο", "osm_way": 539272425, "radius": 18,
+      "blurb": "Built in 1260 from the marble of ancient temples: look for column drums set into the walls." },
+    { "id": "museum", "name": "Archaeological Museum", "name_el": "Αρχαιολογικό Μουσείο", "osm_way": 539998828, "radius": 14,
+      "blurb": "Home of the Gorgon of Paros and a fragment of the Parian Chronicle carved in island marble." },
+    { "id": "cemetery", "name": "Ancient Cemetery", "name_el": "Αρχαίο Νεκροταφείο", "osm_way": 310422576, "radius": 18,
+      "blurb": "Graves from the 8th century BC onward, found when the harbour road was dug." },
+    { "id": "agios-nikolaos", "name": "Agios Nikolaos", "name_el": "Άγιος Νικόλαος", "osm_way": 310422552, "radius": 10,
+      "blurb": "A small chapel for the patron saint of sailors, facing the harbour." }
+  ],
+  "people": [
+    { "id": "despina", "name": "Kyria Despina", "role": "runs the kafeneio on the square", "lat": 37.08573, "lon": 25.14965, "facing_deg": 250,
+      "look": { "skin": "#c99a7a", "hair": "#d8d8d8", "top": "#2f3e5c", "bottom": "#1d1d24", "build": "Stocky", "height": 1.58 },
+      "lines": {
+        "stranger": ["Kalimera! You are new? I have not seen you on the square before.", "Sit, sit. The coffee is Greek here, not 'espresso freddo', whatever my grandson says.", "You stay for the summer? Then I will see you every morning. Everybody comes to the square."],
+        "acquainted": ["Ah, it is you again. Your coffee, metrio, I remember.", "You should walk up to the Kastro in the evening. The sun goes down right behind Antiparos."],
+        "friend": ["Kalimera, neighbour! Despina keeps your table now.", "If anybody in Parikia gives you trouble, you tell them you drink coffee with Despina."]
+      } },
+    { "id": "stelios", "name": "Stelios", "role": "fisherman, mending nets by the marina", "lat": 37.08678, "lon": 25.15264, "facing_deg": 340,
+      "look": { "skin": "#a8714f", "hair": "#3a2c22", "top": "#d9d2c0", "bottom": "#36414f", "build": "Lean", "height": 1.76 },
+      "lines": {
+        "stranger": ["Mm? Careful with the nets, friend.", "Twenty-five years I fish these waters. The meltemi decides when, not me.", "You want fish, come at seven. After that the tavernas take everything."],
+        "acquainted": ["The foreigner who walks everywhere! You found the old town yet?", "Behind the windmill, through the arches. Get lost in there. Is the only way to learn it."],
+        "friend": ["Here, take a few sardines for your grill. No, no, keep your money.", "Next calm morning I take you out past the lighthouse. You will see Parikia like the sailors see it."]
+      } },
+    { "id": "eleni", "name": "Eleni", "role": "looks after the courtyard of Ekatontapiliani", "lat": 37.084793, "lon": 25.15148, "facing_deg": 270,
+      "look": { "skin": "#d4a988", "hair": "#1b1512", "top": "#5b2a3a", "bottom": "#2a2a2a", "build": "Slight", "height": 1.63 },
+      "lines": {
+        "stranger": ["Welcome. Please, cover your shoulders if you go inside.", "This church is older than almost anything in Greece. Sixteen centuries of candles.", "On the fifteenth of August the whole island comes here. You must see it once."],
+        "acquainted": ["You came back. People who come back are the ones who stay.", "Ask at the museum about the Parian marble. The same stone is in the Louvre, you know."],
+        "friend": ["I saved you a candle. Light it for someone you miss.", "The fifteenth of August — you will walk with us in the procession this year, yes?"]
+      } },
+    { "id": "manolis", "name": "Barba Manolis", "role": "retired builder, sits by the Kastro walls", "lat": 37.084599, "lon": 25.148076, "facing_deg": 300,
+      "look": { "skin": "#b98564", "hair": "#efefef", "top": "#e8e4da", "bottom": "#4a4038", "build": "Stocky", "height": 1.68 },
+      "lines": {
+        "stranger": ["Eh? Sit if you want. The wall does not mind.", "See the round stones in the wall? Columns from the temple of Athena. The Venetians used everything.", "Every house in this town I whitewashed at least once. Every Easter, lime and brush."],
+        "acquainted": ["The walker! You climb on the roofs, I saw you. In my day we got a slap for that.", "The roofs are flat so we can catch the rain. Water was gold on this island."],
+        "friend": ["You know Parikia better than my grandchildren now. They only know Athens.", "Come at Easter. I teach you how to whitewash properly — not like the hotels."]
+      } },
+    { "id": "sofia", "name": "Sofia", "role": "archaeology student, volunteering at the museum", "lat": 37.08452, "lon": 25.15262, "facing_deg": 180,
+      "look": { "skin": "#dcb394", "hair": "#4a2f1d", "top": "#7e9a8a", "bottom": "#c8b89a", "build": "Slight", "height": 1.67 },
+      "lines": {
+        "stranger": ["Oh, hi! Are you looking for the museum? It's just here.", "I'm cataloguing pottery for the summer. Paros has been inhabited since the Neolithic.", "Have you seen the ancient cemetery by the harbour? Most people walk right past it."],
+        "acquainted": ["Back for more history? Go and find the Kastro, the walls are a puzzle of temple pieces.", "The Parian Chronicle lists dates from Greek history. Part of it is right here, part in Oxford."],
+        "friend": ["I'm going to the dig at Despotiko next week. I could ask if they need another pair of hands?", "You've seen more of Parikia than most tourists see of Greece. Efcharistó for listening to me ramble."]
+      } }
+  ]
+}
