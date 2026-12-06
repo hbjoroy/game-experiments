@@ -64,9 +64,11 @@ Touch: left third / middle / right third = left / jump / right.
 ### Adding a cavern
 
 Add a `LevelDef` to `crates/core/src/levels.rs` (legend in `level.rs`), then run `cargo test`.
-`every_level_is_completable` searches every input sequence from the start and fails if a crystal or
-the lift can't be reached (it ignores guardians and treats crumbling floors as permanent, so timing
-still needs a play test). To see what is reachable:
+`every_level_is_completable` searches every input sequence and fails if any crystal can't be reached
+**or can't be left again** (from the crystal you must be able to get back to the start without dying,
+so crystals can be collected in any order), or if the lift is unreachable. It lists every problem at
+once. It ignores guardians and treats crumbling floors as permanent, so timing still needs a play test.
+To see what is reachable:
 `cargo test -p air_pocket_core reach_map -- --ignored --nocapture`.
 
 ## Decisions
@@ -89,6 +91,9 @@ still needs a play test). To see what is reachable:
   blips were too quiet to hear); jump pitch follows the arc, stepped death zap, rising air-count
   ticker, and an original looping tune ("Shift Change") during play. The original game's music is
   deliberately not reused. Audio is resumed on the first key/touch so browsers allow it.
+- 2026-12-06 — **No dead ends**: play-testing found the top-left crystal in Lantern Gallery could be
+  reached but not left alive. The completability test now also requires a way back to the start from
+  every crystal; it flagged traps in all three caverns, fixed with extra ledges and moved spikes.
 - 2026-12-06 — Practice warp (1–3 on title) added as an `Event::Warp`, useful for play-testing too.
 
 ## Ideas / next steps

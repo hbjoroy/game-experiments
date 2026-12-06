@@ -44,7 +44,8 @@ thing to change.
 
 Pure movement makes a search test cheap: from the start state, explore every input combination with
 `step_player` (a `HashSet` of player states), prune deaths, and assert every collectible and the exit is
-reachable. It catches unwinnable layouts the moment a map changes. See `every_level_is_completable` and
+reachable **and that you can get back from each collectible** (search again from the states touching it).
+Reachability alone misses one-way traps — a ledge you can climb onto but not leave alive. It catches unwinnable layouts the moment a map changes. See `every_level_is_completable` and
 the `reach_map` debug test in `experiments/air-pocket/crates/core/src/tests.rs`.
 
 Prefer integer pixel positions and a fixed `Tick` (no `dt`) for platformers: exact landings, no float
