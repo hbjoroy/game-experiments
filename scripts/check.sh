@@ -4,11 +4,13 @@
 #   scripts/check.sh experiments/<name> [--quick]
 #
 # Runs: cargo fmt --check, clippy (-D warnings) native + wasm32, cargo test,
-# and for web/: wasm-pack build, tsc, vite build. --quick skips release/web builds.
+# and for web/: wasm-pack (npm dev dependency), tsc, vite build, headless browser smoke test.
+# --quick skips the web steps.
 set -euo pipefail
 
 dir="${1:?usage: scripts/check.sh <experiment-dir> [--quick]}"
 quick="${2:-}"
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$dir"
 
 step() { printf '\n\033[1;34m==> %s\033[0m\n' "$*"; }
@@ -34,11 +36,13 @@ if [[ ${#wasm_crates[@]} -gt 0 ]]; then
 fi
 
 if [[ -d web && "$quick" != "--quick" ]]; then
-  if command -v wasm-pack >/dev/null; then
-    step "web: npm ci + build (wasm-pack, tsc, vite)"
-    (cd web && { [[ -d node_modules ]] || npm ci --no-audit --no-fund; } && npm run build)
+  step "web: npm ci + build (wasm-pack, tsc, vite)"
+  (cd web && { [[ -d node_modules ]] || npm ci --no-audit --no-fund; } && npm run build)
+  if node -e "require('playwright')" 2>/dev/null; then
+    step "web: browser smoke test (Playwright)"
+    node "$root/scripts/web-smoke.mjs" web/dist "${TMPDIR:-/tmp}/$(basename "$PWD")-smoke.png"
   else
-    warn "wasm-pack not installed: skipping web build (install: cargo install wasm-pack --locked)"
+    warn "playwright not available: skipping browser smoke test"
   fi
 fi
 

@@ -16,6 +16,5 @@ scripts/check.sh experiments/orbit-golf
 ## Prerequisites
 
 - Rust via rustup (toolchain pinned by `rust-toolchain.toml`, includes the `wasm32-unknown-unknown` target)
-- `wasm-pack` for web builds: `cargo install wasm-pack --locked`
 - Node.js 22+ and npm
 - Optional: Blender, Godot 4, Android SDK/NDK, Docker (macroquad Android builds)

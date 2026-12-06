@@ -25,9 +25,9 @@ npm run dev        # wasm-pack --dev + vite dev server
 npm run build      # wasm-pack release + tsc --noEmit + vite build → web/dist
 ```
 
-Needs `wasm-pack` (`cargo install wasm-pack --locked`) and the `wasm32-unknown-unknown` target
-(pinned in `rust-toolchain.toml`). If wasm-pack is unavailable, at least run
-`cargo clippy -p <name>_web --target wasm32-unknown-unknown -- -D warnings`.
+`wasm-pack` is an npm dev dependency of `web/` (no global install needed); it installs a matching
+`wasm-bindgen-cli` on first use. `wasm-opt` is disabled in `crates/web/Cargo.toml` because binaryen is
+downloaded from GitHub; re-enable it when that works for smaller release builds.
 
 ## The boundary
 
@@ -69,8 +69,8 @@ Needs `wasm-pack` (`cargo install wasm-pack --locked`) and the `wasm32-unknown-u
 ## Testing / verifying
 
 - `npm run typecheck`; vitest for pure TS helpers.
-- Browser smoke test: Playwright (pre-installed in cloud sessions — `require('playwright')`, don't install
-  browsers): `vite preview`, load the page, press Space, screenshot, assert no console errors.
+- Browser smoke test: `node scripts/web-smoke.mjs web/dist out.png press:Space wait:1000` (Playwright is
+  pre-installed in cloud sessions; don't install browsers). Then look at the screenshot.
 
 ## Deploying
 

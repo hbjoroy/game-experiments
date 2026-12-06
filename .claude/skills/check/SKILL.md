@@ -18,15 +18,15 @@ What it runs (in order, stops at first failure):
 3. `cargo test --workspace`
 4. `cargo clippy` for `*_core` and `*_web` with `--target wasm32-unknown-unknown` — catches
    accidental platform deps in core.
-5. If `web/` exists and `wasm-pack` is installed: `npm ci` (first time) and `npm run build`
-   (wasm-pack → `tsc --noEmit` → `vite build`). Missing wasm-pack is a warning, not a pass — mention it.
+5. If `web/` exists: `npm ci` (first time) and `npm run build` (wasm-pack from the npm dev dependency →
+   `tsc --noEmit` → `vite build`), then `scripts/web-smoke.mjs` loads `web/dist` in headless Chromium,
+   presses Space, screenshots and fails on page/console errors.
 
 ## Seeing it run
 
-- Web: `npm run build && npx vite preview --port 4173` in the background, then a short Playwright script
-  (`require('playwright')`, `chromium.launch()`, no install needed in cloud sessions): load, wait for canvas,
-  press Space, wait 1 s, screenshot (deviceScaleFactor 1 for your own check, 2 if the user will see it),
-  and fail on `console` errors / `pageerror`.
+- Web: `node scripts/web-smoke.mjs experiments/<name>/web/dist out.png press:Space down:ArrowRight wait:800 up:ArrowRight`
+  — scripted key presses, screenshots (`shot:file.png` mid-run), fails on page/console errors. Look at the
+  screenshot (Read tool) before claiming it works.
 - Native: headless environments can only build; say that the window wasn't run.
 
 ## Report

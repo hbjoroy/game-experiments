@@ -18,3 +18,11 @@ serde.workspace = true
 
 [lints]
 workspace = true
+
+# wasm-opt (binaryen) is downloaded from GitHub by wasm-pack; disabled so builds work offline/sandboxed.
+# Re-enable for size-optimised release builds when binaryen is available.
+[package.metadata.wasm-pack.profile.release]
+wasm-opt = false
+
+[package.metadata.wasm-pack.profile.dev]
+wasm-opt = false
