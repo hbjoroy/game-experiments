@@ -1,0 +1,12 @@
+{
+  "host": "games.bjoroy.me",
+  "registry": "oci.bjoroy.me/games",
+  "games": [
+    {
+      "name": "air-pocket",
+      "title": "Air Pocket",
+      "blurb": "Grab every crystal in the cavern, then reach the lift before your air runs out. Three caverns.",
+      "controls": "←/→ move · Space jump · M sound · N music"
+    }
+  ]
+}

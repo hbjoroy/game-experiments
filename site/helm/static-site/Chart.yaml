@@ -1,0 +1,6 @@
+apiVersion: v2
+name: static-site
+description: One static browser game (or the games portal) served by unprivileged nginx behind a path-prefix ingress.
+type: application
+version: 0.1.0
+appVersion: "1.0"

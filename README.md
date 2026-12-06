@@ -7,6 +7,7 @@ Independent game experiments, mostly in Rust (edition 2024) with a pure function
 - **Architecture:** [`docs/architecture.md`](docs/architecture.md) · **Style:** [`docs/rust-style.md`](docs/rust-style.md) · **Libraries:** [`docs/libraries.md`](docs/libraries.md)
 - **Skills (playbooks for Claude):** [`.claude/skills/`](.claude/skills)
 - **Experiments:** [`experiments/`](experiments/README.md)
+- **Play online:** https://games.bjoroy.me — published from [`site/`](site/README.md) via ArgoCD
 
 ```bash
 scripts/new-experiment.sh orbit-golf --summary "Mini golf with gravity wells"
