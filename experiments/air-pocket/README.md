@@ -35,8 +35,8 @@ Touch: left third / middle / right third = left / jump / right.
 | Cavern | 32×16 tiles of 8 px, one screen | 32×16 cells |
 | Walk | 1 px per tick | — |
 | Jump | fixed 32-tick arc, 26 px high, no steering mid-air | fixed 18-frame arc, ~20 px |
-| Fall | 3 px/tick straight down, no steering; > 44 px below the peak is fatal (walk off ≤ 5 tiles, jump down ≤ 2) | 4 px/frame, no steering; walk-off fatal after ~40 px, jump-down after ~24 px below take-off |
-| Floors | one-way (jump up through, land on top) | — |
+| Fall | 3 px/tick straight down, no steering; walk off ≤ 4 tiles safe, 5 fatal; jump down ≤ 2 tiles below take-off safe, 3 fatal | 4 px/frame, no steering; walk-off fatal after ~40 px; jump-down fatal ~24 px below take-off |
+| Floors | one-way (jump up through, land on top) | head-bump checks walls only, so floors appear one-way too |
 | Crumbling floor | sinks a pixel row at a time while stood on; gone after 32 ticks | rows shift down one pixel per step while stood on |
 | Conveyor | carries you (no speed boost walking with it); pushing against it holds you still | belt adds a phantom move input; no boost; walking against it not confirmed |
 | Head bump | hitting a wall overhead ends the jump and starts a fall | same |
@@ -83,7 +83,7 @@ To see what is reachable:
 - 2026-12-06 — **Integer pixel physics, one `Tick` = 1/60 s, no `dt` in events**: exact, deterministic
   movement and landing (no float drift); the shell's fixed-step accumulator decides how many ticks run.
 - 2026-12-06 — **Jump 26 px (vs ~20 in the original)** so floors three tiles apart are reachable with
-  a 16 px tall player; **max safe drop 44 px** lets you jump down two tiles or walk off five.
+  a 16 px tall player.
 - 2026-12-06 — **One-way floors**: makes vertical routes readable; walls are the only solid tiles.
 - 2026-12-06 — `View` uses compact numeric tile codes (512 per frame) instead of tagged enums to keep
   the wasm boundary cheap; everything else crosses as discriminated unions.
@@ -100,6 +100,12 @@ To see what is reachable:
   the core (`JumpStep`/`FallStep` effects every tick, so a cut-short jump sounds cut short), pitch
   curves match the original's shapes, landing is silent, and crumbling floors sink row by row.
   Physics already matched (no fall steering, head-bump → fall, no conveyor boost) and stays as is.
+- 2026-12-06 — **Fall limit matched to the original in tiles** (was: 44 px below the jump's peak):
+  `FATAL_DROP = 40` from where a fall starts, and a jump's fall counts from 16 px above take-off
+  (`JUMP_FALL_CREDIT`), like the original's part-started fall counter. Walk off 4 tiles safe / 5 fatal;
+  jump down 2 safe / 3 fatal. All caverns still pass the completability check.
+- 2026-12-06 — **Floors stay one-way**: the original's head-bump only checks walls, so solid floors
+  would move us further from it, not closer.
 - 2026-12-06 — Practice warp (1–3 on title) added as an `Event::Warp`, useful for play-testing too.
 
 ## Ideas / next steps

@@ -4,8 +4,8 @@ use std::cmp::Ordering;
 use std::ops::ControlFlow;
 
 use crate::model::{
-    Button, COLS, CRUMBLE_LIFE, Controls, Dir, Drift, FALL_SPEED, Guardian, JUMP_ARC,
-    MAX_SAFE_DROP, Motion, PLAYER_H, PLAYER_W, Patrol, Player, Point, ROWS, TILE, Tile, Way,
+    Button, COLS, CRUMBLE_LIFE, Controls, Dir, Drift, FALL_SPEED, FATAL_DROP, Guardian, JUMP_ARC,
+    JUMP_FALL_CREDIT, Motion, PLAYER_H, PLAYER_W, Patrol, Player, Point, ROWS, TILE, Tile, Way,
 };
 
 // ── Tile queries ────────────────────────────────────────────────────────────
@@ -162,13 +162,14 @@ fn slide(tiles: &[Tile], pos: Point, dx: i32) -> Point {
     }
 }
 
-fn land(player: Player, y: i32, peak_y: i32) -> (Player, Outcome) {
+/// Touch down at `y`; the fall is measured from `fall_ref_y`.
+fn land(player: Player, y: i32, fall_ref_y: i32) -> (Player, Outcome) {
     let landed = Player {
         pos: Point { y, ..player.pos },
         motion: Motion::Grounded,
         ..player
     };
-    let outcome = if y - peak_y > MAX_SAFE_DROP {
+    let outcome = if y - fall_ref_y >= FATAL_DROP {
         Outcome::FatalFall
     } else {
         Outcome::Moved
@@ -187,8 +188,8 @@ pub fn step_player(tiles: &[Tile], player: Player, controls: Controls) -> (Playe
         Motion::Jumping {
             drift,
             frame,
-            peak_y,
-        } => step_jump(tiles, player, drift, frame, peak_y),
+            take_off_y,
+        } => step_jump(tiles, player, drift, frame, take_off_y),
         Motion::Falling { from_y } => step_fall(tiles, player, from_y),
     }
 }
@@ -214,7 +215,7 @@ fn step_grounded(tiles: &[Tile], player: Player, controls: Controls) -> (Player,
                 motion: Motion::Jumping {
                     drift,
                     frame: 0,
-                    peak_y: player.pos.y,
+                    take_off_y: player.pos.y,
                 },
                 ..player
             };
@@ -252,23 +253,25 @@ fn step_jump(
     player: Player,
     drift: Drift,
     frame: u8,
-    peak_y: i32,
+    take_off_y: i32,
 ) -> (Player, Outcome) {
     let Some(&dy) = JUMP_ARC.get(usize::from(frame)) else {
         return step_fall(
             tiles,
             Player {
-                motion: Motion::Falling { from_y: peak_y },
+                motion: Motion::Falling {
+                    from_y: take_off_y - JUMP_FALL_CREDIT,
+                },
                 ..player
             },
-            peak_y,
+            take_off_y - JUMP_FALL_CREDIT,
         );
     };
     let pos = slide(tiles, player.pos, drift.dx());
     let next_frame = Motion::Jumping {
         drift,
         frame: frame + 1,
-        peak_y,
+        take_off_y,
     };
 
     match dy.cmp(&0) {
@@ -279,7 +282,7 @@ fn step_jump(
                     motion: Motion::Jumping {
                         drift,
                         frame: frame + 1,
-                        peak_y: peak_y.min(y),
+                        take_off_y,
                     },
                     ..player
                 },
@@ -303,7 +306,7 @@ fn step_jump(
             Outcome::Moved,
         ),
         Ordering::Greater => match descend(tiles, pos.x, pos.y, dy) {
-            Descent::Landed(y) => land(Player { pos, ..player }, y, peak_y),
+            Descent::Landed(y) => land(Player { pos, ..player }, y, take_off_y - JUMP_FALL_CREDIT),
             Descent::Airborne(y) => (
                 Player {
                     pos: Point { y, ..pos },

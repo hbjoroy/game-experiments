@@ -26,8 +26,12 @@ pub const JUMP_ARC: [i32; 32] = [
 ];
 pub const JUMP_HEIGHT: i32 = 26;
 pub const FALL_SPEED: i32 = 3;
-/// Landing further than this below the highest point of the fall is fatal.
-pub const MAX_SAFE_DROP: i32 = 44;
+/// Landing this far (or further) below where a fall started is fatal: walking off a ledge,
+/// 4 tiles down is safe and 5 is fatal, as in the original.
+pub const FATAL_DROP: i32 = 40;
+/// A jump's fall is counted from this far *above* the take-off height, so landing 2 tiles
+/// below take-off is safe and 3 is fatal (the original starts its fall counter part-way too).
+pub const JUMP_FALL_CREDIT: i32 = 16;
 /// Ticks a crumbling floor can be stood on before it gives way.
 pub const CRUMBLE_LIFE: u8 = 32;
 pub const CRUMBLE_STAGES: u8 = 8;
@@ -131,11 +135,11 @@ pub struct Point {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Motion {
     Grounded,
-    /// Following `JUMP_ARC`; `frame` indexes it. `peak_y` is the highest point so far.
+    /// Following `JUMP_ARC`; `frame` indexes it. `take_off_y` is where the jump started.
     Jumping {
         drift: Drift,
         frame: u8,
-        peak_y: i32,
+        take_off_y: i32,
     },
     /// Dropping straight down since `from_y`.
     Falling {

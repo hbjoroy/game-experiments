@@ -345,28 +345,76 @@ fn walls_stop_a_jump() {
     assert_eq!((p.pos.y, p.motion), (start.pos.y, Motion::Grounded));
 }
 
-#[test]
-fn short_falls_are_safe_long_falls_are_fatal() {
-    let mut rows = [OPEN; 14];
-    rows[9] = "#.........==...................#"; // row 10: 5 tiles above the floor
-    rows[5] = "#....................==........#"; // row 6: 9 tiles above the floor
-    let level = room(rows);
-    let on = |col: i32, row: i32| Player {
+/// A player standing on a 1-tile ledge whose top is `rows` tiles above the floor (floor top at y = 120).
+fn on_ledge(rows: i32) -> (Level, Player) {
+    let ledge_row = 15 - rows;
+    let rows_map: [&'static str; 14] = std::array::from_fn(|i| {
+        if i as i32 + 1 == ledge_row {
+            "#.........==...................#"
+        } else {
+            OPEN
+        }
+    });
+    let level = room(rows_map);
+    let p = Player {
         pos: Point {
-            x: col * TILE,
-            y: row * TILE - PLAYER_H,
+            x: 10 * TILE,
+            y: ledge_row * TILE - PLAYER_H,
         },
         ..level.start
     };
+    (level, p)
+}
 
-    let (_, outcomes) = run_player(&level, on(11, 10), [RIGHT; 60]);
-    assert!(
-        !outcomes.contains(&Outcome::FatalFall),
-        "5-tile drop is survivable"
-    );
+fn fell_fatally(level: &Level, p: Player, inputs: impl IntoIterator<Item = Controls>) -> bool {
+    run_player(level, p, inputs).1.contains(&Outcome::FatalFall)
+}
 
-    let (_, outcomes) = run_player(&level, on(23, 6), [RIGHT; 60]);
-    assert!(outcomes.contains(&Outcome::FatalFall), "9-tile drop kills");
+#[test]
+fn walking_off_four_tiles_is_safe_five_is_fatal() {
+    let (level, p) = on_ledge(4);
+    assert!(!fell_fatally(&level, p, [RIGHT; 80]));
+    let (level, p) = on_ledge(5);
+    assert!(fell_fatally(&level, p, [RIGHT; 80]));
+}
+
+#[test]
+fn jumping_down_two_tiles_is_safe_three_is_fatal() {
+    let jump_off = || std::iter::once(JUMP_RIGHT).chain([IDLE; 80]);
+    let (level, p) = on_ledge(2);
+    assert!(!fell_fatally(
+        &level,
+        Player {
+            pos: Point {
+                x: p.pos.x + 8,
+                ..p.pos
+            },
+            ..p
+        },
+        jump_off()
+    ));
+    let (level, p) = on_ledge(3);
+    assert!(fell_fatally(
+        &level,
+        Player {
+            pos: Point {
+                x: p.pos.x + 8,
+                ..p.pos
+            },
+            ..p
+        },
+        jump_off()
+    ));
+}
+
+#[test]
+fn jumping_on_the_spot_is_always_safe() {
+    let level = room([OPEN; 14]);
+    assert!(!fell_fatally(
+        &level,
+        open_floor_player(&level),
+        std::iter::once(JUMP).chain([IDLE; 60])
+    ));
 }
 
 #[test]
