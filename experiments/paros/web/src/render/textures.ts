@@ -246,3 +246,50 @@ export const waterNormals = (): THREE.Texture => {
   });
   return toTexture(canvas, false);
 };
+
+// --- natural ground: land cover beyond the town ----------------------------------------------
+
+/** Stony dry earth, the base under scrub, pines and grass. Its height doubles as their shared bump. */
+const earthHeight = (size: number): ((x: number, y: number) => number) =>
+  field(size, (x, y) => {
+    const pebbles = Math.max(0, fbm(x, y, size, 48, 2, 31) - 0.55) * 2.2;
+    return fbm(x, y, size, 6, 4, 33) * 0.5 + pebbles * 0.5;
+  });
+
+const natural = (size: number, pixel: (x: number, y: number, h: number) => Rgb): Surface => {
+  const height = earthHeight(size);
+  const map = paint(size, (x, y) => pixel(x, y, height(x, y)));
+  const bump = paint(size, (x, y) => grey(height(x, y) * 255));
+  return { map: toTexture(map, true), bump: toTexture(bump, false) };
+};
+
+/** Phrygana: pale stony earth with grey-green tufts of thyme and sage. */
+export const scrub = (): Surface =>
+  natural(256, (x, y, h) => {
+    const tufts = Math.max(0, fbm(x, y, 256, 14, 3, 41) - 0.52) * 3.2;
+    const earth = mix([176, 158, 126], [204, 190, 160], h);
+    return shade(mix(earth, [104, 112, 78], Math.min(1, tufts)), 0.86 + fbm(x, y, 256, 30, 2, 43) * 0.2);
+  });
+
+/** Mediterranean grass by midsummer: more straw than green, greener in patches. */
+export const grass = (): Surface =>
+  natural(256, (x, y, h) => {
+    const green = fbm(x, y, 256, 5, 3, 51);
+    const blades = hash(x, y, 53) * 0.25;
+    const base = mix([176, 162, 98], [108, 128, 62], Math.min(1, green * 1.3));
+    return shade(base, 0.78 + blades + h * 0.12);
+  });
+
+/** Fine beach sand with faint ripples. */
+export const sand = (): Surface =>
+  natural(256, (x, y, h) => {
+    const ripple = Math.sin((y / 256) * Math.PI * 2 * 14 + fbm(x, y, 256, 4, 2, 61) * 6) * 0.04;
+    return shade([226, 208, 168], 0.92 + ripple + hash(x, y, 63) * 0.08 - h * 0.06);
+  });
+
+/** Pine-grove floor: rust-brown needles over dark earth. */
+export const needles = (): Surface =>
+  natural(256, (x, y, h) => {
+    const litter = fbm(x, y, 256, 24, 3, 71);
+    return shade(mix([104, 90, 70], [148, 120, 86], litter), 0.8 + h * 0.2 + hash(x, y, 73) * 0.12);
+  });

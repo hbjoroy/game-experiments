@@ -209,7 +209,13 @@ def land_polygon(coast: list[tuple[float, float]], rect) -> list[tuple[float, fl
 # followed by a morphological close to fill the gaps between them. Piers are a separate cell value.
 
 CELL = 2.0
-SEA, LAND, PIER = 0, 1, 2
+# Cell values. Land is split by what covers it; 1 stays "paved town ground" so older readers still work.
+SEA, PAVED, PIER, SCRUB, GRASS, SAND, WOOD = 0, 1, 2, 3, 4, 5, 6
+LAND = PAVED
+# Untagged land this close to a building is town ground (yards, lanes, terraces); further out it is
+# the dry phrygana scrub that covers the hills around Parikia.
+TOWN_REACH = 7.0
+PATH_SHOULDER = 1.0
 
 
 def fill_polygon(grid, poly, rect, value, cols, rows) -> None:
@@ -274,7 +280,64 @@ def fill_enclosed_sea(grid, cols, rows):
     return [[LAND if v == SEA and not seen[r][c] else v for c, v in enumerate(row)] for r, row in enumerate(grid)]
 
 
-def terrain_grid(rect, land, buildings, paths, piers) -> dict:
+# --- land cover -------------------------------------------------------------------------------
+#
+# OSM tags only a few areas around Parikia (a park, grassland, the beach, a pine grove, squares and
+# car parks). Everything else is inferred: near buildings → paved town ground, elsewhere → scrub.
+
+
+def cover_of(tags: dict[str, str]) -> int | None:
+    """The cover an OSM area stands for, or None if it says nothing about the ground."""
+    if tags.get("natural") == "beach":
+        return SAND
+    if tags.get("landuse") == "forest" or tags.get("natural") == "wood":
+        return WOOD
+    if tags.get("natural") in ("scrub", "heath"):
+        return SCRUB
+    if tags.get("leisure") in ("park", "garden", "pitch", "playground") or tags.get("natural") == "grassland":
+        return GRASS
+    if tags.get("landuse") in ("grass", "meadow", "farmland", "orchard"):
+        return GRASS
+    if (
+        tags.get("amenity") in ("parking", "grave_yard")
+        or tags.get("place") == "square"
+        or (tags.get("highway") == "pedestrian" and tags.get("area") == "yes")
+        or tags.get("leisure") == "outdoor_seating"
+    ):
+        return PAVED
+    return None
+
+
+# Smaller areas are painted last so a playground inside a park, or a pitch inside grassland, wins.
+def apply_cover(grid, areas, buildings, paths, rect, cols, rows):
+    town = [[0] * cols for _ in range(rows)]
+    for b in buildings:
+        fill_polygon(town, b["footprint"], rect, 1, cols, rows)
+        stamp_line(town, b["footprint"] + b["footprint"][:1], TOWN_REACH, rect, 1, cols, rows)
+    for p in paths:
+        stamp_line(town, p["points"], p["width"] / 2 + PATH_SHOULDER, rect, 1, cols, rows)
+    grid = [
+        [SCRUB if v == PAVED and not town[r][c] else v for c, v in enumerate(row)] for r, row in enumerate(grid)
+    ]
+    for cover, poly in sorted(areas, key=lambda a: -abs(signed_area(a[1]))):
+        mask = [[0] * cols for _ in range(rows)]
+        fill_polygon(mask, poly, rect, 1, cols, rows)
+        grid = [
+            [
+                # Beaches are land even where the coarse coastline says sea; nothing paints over piers.
+                cover if mask[r][c] and v != PIER and (v != SEA or cover == SAND) else v
+                for c, v in enumerate(row)
+            ]
+            for r, row in enumerate(grid)
+        ]
+    # Paths crossing a park or a grove are worn ground, not grass.
+    for p in paths:
+        stamp_line(grid, p["points"], p["width"] / 2, rect, PAVED, cols, rows, only_over=GRASS)
+        stamp_line(grid, p["points"], p["width"] / 2, rect, PAVED, cols, rows, only_over=WOOD)
+    return grid
+
+
+def terrain_grid(rect, land, buildings, paths, piers, areas) -> dict:
     cols = int(math.ceil((rect[2] - rect[0]) / CELL))
     rows = int(math.ceil((rect[3] - rect[1]) / CELL))
     grid = [[SEA] * cols for _ in range(rows)]
@@ -289,6 +352,7 @@ def terrain_grid(rect, land, buildings, paths, piers) -> dict:
     for _ in range(2):
         grid = morph(grid, cols, rows, LAND, grow=False)
     grid = fill_enclosed_sea(grid, cols, rows)
+    grid = apply_cover(grid, areas, buildings, paths, rect, cols, rows)
     for pier in piers:
         s = pier["shape"]
         if s["kind"] == "Area":
@@ -525,7 +589,14 @@ def convert(osm_path: Path, story_path: Path, dem_dir: Path) -> dict:
 
     coast = next(pts for _, tags, pts in ways if tags.get("natural") == "coastline")
     land = land_polygon([to_local(*p) for p in coast], rect)
-    terrain = terrain_grid(rect, land, buildings, paths, piers)
+    areas = [
+        (cover, poly)
+        for _, tags, pts in ways
+        if len(pts) >= 4 and pts[0] == pts[-1] and (cover := cover_of(tags)) is not None
+        for poly in [ccw(dedupe([to_local(*p) for p in pts]))]
+        if len(poly) >= 3 and any(inside(p) for p in poly)
+    ]
+    terrain = terrain_grid(rect, land, buildings, paths, piers, areas)
     elevation = elevation_grid(rect, dem_sampler(dem_dir))
     buildings = [seat_building(b, elevation) for b in buildings]
 
@@ -604,7 +675,8 @@ def preview(world: dict, out: Path) -> None:
                 dzdx = (height_at(elev, (x + 4, y)) - height_at(elev, (x - 4, y))) / 8
                 dzdy = (height_at(elev, (x, y + 4)) - height_at(elev, (x, y - 4))) / 8
                 light = max(0.55, min(1.15, 1 + (-dzdx + dzdy) * 1.5))
-                base = (214, 200, 170) if value == 1 else (120, 120, 120)
+                base = {PAVED: (214, 200, 170), PIER: (120, 120, 120), SCRUB: (150, 140, 96), GRASS: (130, 160, 80),
+                        SAND: (232, 214, 170), WOOD: (70, 105, 60)}[value]
                 tint = min(1.0, h / 50)
                 col = tuple(int(min(255, (v * (1 - tint * 0.25) + 60 * tint * (i == 1)) * light)) for i, v in enumerate(base))
                 a, b = px((x, y + t["cell"])), px((x + t["cell"], y))

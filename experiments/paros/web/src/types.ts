@@ -93,6 +93,12 @@ export type PierShape =
 
 export type Pier = { readonly id: number; readonly kind: "Pier" | "Breakwater"; readonly shape: PierShape };
 
+/** Terrain cell values, mirroring core's `Ground` / `Cover`. */
+export const CELL = { Sea: 0, Paved: 1, Pier: 2, Scrub: 3, Grass: 4, Sand: 5, Wood: 6 } as const;
+export type Cell = (typeof CELL)[keyof typeof CELL];
+export type Cover = Exclude<keyof typeof CELL, "Sea" | "Pier">;
+export const isLand = (v: number): boolean => v !== CELL.Sea && v !== CELL.Pier;
+
 export type Terrain = {
   readonly cell: number;
   readonly origin: Vec2;

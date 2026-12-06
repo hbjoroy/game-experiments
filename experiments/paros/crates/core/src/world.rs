@@ -29,7 +29,7 @@ pub enum WorldError {
     },
     #[error("terrain has {got} rows, expected {expected}")]
     TerrainRows { got: usize, expected: usize },
-    #[error("terrain cell value {0} is not sea (0), land (1) or pier (2)")]
+    #[error("terrain cell value {0} is not a known ground (0 to 6)")]
     TerrainValue(u32),
     #[error("building {0} has fewer than three corners")]
     Footprint(i64),
@@ -45,8 +45,24 @@ pub enum WorldError {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Ground {
     Sea,
-    Land,
+    Land(Cover),
     Pier,
+}
+
+/// What covers open land: from OpenStreetMap where it is tagged, inferred elsewhere
+/// (paved near buildings, scrub beyond).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Cover {
+    /// Town ground: squares, lanes, yards, car parks.
+    Paved,
+    /// Phrygana: dry thyme, sage and thorny burnet on stony earth.
+    Scrub,
+    /// Parks, gardens, pitches and grassland.
+    Grass,
+    /// Beaches.
+    Sand,
+    /// Pine groves.
+    Wood,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -332,8 +348,12 @@ fn decode_terrain(t: &TerrainFile) -> Result<Terrain, WorldError> {
                 .map(|pair| {
                     let ground = match pair[0] {
                         0 => Ok(Ground::Sea),
-                        1 => Ok(Ground::Land),
+                        1 => Ok(Ground::Land(Cover::Paved)),
                         2 => Ok(Ground::Pier),
+                        3 => Ok(Ground::Land(Cover::Scrub)),
+                        4 => Ok(Ground::Land(Cover::Grass)),
+                        5 => Ok(Ground::Land(Cover::Sand)),
+                        6 => Ok(Ground::Land(Cover::Wood)),
                         other => Err(WorldError::TerrainValue(other)),
                     }?;
                     Ok(std::iter::repeat_n(ground, pair[1] as usize))

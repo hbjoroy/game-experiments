@@ -355,7 +355,7 @@ fn swimming(world: &World, p: Player, intent: Intent, dt: f32) -> (Player, Vec<E
     let heading = turn(p.heading, intent.dir, TURN_RATE * 0.5 * dt);
     let ahead = p.pos.xy() + intent.dir * (RADIUS + 0.3);
     let climb_out = intent.dir.length() > 0.5
-        && matches!(world.ground_at(ahead), Ground::Land | Ground::Pier)
+        && matches!(world.ground_at(ahead), Ground::Land(_) | Ground::Pier)
         && world.roof_under(ahead, f32::INFINITY).is_none();
     if climb_out {
         let to = Vec3::new(ahead.x, ahead.y, world.land_height(ahead));
@@ -376,7 +376,7 @@ fn swimming(world: &World, p: Player, intent: Intent, dt: f32) -> (Player, Vec<E
     let (xy, _) = collide(world, p.pos.xy() + vel * dt, f32::NEG_INFINITY, SWIM_Z);
     let xy = match world.ground_at(xy) {
         Ground::Sea => xy,
-        Ground::Land | Ground::Pier => p.pos.xy(),
+        Ground::Land(_) | Ground::Pier => p.pos.xy(),
     };
     (
         Player {
@@ -473,7 +473,7 @@ fn probe_wall(world: &World, p: Vec2, z: f32, normal: Vec2) -> Option<Hit> {
 fn surface(world: &World, p: Vec2, max_z: f32) -> Surface {
     match (world.roof_under(p, max_z), world.ground_at(p)) {
         (Some(roof), _) => Surface::Floor(roof),
-        (None, Ground::Land | Ground::Pier) => Surface::Floor(world.land_height(p)),
+        (None, Ground::Land(_) | Ground::Pier) => Surface::Floor(world.land_height(p)),
         (None, Ground::Sea) => Surface::Water,
     }
 }

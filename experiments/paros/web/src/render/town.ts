@@ -4,8 +4,10 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { PIER_TOP, type Building, type Path, type Pier, type Terrain, type Vec2, type WorldData } from "../types";
+import { groundMesh } from "./ground";
+import { vegetation } from "./vegetation";
 import { heightField, type HeightField } from "./terrain";
-import { LIMESTONE, asphalt, masonry, paving, plaster, shutters } from "./textures";
+import { asphalt, masonry, paving, plaster, shutters } from "./textures";
 
 /** Core coordinates (x east, y north, z up) → three.js (x, y up, z south). */
 export const toThree = (x: number, y: number, z: number): THREE.Vector3 => new THREE.Vector3(x, z, -y);
@@ -35,46 +37,6 @@ export const decodeTerrain = (t: Terrain): Uint8Array =>
       runs.flatMap((value, i) => (i % 2 === 0 ? Array.from({ length: runs[i + 1] ?? 0 }, () => value) : [])),
     ),
   );
-
-const groundMesh = (t: Terrain, cells: Uint8Array, height: HeightField, material: THREE.Material): THREE.Mesh => {
-  const land = (c: number, r: number): boolean =>
-    c >= 0 && r >= 0 && c < t.cols && r < t.rows && cells[r * t.cols + c] === 1;
-  const vcols = t.cols + 1;
-  const vrows = t.rows + 1;
-  const corner = (i: number, j: number): boolean =>
-    land(i - 1, j - 1) || land(i, j - 1) || land(i - 1, j) || land(i, j);
-  const positions = new Float32Array(vcols * vrows * 3);
-  const uvs = new Float32Array(vcols * vrows * 2);
-  for (let j = 0; j < vrows; j++) {
-    for (let i = 0; i < vcols; i++) {
-      const x = t.origin[0] + i * t.cell;
-      const y = t.origin[1] + j * t.cell;
-      const k = j * vcols + i;
-      positions.set([x, corner(i, j) ? height(x, y) : -3.5, -y], k * 3);
-      uvs.set([x / 4, y / 4], k * 2);
-    }
-  }
-  const indices: number[] = [];
-  for (let j = 0; j < t.rows; j++) {
-    for (let i = 0; i < t.cols; i++) {
-      const near = [-1, 0, 1].some((dj) => [-1, 0, 1].some((di) => land(i + di, j + dj)));
-      if (!near) continue;
-      const a = j * vcols + i;
-      const b = a + 1;
-      const c = a + vcols;
-      const d = c + 1;
-      indices.push(a, b, d, a, d, c);
-    }
-  }
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
-  geometry.setAttribute("uv", new THREE.BufferAttribute(uvs, 2));
-  geometry.setIndex(indices);
-  geometry.computeVertexNormals();
-  const mesh = new THREE.Mesh(geometry, material);
-  mesh.receiveShadow = true;
-  return mesh;
-};
 
 // --- streets ---------------------------------------------------------------------------------
 
@@ -349,7 +311,7 @@ export const buildTown = (world: WorldData): Town => {
   const cells = decodeTerrain(world.terrain);
   const height = heightField(world.elevation);
 
-  const ground = groundMesh(world.terrain, cells, height, surfaceMaterial(paving(LIMESTONE), { roughness: 0.9, bumpScale: 1 }));
+  const ground = groundMesh(world.terrain, cells, height);
   const pavedMat = surfaceMaterial(paving(), { roughness: 0.8, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
   const roadMat = surfaceMaterial(asphalt(), { roughness: 0.9, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
   const whitewash = plaster();
@@ -395,7 +357,7 @@ export const buildTown = (world: WorldData): Town => {
     return [m];
   });
 
-  group.add(ground, streets(world.paths, pavedMat, roadMat, height), ...solids, windows, doors, ...domes, ...piers, ...mills.map((m) => m.object));
+  group.add(ground, vegetation(world.terrain, cells, height, world.buildings), streets(world.paths, pavedMat, roadMat, height), ...solids, windows, doors, ...domes, ...piers, ...mills.map((m) => m.object));
 
   return {
     group,

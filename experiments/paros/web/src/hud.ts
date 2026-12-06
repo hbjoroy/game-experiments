@@ -1,9 +1,19 @@
 // DOM overlay: title card, interaction prompt, dialogue, discovery toasts, journal and minimap.
 
 import type { Effect, Explore, Familiarity, Prompt, View, WorldData } from "./types";
-import { assertNever } from "./types";
+import { CELL, assertNever } from "./types";
 import { heightField } from "./render/terrain";
 import { decodeTerrain } from "./render/town";
+
+/** Minimap colours per terrain cell value. */
+const MAP_COLOURS: Readonly<Record<number, readonly [number, number, number]>> = {
+  [CELL.Paved]: [227, 214, 184],
+  [CELL.Pier]: [169, 165, 156],
+  [CELL.Scrub]: [196, 186, 146],
+  [CELL.Grass]: [170, 190, 120],
+  [CELL.Sand]: [238, 224, 186],
+  [CELL.Wood]: [120, 150, 96],
+};
 
 export type Hud = {
   readonly render: (view: View, cameraYaw: number) => void;
@@ -69,10 +79,8 @@ const renderMap = (world: WorldData): HTMLCanvasElement => {
     const dzdy = (ground(wx, wy + 4) - ground(wx, wy - 4)) / 8;
     const light = Math.min(1.12, Math.max(0.7, 1 + (dzdy - dzdx) * 1.6));
     const tint = Math.min(1, h / 45);
-    ctx.fillStyle =
-      v === 1
-        ? `rgb(${Math.round((227 - 30 * tint) * light)}, ${Math.round((214 - 6 * tint) * light)}, ${Math.round((184 - 40 * tint) * light)})`
-        : "#a9a59c";
+    const [cr, cg, cb] = MAP_COLOURS[v] ?? [227, 214, 184];
+    ctx.fillStyle = `rgb(${Math.round((cr - 20 * tint) * light)}, ${Math.round((cg - 4 * tint) * light)}, ${Math.round((cb - 26 * tint) * light)})`;
     ctx.fillRect(x, y, t.cell * MAP_SCALE + 0.5, t.cell * MAP_SCALE + 0.5);
   });
   ctx.strokeStyle = "#c9b994";

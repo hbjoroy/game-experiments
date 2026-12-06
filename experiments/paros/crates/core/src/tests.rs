@@ -5,8 +5,8 @@ use proptest::prelude::*;
 
 use crate::movement::{RADIUS, STEP_UP, SWIM_Z};
 use crate::{
-    Activity, Effect, Event, Explore, Familiarity, Ground, Motion, Pace, PersonId, Phase, PlaceId,
-    State, World, init, start, update, update_all,
+    Activity, Cover, Effect, Event, Explore, Familiarity, Ground, Motion, Pace, PersonId, Phase,
+    PlaceId, State, World, init, start, update, update_all,
 };
 
 const DT: f32 = 1.0 / 60.0;
@@ -17,9 +17,17 @@ fn hill(y: f32) -> f32 {
 }
 
 /// 100 × 100 m: land west of x = 30, sea east of it, a hill in the south.
+/// The hill is scrub, grass and pine wood (west to east); a beach sits on the northern shore.
 /// A: house 0..6 × 0..6, 3.55 m. B: garden wall 10..12 × 0..6, 1.2 m. C: house 0..6 × 8..14.
 fn test_world() -> World {
-    let rows: Vec<String> = (0..50).map(|_| "[1,40,0,10]".to_string()).collect();
+    let rows: Vec<String> = (0..50)
+        .map(|r| match r {
+            0..10 => "[3,20,4,10,6,10,0,10]",
+            45..50 => "[1,35,5,5,0,10]",
+            _ => "[1,40,0,10]",
+        })
+        .map(str::to_string)
+        .collect();
     // 21 × 21 nodes, 5 m apart, centimetres above -50 m.
     let heights: Vec<u8> = (0..21)
         .flat_map(|j| (0..21).map(move |_| hill(-50.0 + 5.0 * j as f32)))
@@ -262,6 +270,19 @@ fn teleporting_onto_a_roof_lands_on_it() {
 // --- topography ---------------------------------------------------------------------------
 
 #[test]
+fn land_cover_is_decoded() {
+    let world = test_world();
+    let at = |x, y| world.ground_at(Vec2::new(x, y));
+    assert_eq!(at(-40.0, -45.0), Ground::Land(Cover::Scrub));
+    assert_eq!(at(0.0, -45.0), Ground::Land(Cover::Grass));
+    assert_eq!(at(20.0, -45.0), Ground::Land(Cover::Wood));
+    assert_eq!(at(25.0, 45.0), Ground::Land(Cover::Sand));
+    assert_eq!(at(-5.0, 3.0), Ground::Land(Cover::Paved));
+    assert_eq!(at(40.0, 0.0), Ground::Sea);
+    assert_eq!(at(400.0, 0.0), Ground::Sea, "off the map");
+}
+
+#[test]
 fn elevation_is_decoded_and_interpolated() {
     let world = test_world();
     assert!(world.land_height(Vec2::new(0.0, 0.0)).abs() < 0.01);
@@ -380,7 +401,7 @@ fn parikia_loads_and_everyone_stands_somewhere_sensible() {
         world.buildings.len()
     );
     let open_ground = |p: Vec2| {
-        world.ground_at(p) == Ground::Land
+        matches!(world.ground_at(p), Ground::Land(_))
             && !world
                 .buildings
                 .iter()
@@ -421,6 +442,43 @@ fn parikia_loads_and_everyone_stands_somewhere_sensible() {
             p.name
         );
     });
+}
+
+#[test]
+fn parikia_has_every_kind_of_ground() {
+    let world = real_world();
+    let size = world.max - world.min;
+    let samples: Vec<Ground> = (0..(size.x / 2.0) as usize)
+        .flat_map(|i| (0..(size.y / 2.0) as usize).map(move |j| (i, j)))
+        .map(|(i, j)| world.ground_at(world.min + Vec2::new(i as f32, j as f32) * 2.0 + 1.0))
+        .collect();
+    let share =
+        |g: Ground| samples.iter().filter(|&&s| s == g).count() as f32 / samples.len() as f32;
+    let missing: Vec<Cover> = [
+        Cover::Paved,
+        Cover::Scrub,
+        Cover::Grass,
+        Cover::Sand,
+        Cover::Wood,
+    ]
+    .into_iter()
+    .filter(|&c| share(Ground::Land(c)) < 0.001)
+    .collect();
+    assert!(missing.is_empty(), "no {missing:?}");
+    assert!(
+        share(Ground::Land(Cover::Scrub)) > 0.15,
+        "the hills are scrub"
+    );
+    // The pine grove beside Ekatontapiliani is tagged as forest.
+    let church = world
+        .places
+        .iter()
+        .find(|p| p.id == "ekatontapiliani")
+        .expect("story has the church");
+    let grove = (0..40)
+        .flat_map(|i| (0..40).map(move |j| Vec2::new(i as f32, j as f32) * 5.0 - 100.0))
+        .any(|d| world.ground_at(church.pos + d) == Ground::Land(Cover::Wood));
+    assert!(grove, "pines near the church");
 }
 
 #[test]
