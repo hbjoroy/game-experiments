@@ -93,6 +93,16 @@ export type PierShape =
 
 export type Pier = { readonly id: number; readonly kind: "Pier" | "Breakwater"; readonly shape: PierShape };
 
+/** Trees are solid in core: the renderer draws exactly these. Mirrors core's `Tree`. */
+export type Tree = {
+  readonly kind: "Pine" | "Olive";
+  readonly pos: Vec2;
+  /** Trunk radius at the ground, metres (the collision circle). */
+  readonly trunk: number;
+  readonly size: number;
+  readonly turn: number;
+};
+
 /** Terrain cell values, mirroring core's `Ground` / `Cover`. */
 export const CELL = { Sea: 0, Paved: 1, Pier: 2, Scrub: 3, Grass: 4, Sand: 5, Wood: 6 } as const;
 export type Cell = (typeof CELL)[keyof typeof CELL];
@@ -154,6 +164,7 @@ export type WorldData = {
   readonly terrain: Terrain;
   readonly elevation: Elevation;
   readonly buildings: readonly Building[];
+  readonly trees: readonly Tree[];
   readonly paths: readonly Path[];
   readonly piers: readonly Pier[];
   readonly places: readonly Place[];

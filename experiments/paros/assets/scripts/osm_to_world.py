@@ -376,7 +376,58 @@ def terrain_grid(rect, land, buildings, paths, piers, areas) -> dict:
         "cols": cols,
         "rows": rows,
         "runs": [rle(row) for row in grid],
+        "_grid": grid,  # dropped before writing; used to plant trees
     }
+
+
+# --- trees -----------------------------------------------------------------------------------
+#
+# Trees are solid, so they are placed here (not in the renderer) and both the rules and the
+# renderer read the same list. Chance per 2 m cell, by cover:
+TREE_CHANCE = {WOOD: {"Pine": 0.11}, GRASS: {"Olive": 0.02}, SCRUB: {"Olive": 0.003}}
+TREE_CLEARANCE = 2.0  # from building bounds, people and the spawn point
+TRUNK_RADIUS = {"Pine": 0.22, "Olive": 0.26}
+
+
+def plant_trees(terrain: dict, buildings: list, keep_clear: list) -> list:
+    grid, cell, (ox, oy) = terrain["_grid"], terrain["cell"], terrain["origin"]
+    boxes = [
+        (
+            min(p[0] for p in b["footprint"]) - TREE_CLEARANCE,
+            min(p[1] for p in b["footprint"]) - TREE_CLEARANCE,
+            max(p[0] for p in b["footprint"]) + TREE_CLEARANCE,
+            max(p[1] for p in b["footprint"]) + TREE_CLEARANCE,
+        )
+        for b in buildings
+    ]
+
+    def clear(x, y) -> bool:
+        return not any(x0 <= x <= x1 and y0 <= y <= y1 for x0, y0, x1, y1 in boxes) and all(
+            math.hypot(x - px, y - py) > TREE_CLEARANCE for px, py in keep_clear
+        )
+
+    trees = []
+    for r, row in enumerate(grid):
+        for c, v in enumerate(row):
+            for kind, chance in TREE_CHANCE.get(v, {}).items():
+                key = f"{kind}:{r}:{c}"
+                if stable_unit(key) >= chance:
+                    continue
+                x = ox + (c + stable_unit(key + ":x")) * cell
+                y = oy + (r + stable_unit(key + ":y")) * cell
+                if not clear(x, y):
+                    continue
+                size = 0.7 + stable_unit(key + ":size") * 0.6
+                trees.append(
+                    {
+                        "kind": kind,
+                        "pos": [round(x, 2), round(y, 2)],
+                        "size": round(size, 3),
+                        "trunk": round(TRUNK_RADIUS[kind] * size, 3),
+                        "turn": round(stable_unit(key + ":turn") * math.tau, 3),
+                    }
+                )
+    return trees
 
 
 # --- elevation ------------------------------------------------------------------------------
@@ -630,6 +681,7 @@ def convert(osm_path: Path, story_path: Path, dem_dir: Path) -> dict:
         for pp in story["people"]
     ]
     home = story["home"]
+    trees = plant_trees(terrain, buildings, [p["pos"] for p in people] + [to_local(home["lat"], home["lon"])])
 
     return {
         "attribution": "Map data © OpenStreetMap contributors, ODbL 1.0 · Elevation: Terrain Tiles (Mapzen, AWS), SRTM, EU-DEM © Copernicus",
@@ -638,6 +690,7 @@ def convert(osm_path: Path, story_path: Path, dem_dir: Path) -> dict:
         "terrain": terrain,
         "elevation": elevation,
         "buildings": buildings,
+        "trees": trees,
         "paths": paths,
         "piers": piers,
         "places": places,
@@ -703,6 +756,9 @@ def preview(world: dict, out: Path) -> None:
             b["kind"], (shade, shade, shade)
         )
         d.polygon([px(q) for q in b["footprint"]], fill=fill, outline=(90, 90, 90))
+    for tr in world["trees"]:
+        cx, cy = px(tr["pos"])
+        d.ellipse((cx - 2, cy - 2, cx + 2, cy + 2), fill=(40, 80, 30))
     for pl in world["places"]:
         cx, cy = px(pl["pos"])
         r = pl["radius"] * scale
@@ -725,11 +781,15 @@ def main() -> None:
     args = ap.parse_args()
 
     world = convert(args.osm, args.story, args.dem)
-    public = {**world, "elevation": {k: v for k, v in world["elevation"].items() if not k.startswith("_")}}
+    public = {
+        **world,
+        "elevation": {k: v for k, v in world["elevation"].items() if not k.startswith("_")},
+        "terrain": {k: v for k, v in world["terrain"].items() if not k.startswith("_")},
+    }
     args.out.write_text(json.dumps(public, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     print(
         f"{args.out}: {len(world['buildings'])} buildings, {len(world['paths'])} paths, "
-        f"{len(world['piers'])} piers, {world['terrain']['cols']}x{world['terrain']['rows']} terrain, "
+        f"{len(world['piers'])} piers, {len(world['trees'])} trees, {world['terrain']['cols']}x{world['terrain']['rows']} terrain, "
         f"{world['elevation']['cols']}x{world['elevation']['rows']} elevation "
         f"({min(map(min, world['elevation']['_heights'])):.1f}–{max(map(max, world['elevation']['_heights'])):.1f} m)"
     )

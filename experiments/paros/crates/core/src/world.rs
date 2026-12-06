@@ -84,6 +84,34 @@ pub struct Building {
     pub max: Vec2,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TreeKind {
+    /// Aleppo pine: tall trunk, umbrella crown.
+    Pine,
+    /// Olive: short gnarled trunk, wide crown.
+    Olive,
+}
+
+/// A tree you bump into: its trunk is a solid circle up to `TRUNK_HEIGHT` above the ground.
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+pub struct Tree {
+    pub kind: TreeKind,
+    pub pos: Vec2,
+    /// Trunk radius at the ground (metres).
+    pub trunk: f32,
+}
+
+impl Tree {
+    /// How far above the ground the trunk blocks you: crowns start above this, and you can leap
+    /// from a roof over them.
+    pub const fn trunk_height(self) -> f32 {
+        match self.kind {
+            TreeKind::Pine => 4.5,
+            TreeKind::Olive => 1.8,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct PlaceId(pub u16);
 
@@ -157,9 +185,11 @@ pub struct World {
     pub places: Vec<Place>,
     pub people: Vec<Person>,
     pub spawn: Spawn,
+    pub trees: Vec<Tree>,
     terrain: Terrain,
     elevation: Elevation,
     index: Index,
+    tree_index: Index,
 }
 
 // --- file format (only the fields the rules need; the renderer reads the rest) -----------------
@@ -170,6 +200,7 @@ struct WorldFile {
     terrain: TerrainFile,
     elevation: ElevationFile,
     buildings: Vec<BuildingFile>,
+    trees: Vec<Tree>,
     places: Vec<Place>,
     people: Vec<Person>,
     spawn: Spawn,
@@ -245,7 +276,20 @@ impl World {
             })
             .collect::<Result<Vec<_>, _>>()?;
         let elevation = decode_elevation(&file.elevation)?;
-        let index = build_index(file.bounds.min, file.bounds.max, &buildings);
+        let index = build_index(
+            file.bounds.min,
+            file.bounds.max,
+            &buildings.iter().map(|b| (b.min, b.max)).collect::<Vec<_>>(),
+        );
+        let tree_index = build_index(
+            file.bounds.min,
+            file.bounds.max,
+            &file
+                .trees
+                .iter()
+                .map(|t| (t.pos - t.trunk, t.pos + t.trunk))
+                .collect::<Vec<_>>(),
+        );
         Ok(World {
             min: file.bounds.min,
             max: file.bounds.max,
@@ -253,9 +297,11 @@ impl World {
             places: file.places,
             people,
             spawn: file.spawn,
+            trees: file.trees,
             terrain,
             elevation,
             index,
+            tree_index,
         })
     }
 
@@ -278,16 +324,20 @@ impl World {
 
     /// Buildings whose walls could be within reach of `p`.
     pub fn buildings_near(&self, p: Vec2) -> impl Iterator<Item = &Building> {
-        let ix = &self.index;
-        let c = (p - ix.origin) / INDEX_CELL;
-        let bucket = (c.x >= 0.0 && c.y >= 0.0)
-            .then_some((c.x as usize, c.y as usize))
-            .filter(|&(col, row)| col < ix.cols && row < ix.rows)
-            .and_then(|(col, row)| ix.buckets.get(row * ix.cols + col));
-        bucket
+        self.index
+            .bucket(p)
             .into_iter()
             .flatten()
             .filter_map(|&i| self.buildings.get(i))
+    }
+
+    /// Trees whose trunks could be within reach of `p`.
+    pub fn trees_near(&self, p: Vec2) -> impl Iterator<Item = &Tree> {
+        self.tree_index
+            .bucket(p)
+            .into_iter()
+            .flatten()
+            .filter_map(|&i| self.trees.get(i))
     }
 
     /// The highest roof under `p` whose top is at most `max_z`.
@@ -461,7 +511,18 @@ pub(crate) fn base64_encode(bytes: &[u8]) -> String {
         .collect()
 }
 
-fn build_index(min: Vec2, max: Vec2, buildings: &[Building]) -> Index {
+impl Index {
+    fn bucket(&self, p: Vec2) -> Option<&Vec<usize>> {
+        let c = (p - self.origin) / INDEX_CELL;
+        (c.x >= 0.0 && c.y >= 0.0)
+            .then_some((c.x as usize, c.y as usize))
+            .filter(|&(col, row)| col < self.cols && row < self.rows)
+            .and_then(|(col, row)| self.buckets.get(row * self.cols + col))
+    }
+}
+
+/// Spatial index over bounding boxes: each cell lists every box it touches, grown by a margin.
+fn build_index(min: Vec2, max: Vec2, boxes: &[(Vec2, Vec2)]) -> Index {
     let cols = ((max.x - min.x) / INDEX_CELL).ceil().max(1.0) as usize;
     let rows = ((max.y - min.y) / INDEX_CELL).ceil().max(1.0) as usize;
     let cell_of = |p: Vec2| {
@@ -474,12 +535,12 @@ fn build_index(min: Vec2, max: Vec2, buildings: &[Building]) -> Index {
     let buckets = (0..rows * cols)
         .map(|cell| {
             let (col, row) = (cell % cols, cell / cols);
-            buildings
+            boxes
                 .iter()
                 .enumerate()
-                .filter(|(_, b)| {
-                    let (c0, r0) = cell_of(b.min - INDEX_MARGIN);
-                    let (c1, r1) = cell_of(b.max + INDEX_MARGIN);
+                .filter(|(_, (lo, hi))| {
+                    let (c0, r0) = cell_of(*lo - INDEX_MARGIN);
+                    let (c1, r1) = cell_of(*hi + INDEX_MARGIN);
                     (c0..=c1).contains(&col) && (r0..=r1).contains(&row)
                 })
                 .map(|(i, _)| i)

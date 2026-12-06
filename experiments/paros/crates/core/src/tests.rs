@@ -19,6 +19,7 @@ fn hill(y: f32) -> f32 {
 /// 100 × 100 m: land west of x = 30, sea east of it, a hill in the south.
 /// The hill is scrub, grass and pine wood (west to east); a beach sits on the northern shore.
 /// A: house 0..6 × 0..6, 3.55 m. B: garden wall 10..12 × 0..6, 1.2 m. C: house 0..6 × 8..14.
+/// A pine stands at (-15, 8), an olive at (-30, 8).
 fn test_world() -> World {
     let rows: Vec<String> = (0..50)
         .map(|r| match r {
@@ -44,6 +45,10 @@ fn test_world() -> World {
           {{ "id": 1, "kind": "House", "top": 3.55, "footprint": [[0,0],[6,0],[6,6],[0,6]] }},
           {{ "id": 2, "kind": "House", "top": 1.2, "footprint": [[10,0],[12,0],[12,6],[10,6]] }},
           {{ "id": 3, "kind": "House", "top": 3.55, "footprint": [[0,8],[6,8],[6,14],[0,14]] }}
+        ],
+        "trees": [
+          {{ "kind": "Pine", "pos": [-15, 8], "trunk": 0.25 }},
+          {{ "kind": "Olive", "pos": [-30, 8], "trunk": 0.3 }}
         ],
         "places": [ {{ "id": "plaza", "name": "Plaza", "pos": [-20, -20], "radius": 5 }} ],
         "people": [ {{ "id": "ana", "name": "Ana", "pos": [-10, 0], "facing": 0,
@@ -133,10 +138,15 @@ fn trace(
 }
 
 fn inside_any_wall(world: &World, p: glam::Vec3) -> bool {
-    world
+    let in_building = world
         .buildings
         .iter()
-        .any(|b| b.top > p.z + STEP_UP && crate::geom::contains(&b.footprint, p.xy()))
+        .any(|b| b.top > p.z + STEP_UP && crate::geom::contains(&b.footprint, p.xy()));
+    let ground = world.land_height(p.xy());
+    let in_trunk = world.trees.iter().any(|t| {
+        p.z < ground + t.trunk_height() && p.xy().distance(t.pos) < RADIUS + t.trunk - 0.02
+    });
+    in_building || in_trunk
 }
 
 // --- phases --------------------------------------------------------------------------------
@@ -268,6 +278,39 @@ fn teleporting_onto_a_roof_lands_on_it() {
 }
 
 // --- topography ---------------------------------------------------------------------------
+
+#[test]
+fn tree_trunks_are_solid_and_you_slip_round_them() {
+    let world = test_world();
+    let pine = world.trees[0];
+    let state = exploring_at(&world, -22.0, 8.1, 0.0);
+    let (path, _) = trace(&world, state, Vec2::X, Pace::Run, 3.0);
+    let closest = path
+        .iter()
+        .map(|p| p.pos.xy().distance(pine.pos))
+        .fold(f32::INFINITY, f32::min);
+    assert!(
+        closest >= RADIUS + pine.trunk - 0.01,
+        "went through the trunk ({closest})"
+    );
+    let end = path.last().expect("ticks ran").pos;
+    assert!(end.x > pine.pos.x + 2.0, "stuck behind the tree at {end}");
+}
+
+#[test]
+fn you_can_jump_over_an_olive_trunk_but_not_a_pine() {
+    let world = test_world();
+    let olive = world.trees[1];
+    let pine = world.trees[0];
+    let blocked = |tree: crate::Tree, z: f32| {
+        let state = exploring_at(&world, tree.pos.x, tree.pos.y + 0.1, z);
+        let (state, _) = update(&world, state, Event::Tick { dt: DT });
+        explore(&state).player.pos.xy().distance(tree.pos) > 0.2
+    };
+    assert!(blocked(olive, 0.0), "olive trunk at the ground");
+    assert!(!blocked(olive, 2.0), "above the olive trunk");
+    assert!(blocked(pine, 2.0), "pine trunk is tall");
+}
 
 #[test]
 fn land_cover_is_decoded() {
@@ -434,6 +477,15 @@ fn parikia_loads_and_everyone_stands_somewhere_sensible() {
     });
     world.people.iter().for_each(|p| {
         assert!(open_ground(p.pos), "{} stands at {}", p.name, p.pos);
+    });
+    assert!(world.trees.len() > 300, "{} trees", world.trees.len());
+    world.trees.iter().for_each(|t| {
+        assert!(open_ground(t.pos), "tree in a building at {}", t.pos);
+        assert!(
+            matches!(world.ground_at(t.pos), Ground::Land(_)),
+            "tree in the sea at {}",
+            t.pos
+        );
     });
     world.places.iter().for_each(|p| {
         assert!(

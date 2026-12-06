@@ -417,8 +417,8 @@ fn mantle_onto(world: &World, from: Vec3, h: Hit) -> Option<(Motion, Vec<Effect>
     ))
 }
 
-/// Move to `want`, pushed out of every building taller than `solid_above`, every person (when at
-/// street level) and the map edge. Returns the first wall hit.
+/// Move to `want`, pushed out of every building taller than `solid_above`, every person and tree
+/// trunk (when low enough to meet them) and the map edge. Returns the first wall hit.
 fn collide(world: &World, want: Vec2, solid_above: f32, feet: f32) -> (Vec2, Option<Hit>) {
     let resolve = |(p, hit): (Vec2, Option<Hit>)| {
         let (p, hit) = world
@@ -436,22 +436,33 @@ fn collide(world: &World, want: Vec2, solid_above: f32, feet: f32) -> (Vec2, Opt
                     None => (p, hit),
                 }
             });
-        let p = if feet < world.land_height(p) + 1.0 {
-            world.people.iter().fold(p, |p, person| {
-                let away = p - person.pos;
-                let gap = RADIUS + PERSON_RADIUS;
-                match away.length() {
-                    d if d < gap && d > 1e-4 => person.pos + away / d * gap,
-                    _ => p,
-                }
-            })
+        let ground = world.land_height(p);
+        let p = if feet < ground + 1.0 {
+            world
+                .people
+                .iter()
+                .fold(p, |p, person| push_off_circle(p, person.pos, PERSON_RADIUS))
         } else {
             p
         };
+        let p = world
+            .trees_near(p)
+            .filter(|t| feet < ground + t.trunk_height())
+            .fold(p, |p, t| push_off_circle(p, t.pos, t.trunk));
         (p.clamp(world.min, world.max), hit)
     };
     // Two passes settle corners where two walls meet.
     resolve(resolve((want, None)))
+}
+
+/// Keep the player's circle outside a round obstacle.
+fn push_off_circle(p: Vec2, centre: Vec2, radius: f32) -> Vec2 {
+    let away = p - centre;
+    let gap = RADIUS + radius;
+    match away.length() {
+        d if d < gap && d > 1e-4 => centre + away / d * gap,
+        _ => p,
+    }
 }
 
 /// The wall right in front of a climber, found by touching with a slightly larger radius.

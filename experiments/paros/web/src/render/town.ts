@@ -357,7 +357,7 @@ export const buildTown = (world: WorldData): Town => {
     return [m];
   });
 
-  group.add(ground, vegetation(world.terrain, cells, height, world.buildings), streets(world.paths, pavedMat, roadMat, height), ...solids, windows, doors, ...domes, ...piers, ...mills.map((m) => m.object));
+  group.add(ground, vegetation(world.terrain, cells, height, world.trees), streets(world.paths, pavedMat, roadMat, height), ...solids, windows, doors, ...domes, ...piers, ...mills.map((m) => m.object));
 
   return {
     group,
