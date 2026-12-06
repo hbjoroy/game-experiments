@@ -19,7 +19,7 @@ web/src/main.ts         wiring + requestAnimationFrame loop
 ## Commands
 
 ```bash
-cd experiments/<name>/web
+cd experiments/<name>     # root package.json forwards to web/ (cd web works too)
 npm install
 npm run dev        # wasm-pack --dev + vite dev server
 npm run build      # wasm-pack release + tsc --noEmit + vite build → web/dist

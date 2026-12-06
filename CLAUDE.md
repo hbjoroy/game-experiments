@@ -61,7 +61,7 @@ experiments/<name>/
 cargo test --workspace                                   # core logic
 cargo clippy --workspace --all-targets -- -D warnings
 cargo run -p <name>_native                               # native shell, if present
-cd web && npm install && npm run dev                     # web client (runs wasm-pack, then vite)
+npm install && npm run dev                               # web client (root package.json forwards to web/)
 ```
 
 ## Skills index

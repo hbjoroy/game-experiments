@@ -14,10 +14,14 @@ new guardians) without rewrites.
 ## Play
 
 ```bash
-cd web && npm install && npm run dev     # browser: http://localhost:5173
+npm install && npm run dev               # browser: http://localhost:5173 (runs in web/)
 cargo run -p air_pocket_native           # native window
 cargo test --workspace                   # rules, incl. "every level is completable"
 ```
+
+Prerequisites: Rust via [rustup](https://rustup.rs) (on Windows, accept the Visual Studio C++ Build
+Tools it offers) and Node.js 22+. The first `npm run dev` compiles the Rust core to wasm, which takes
+a minute or two.
 
 Controls: **←/→** or **A/D** move · **Space/↑/W** jump · **Space/Enter** start ·
 **1–3** on the title screen start a practice game at that cavern · **M** mute.
@@ -78,6 +82,8 @@ still needs a play test). To see what is reachable:
 - 2026-12-06 — **One-way floors**: makes vertical routes readable; walls are the only solid tiles.
 - 2026-12-06 — `View` uses compact numeric tile codes (512 per frame) instead of tagged enums to keep
   the wasm boundary cheap; everything else crosses as discriminated unions.
+- 2026-12-06 — Root `package.json` forwards `npm install` / `npm run dev` to `web/`, so npm works from
+  the experiment folder (tripped up a first run on Windows).
 - 2026-12-06 — Practice warp (1–3 on title) added as an `Event::Warp`, useful for play-testing too.
 
 ## Ideas / next steps

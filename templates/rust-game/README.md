@@ -13,7 +13,7 @@ What question does this experiment answer? What does "done" look like?
 ```bash
 cargo test --workspace                 # rules
 cargo run -p template_game_native      # native window (WASD/arrows, SPACE)
-cd web && npm install && npm run dev   # browser (needs wasm-pack)
+npm install && npm run dev             # browser (forwards to web/)
 ```
 
 ## Structure
