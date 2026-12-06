@@ -1,6 +1,6 @@
 apiVersion: v2
 name: static-site
-description: One static browser game (or the games portal) served by unprivileged nginx behind a path-prefix ingress.
+description: "One static browser game (or the games portal) on unprivileged nginx. No ingress: the tunnel targets the portal Service, which proxies /<game>/ to each game."
 type: application
-version: 0.1.0
+version: 0.2.0
 appVersion: "1.0"

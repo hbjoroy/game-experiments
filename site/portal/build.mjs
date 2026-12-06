@@ -1,5 +1,5 @@
-// Renders the games.bjoroy.me landing page from site/games.json. No dependencies.
-// Usage: node site/portal/build.mjs <games.json> <out-dir>
+// Renders the games.bjoroy.me landing page and the portal's nginx routes from site/games.json.
+// Usage: node site/portal/build.mjs <games.json> <html-out-dir> [<nginx template in> <nginx template out>]
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -57,10 +57,41 @@ export const renderPortal = (catalogue) => `<!doctype html>
 </html>
 `;
 
-const [, , catalogueFile, outDir] = process.argv;
+/** Pure: nginx locations proxying /<game>/ to the game's Service in namespace "games".
+ *  The upstream is a variable, so nginx resolves it per request (via the pod's DNS) and still
+ *  starts when a game's Service doesn't exist yet; that game then answers 502 until it does.
+ *  `^~` keeps the portal's own regex locations (assets/) from catching the game's files. */
+export const renderRoutes = (catalogue) =>
+  catalogue.games
+    .map(
+      ({ name }) => `location = /${name} {
+        return 301 /${name}/;
+    }
+
+    location ^~ /${name}/ {
+        set $upstream games-${name}.games.svc.cluster.local;
+        proxy_pass http://$upstream;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $http_x_forwarded_proto;
+    }`,
+    )
+    .join("\n\n    ");
+
+/** Pure: the portal's nginx template, with resolver and game routes filled in. */
+export const renderNginx = (template, catalogue) =>
+  template.replace(
+    "# @GAME_ROUTES@",
+    `resolver \${NGINX_LOCAL_RESOLVERS} valid=10s ipv6=off;\n\n    ${renderRoutes(catalogue)}`,
+  );
+
+const [, , catalogueFile, outDir, nginxIn, nginxOut] = process.argv;
 if (catalogueFile !== undefined && outDir !== undefined) {
   const catalogue = JSON.parse(readFileSync(catalogueFile, "utf8"));
   mkdirSync(outDir, { recursive: true });
   writeFileSync(join(outDir, "index.html"), renderPortal(catalogue));
   writeFileSync(join(outDir, "games.json"), JSON.stringify(catalogue.games, null, 2) + "\n");
+  if (nginxIn !== undefined && nginxOut !== undefined) {
+    writeFileSync(nginxOut, renderNginx(readFileSync(nginxIn, "utf8"), catalogue));
+  }
 }

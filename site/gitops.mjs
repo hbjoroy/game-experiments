@@ -54,9 +54,6 @@ export const values = (site, tag) => `# ${titleFor(site)} on https://${catalogue
 image:
   repository: ${catalogue.registry}/${site}
   tag: "${tag}"
-
-host: ${catalogue.host}
-path: ${pathFor(site)}
 `;
 
 /** Pure: bump the tag line of an existing values file. */

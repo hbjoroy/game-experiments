@@ -1,0 +1,37 @@
+# nginx config for one site image (the portal or one game). The nginx entrypoint renders this
+# template into /etc/nginx/conf.d/ at start, filling in ${NGINX_LOCAL_RESOLVERS} (the pod's DNS).
+#
+# Routing without an ingress: Cloudflare sends games.bjoroy.me to the portal Service, and the
+# portal proxies /<game>/ to games-<game>.games.svc. Those routes are generated from
+# site/games.json into the GAME ROUTES marker below (portal image only; games get none).
+# Each game image serves its files under /<game>/, so the request path passes through unchanged.
+server {
+    listen 8080;
+    server_name _;
+    root /usr/share/nginx/html;
+
+    # Relative redirects (/air-pocket → /air-pocket/), so the pod's port 8080 never leaks into
+    # a public URL behind the tunnel.
+    absolute_redirect off;
+    server_tokens off;
+
+    location = /healthz {
+        access_log off;
+        default_type text/plain;
+        return 200 "ok\n";
+    }
+
+    # @GAME_ROUTES@
+
+    # Vite emits content-hashed file names under assets/: cache them for good.
+    location ~ /assets/ {
+        add_header Cache-Control "public, max-age=31536000, immutable";
+        try_files $uri =404;
+    }
+
+    # Everything else (index.html, games.json) must revalidate so a deploy shows up at once.
+    location / {
+        add_header Cache-Control "no-cache";
+        try_files $uri $uri/ =404;
+    }
+}

@@ -2,6 +2,7 @@
 // Check the staged sites together, laid out as on games.bjoroy.me (portal at /, games at /<name>/).
 //
 //   site/build.sh portal && site/build.sh <game> ...   then   node site/smoke.mjs
+//   node site/smoke.mjs https://games.bjoroy.me          check a running site instead
 //
 // Serves every site/out/*/html tree from one local server, opens the portal in headless Chromium,
 // follows each game link, presses Space, and saves screenshots to site/out/smoke/. Exits non-zero
@@ -35,8 +36,7 @@ const server = createServer(async (req, res) => {
   res.end(await readFile(file));
 });
 
-server.listen(0, async () => {
-  const base = `http://localhost:${server.address().port}`;
+const check = async (base) => {
   const shots = join(out, "smoke");
   mkdirSync(shots, { recursive: true });
   const problems = [];
@@ -65,10 +65,19 @@ server.listen(0, async () => {
   }
 
   await browser.close();
-  server.close();
   if (problems.length > 0) {
     console.error(problems.join("\n"));
     process.exit(1);
   }
-  console.log(`ok: portal + ${links.length} game(s), screenshots in ${shots}`);
-});
+  console.log(`ok: ${base} portal + ${links.length} game(s), screenshots in ${shots}`);
+};
+
+const target = process.argv[2];
+if (target !== undefined) {
+  await check(target.replace(/\/$/, ""));
+} else {
+  server.listen(0, async () => {
+    await check(`http://localhost:${server.address().port}`);
+    server.close();
+  });
+}

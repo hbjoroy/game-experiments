@@ -12,7 +12,8 @@ All static: one nginx image, one ArgoCD Application and one values folder per si
 ```
 site/games.json ──▶ Publish games workflow (on main) ──▶ oci.bjoroy.me/games/<site>:<sha7>
                                                     └──▶ deploy PR on hbjoroy/rocket-applications
-merge deploy PR ──▶ ArgoCD "games" app-of-apps ──▶ games-<site> (Deployment + Service + Ingress, ns games)
+merge deploy PR ──▶ ArgoCD "games" app-of-apps ──▶ games-<site> (Deployment + Service, ns games)
+Cloudflare tunnel: games.bjoroy.me ──▶ games-portal Service ──(nginx proxy /<game>/)──▶ games-<game> Service
 ```
 
 ## Checklist: publishing a new game
@@ -60,6 +61,12 @@ The workflow's built-in `GITHUB_TOKEN` can only write to game-experiments itself
 rocket-applications needs this separate token.
 
 ## Rules of thumb
+
+- No ingress. The only public entry is the tunnel route to `games-portal`; the portal's nginx routes
+  `/<game>/` (generated from `games.json` by `site/portal/build.mjs`). A game that is listed but not
+  deployed yet answers 502 at its path. Use `^~` locations for proxied paths, so the portal's own
+  regex locations can't catch them.
+- After a deploy: `node site/smoke.mjs https://games.bjoroy.me` checks the live site end to end.
 
 - Keep games static: no server calls. Server features (scoreboards, multiplayer) belong in one shared
   service later, routed at `games.bjoroy.me/api/` as its own Application. Don't add per-game backends.
