@@ -1,0 +1,12 @@
+{
+  "name": "paros",
+  "private": true,
+  "description": "Convenience wrapper: lets npm commands run from the experiment root. The web client lives in web/.",
+  "scripts": {
+    "postinstall": "npm --prefix web install",
+    "dev": "npm --prefix web run dev",
+    "build": "npm --prefix web run build",
+    "preview": "npm --prefix web run preview",
+    "typecheck": "npm --prefix web run typecheck"
+  }
+}
