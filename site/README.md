@@ -11,7 +11,8 @@ nginx/default.conf.template  shared nginx config; the portal's copy also gets th
 portal/build.mjs      renders the portal page from games.json
 smoke.mjs             local check: portal → every staged game in Chromium, no errors/404s
 plan.mjs              which sites a commit must rebuild
-gitops.mjs            writes image tags (and, for new sites, Applications) into rocket-applications
+gitops.mjs            writes the image tag into deploy/<site>.yaml (creates it for a new site)
+deploy/               one ArgoCD Application per site: what is live (written by CI)
 helm/static-site/     the chart every site is deployed with (Deployment + Service, no ingress)
 ```
 
@@ -19,8 +20,8 @@ helm/static-site/     the chart every site is deployed with (Deployment + Servic
 
 ```
 push to main ─▶ Publish games workflow ─▶ oci.bjoroy.me/games/<site>:<sha7>  (amd64 + arm64)
-            └─▶ deploy PR on hbjoroy/rocket-applications (games/values/<site>/values.yaml)
-merge PR ─▶ ArgoCD app-of-apps "games" ─▶ games-<site> Applications in namespace "games"
+            └─▶ commit: site/deploy/<site>.yaml gets the new tag (on main)
+ArgoCD app "games" watches site/deploy/ ─▶ games-<site> Applications in namespace "games"
 ```
 
 - **One image, one Application, one folder per site.** Each game deploys, rolls back and scales on
@@ -32,9 +33,10 @@ merge PR ─▶ ArgoCD app-of-apps "games" ─▶ games-<site> Applications in n
   serves its files under `/<game>/`, so paths pass through unchanged, and Vite's `base: "./"` keeps
   asset URLs relative. A new game needs no Cloudflare or cluster change: the portal is rebuilt
   with it.
-- **Config lives in rocket-applications** (`apps/games.yaml`, `games/`), as for the other apps. The
-  chart lives here and is read from `main`. See `games/README.md` there for the one-time setup
-  (secrets, Cloudflare hostname).
+- **Everything lives here.** Outside this repo there is only `apps/games.yaml` in
+  hbjoroy/rocket-applications (ArgoCD's pointer to `site/deploy/`, set up once) and the Cloudflare
+  route `games.bjoroy.me` → `http://games-portal.games.svc.cluster.local:80`. Secrets needed:
+  `OCI_USERNAME` and `OCI_PASSWORD` (push to oci.bjoroy.me).
 
 ## Publish a game
 
@@ -43,8 +45,8 @@ Full checklist: `.claude/skills/publish-game/SKILL.md`. In short:
 1. Make sure `npm ci && npm run build` works in `experiments/<name>/` and the web build uses
    `base: "./"` (the template does).
 2. Add it to `games.json`.
-3. Merge to `main`. The first deploy PR also creates `games/apps/<name>.yaml` and its values file in
-   rocket-applications. Merge that PR, and the game is live at `https://games.bjoroy.me/<name>/`.
+3. Merge to `main`. That's the deploy: a few minutes later it's live at
+   `https://games.bjoroy.me/<name>/`.
 
 ## Try it locally
 

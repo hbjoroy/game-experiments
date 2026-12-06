@@ -1,19 +1,20 @@
-// Write the games' ArgoCD config into a checkout of hbjoroy/rocket-applications.
-//   node site/gitops.mjs <rocket-applications dir> <image tag> <site>...
-// For each site: sets image.tag in games/values/<site>/values.yaml, creating the values file
-// and the Application games/apps/<site>.yaml the first time a site is deployed. Existing files
-// are only touched at the `tag:` line, so hand edits there survive.
+// Write the ArgoCD Applications for the published sites into site/deploy/ (one file per site).
+//   node site/gitops.mjs <image tag> <site>...
+// ArgoCD's "games" app (hbjoroy/rocket-applications apps/games.yaml) watches site/deploy/ on main,
+// so committing these files is the deploy. Existing files are only touched at the `tag:` line,
+// so hand edits elsewhere survive. The Publish games workflow runs this after pushing images.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 
 const catalogue = JSON.parse(readFileSync(new URL("./games.json", import.meta.url), "utf8"));
+const deployDir = new URL("./deploy/", import.meta.url).pathname;
 
-const pathFor = (site) => (site === "portal" ? "/" : `/${site}`);
-const titleFor = (site) =>
-  site === "portal" ? "games portal" : (catalogue.games.find((g) => g.name === site)?.title ?? site);
+const urlFor = (site) => `https://${catalogue.host}/${site === "portal" ? "" : `${site}/`}`;
 
-/** Pure: the Application for one site. Chart from game-experiments, values from rocket-applications. */
-export const application = (site) => `apiVersion: argoproj.io/v1alpha1
+/** Pure: the Application for one site: the static-site chart from this repo, image tag inline. */
+export const application = (site, tag) => `# ${urlFor(site)}
+# Deployed by ArgoCD from main. image.tag is set by the "Publish games" workflow.
+apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
   name: games-${site}
@@ -23,23 +24,18 @@ metadata:
     app.kubernetes.io/part-of: games
 spec:
   project: rocket-applications
-
-  sources:
-    - repoURL: https://github.com/hbjoroy/rocket-applications.git
-      targetRevision: main
-      ref: values
-
-    - repoURL: https://github.com/hbjoroy/game-experiments.git
-      targetRevision: main
-      path: site/helm/static-site
-      helm:
-        valueFiles:
-          - $values/games/values/${site}/values.yaml
-
+  source:
+    repoURL: https://github.com/hbjoroy/game-experiments.git
+    targetRevision: main
+    path: site/helm/static-site
+    helm:
+      valuesObject:
+        image:
+          repository: ${catalogue.registry}/${site}
+          tag: "${tag}"
   destination:
     server: https://kubernetes.default.svc
     namespace: games
-
   syncPolicy:
     automated:
       prune: true
@@ -48,31 +44,17 @@ spec:
       - CreateNamespace=true
 `;
 
-/** Pure: the first values file for one site. */
-export const values = (site, tag) => `# ${titleFor(site)} on https://${catalogue.host}${pathFor(site) === "/" ? "/" : `${pathFor(site)}/`}
-# image.tag is updated by the game-experiments "Publish games" workflow via PR.
-image:
-  repository: ${catalogue.registry}/${site}
-  tag: "${tag}"
-`;
-
-/** Pure: bump the tag line of an existing values file. */
+/** Pure: bump the tag line of an existing Application file. */
 export const withTag = (text, tag) => text.replace(/^(\s+tag:).*$/m, `$1 "${tag}"`);
 
-const write = (file, text) => {
-  mkdirSync(dirname(file), { recursive: true });
-  writeFileSync(file, text);
-};
-
-const [, , rocket, tag, ...sites] = process.argv;
-if (rocket === undefined || tag === undefined || sites.length === 0) {
-  console.error("usage: node site/gitops.mjs <rocket-applications dir> <image tag> <site>...");
+const [, , tag, ...sites] = process.argv;
+if (tag === undefined || sites.length === 0) {
+  console.error("usage: node site/gitops.mjs <image tag> <site>...");
   process.exit(2);
 }
+mkdirSync(deployDir, { recursive: true });
 sites.forEach((site) => {
-  const valuesFile = join(rocket, "games/values", site, "values.yaml");
-  const appFile = join(rocket, "games/apps", `${site}.yaml`);
-  write(valuesFile, existsSync(valuesFile) ? withTag(readFileSync(valuesFile, "utf8"), tag) : values(site, tag));
-  if (!existsSync(appFile)) write(appFile, application(site));
+  const file = join(deployDir, `${site}.yaml`);
+  writeFileSync(file, existsSync(file) ? withTag(readFileSync(file, "utf8"), tag) : application(site, tag));
   console.log(`${site}: ${tag}`);
 });

@@ -56,7 +56,7 @@ experiments/<name>/
    why a library, architecture or target was chosen. This is how experiments evolve safely.
 5. Register the experiment in `experiments/README.md`.
 6. To publish a web game on https://games.bjoroy.me → the `publish-game` skill (add it to `site/games.json`;
-   merging to `main` builds the image and opens a deploy PR on `hbjoroy/rocket-applications` for ArgoCD).
+   merging to `main` builds the image and deploys it via ArgoCD, with no further steps).
 
 ## Commands (inside an experiment)
 
