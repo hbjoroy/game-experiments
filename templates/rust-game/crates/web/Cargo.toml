@@ -1,0 +1,20 @@
+[package]
+name = "template_game_web"
+description = "wasm-bindgen shell exposing the core to the TypeScript client."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+template_game_core.workspace = true
+wasm-bindgen.workspace = true
+serde-wasm-bindgen.workspace = true
+console_error_panic_hook.workspace = true
+serde.workspace = true
+
+[lints]
+workspace = true

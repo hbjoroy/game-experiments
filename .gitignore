@@ -1,0 +1,28 @@
+# Rust
+target/
+**/*.rs.bk
+
+# Node / web
+node_modules/
+dist/
+.vite/
+# generated wasm-bindgen output
+**/web/src/wasm/
+
+# Godot
+.godot/
+*.import
+
+# Blender autosaves
+*.blend1
+*.blend2
+
+# Editors / OS
+.idea/
+.vscode/*
+!.vscode/extensions.json
+.DS_Store
+Thumbs.db
+
+# Claude local settings
+.claude/settings.local.json

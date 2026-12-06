@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>template-game</title>
+    <style>
+      html, body { margin: 0; height: 100%; background: #12141c; color: #eee; font-family: system-ui, sans-serif; overflow: hidden; }
+      #app { position: fixed; inset: 0; }
+      #hud { position: fixed; top: 16px; left: 16px; font-size: 20px; pointer-events: none; }
+      #message { position: fixed; inset: 0; display: grid; place-items: center; font-size: 28px; pointer-events: none; }
+    </style>
+  </head>
+  <body>
+    <div id="app"></div>
+    <div id="hud"></div>
+    <div id="message"></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

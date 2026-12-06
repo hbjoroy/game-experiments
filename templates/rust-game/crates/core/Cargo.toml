@@ -1,0 +1,18 @@
+[package]
+name = "template_game_core"
+description = "Pure game rules: state, events, effects. No platform dependencies."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true
+glam.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+
+[lints]
+workspace = true
