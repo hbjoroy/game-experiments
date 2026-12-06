@@ -28,6 +28,7 @@ docs/                     architecture, style, libraries, platform notes
 .claude/skills/           task playbooks (new experiment, web/wasm, native, assets, checks)
 templates/rust-game/      the scaffold copied by scripts/new-experiment.sh (must always build)
 scripts/                  repo tooling (new-experiment.sh, check.sh)
+site/                     games.bjoroy.me: catalogue, nginx image, Helm chart, deploy tooling
 experiments/<name>/       one game experiment each, see experiments/README.md
 ```
 
@@ -54,6 +55,8 @@ experiments/<name>/
 4. Keep the experiment's `README.md` "Decisions" section current — short dated entries on
    why a library, architecture or target was chosen. This is how experiments evolve safely.
 5. Register the experiment in `experiments/README.md`.
+6. To publish a web game on https://games.bjoroy.me, add it to `site/games.json` (see `site/README.md`).
+   Merging to `main` builds the image and opens a deploy PR on `hbjoroy/rocket-applications` (ArgoCD).
 
 ## Commands (inside an experiment)
 

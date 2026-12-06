@@ -1,0 +1,33 @@
+# Image built by .github/workflows/publish-games.yml: oci.bjoroy.me/games/<site>:<short sha>
+image:
+  repository: oci.bjoroy.me/games/portal
+  tag: ""
+  # Optional immutable digest (sha256:...); wins over tag when set.
+  digest: ""
+  pullPolicy: IfNotPresent
+
+# The registry permits anonymous pulls; name a pull secret here if that changes.
+imagePullSecrets: []
+
+replicaCount: 1
+
+# Public host and URL prefix. Games use /<name> (files are baked under /<name>/ in the image),
+# the portal uses /. ingress-nginx routes by longest prefix.
+host: games.bjoroy.me
+path: /
+
+ingress:
+  enabled: true
+  className: nginx
+  annotations: {}
+
+service:
+  port: 80
+
+resources:
+  requests:
+    cpu: 5m
+    memory: 16Mi
+  limits:
+    cpu: 200m
+    memory: 64Mi

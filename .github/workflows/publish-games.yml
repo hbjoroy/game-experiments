@@ -1,0 +1,148 @@
+# Build the published games (site/games.json) and the portal into nginx images, push them to
+# oci.bjoroy.me/games/<site>:<short sha>, then open a deploy PR on hbjoroy/rocket-applications.
+# Merging that PR lets ArgoCD roll the new images out to https://games.bjoroy.me.
+# Pull requests only build (no push, no deploy PR).
+#
+# Repository secrets: OCI_REGISTRY (oci.bjoroy.me), OCI_USERNAME, OCI_PASSWORD, ROCKET_APPS_PAT
+# (fine-grained: Contents + Pull requests read/write on rocket-applications).
+name: Publish games
+
+on:
+  push:
+    branches: [main]
+    paths: ["experiments/**", "site/**", ".github/workflows/publish-games.yml"]
+  pull_request:
+    branches: [main]
+    paths: ["experiments/**", "site/**", ".github/workflows/publish-games.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-games-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      sites: ${{ steps.plan.outputs.sites }}
+      tag: ${{ steps.plan.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - id: plan
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+          HEAD: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
+        run: |
+          if [ "$EVENT" = "workflow_dispatch" ]; then sites=$(node site/plan.mjs all)
+          else sites=$(node site/plan.mjs diff "$BASE" "$HEAD"); fi
+          echo "sites=$sites" >> "$GITHUB_OUTPUT"
+          echo "tag=$(git rev-parse --short=7 HEAD)" >> "$GITHUB_OUTPUT"
+          echo "Sites to build: $sites"
+
+  chart:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: azure/setup-helm@v4
+      - name: Lint and render the static-site chart
+        run: |
+          helm lint site/helm/static-site --set image.tag=test
+          helm template games-air-pocket site/helm/static-site \
+            --set image.repository=oci.bjoroy.me/games/air-pocket --set image.tag=test --set path=/air-pocket
+
+  build:
+    needs: plan
+    if: needs.plan.outputs.sites != '[]'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        site: ${{ fromJSON(needs.plan.outputs.sites) }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Rust toolchain (from rust-toolchain.toml, incl. wasm32)
+        if: matrix.site != 'portal'
+        run: rustup toolchain install
+
+      - uses: Swatinem/rust-cache@v2
+        if: matrix.site != 'portal'
+        with:
+          workspaces: experiments/${{ matrix.site }}
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+
+      - name: Build and stage the site
+        run: site/build.sh "${{ matrix.site }}"
+
+      # The image only copies static files onto nginx, so arm64 needs no emulation.
+      - uses: docker/setup-buildx-action@v4
+
+      - name: Log in to the OCI registry
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@v4
+        with:
+          registry: ${{ secrets.OCI_REGISTRY }}
+          username: ${{ secrets.OCI_USERNAME }}
+          password: ${{ secrets.OCI_PASSWORD }}
+
+      - name: Build and push the image
+        uses: docker/build-push-action@v7
+        with:
+          context: site/out/${{ matrix.site }}
+          file: site/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: ${{ github.event_name != 'pull_request' }}
+          tags: |
+            ${{ secrets.OCI_REGISTRY || 'oci.bjoroy.me' }}/games/${{ matrix.site }}:${{ needs.plan.outputs.tag }}
+            ${{ secrets.OCI_REGISTRY || 'oci.bjoroy.me' }}/games/${{ matrix.site }}:latest
+
+  deploy:
+    needs: [plan, build]
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && needs.plan.outputs.sites != '[]'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          path: game-experiments
+
+      - uses: actions/checkout@v5
+        with:
+          repository: hbjoroy/rocket-applications
+          token: ${{ secrets.ROCKET_APPS_PAT }}
+          path: rocket-applications
+
+      - name: Point the games at the new images
+        env:
+          SITES: ${{ needs.plan.outputs.sites }}
+          TAG: ${{ needs.plan.outputs.tag }}
+        run: |
+          node game-experiments/site/gitops.mjs rocket-applications "$TAG" $(echo "$SITES" | jq -r '.[]')
+
+      - uses: peter-evans/create-pull-request@v8
+        with:
+          path: rocket-applications
+          token: ${{ secrets.ROCKET_APPS_PAT }}
+          commit-message: "deploy(games): ${{ join(fromJSON(needs.plan.outputs.sites), ', ') }} → ${{ needs.plan.outputs.tag }}"
+          branch: deploy/games-${{ needs.plan.outputs.tag }}
+          title: "Deploy games — ${{ join(fromJSON(needs.plan.outputs.sites), ', ') }} @ ${{ needs.plan.outputs.tag }}"
+          body: |
+            Automated deployment PR from [game-experiments](https://github.com/hbjoroy/game-experiments).
+
+            **Sites:** ${{ join(fromJSON(needs.plan.outputs.sites), ', ') }}
+            **Image tag:** `${{ needs.plan.outputs.tag }}`
+            **Source commit:** ${{ github.sha }}
+            **Build run:** ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+
+            Merge to deploy to https://games.bjoroy.me via ArgoCD.
+          labels: deploy
