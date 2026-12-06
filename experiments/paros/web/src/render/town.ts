@@ -5,9 +5,11 @@ import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { PIER_TOP, type Building, type Path, type Pier, type Terrain, type Vec2, type WorldData } from "../types";
 import { groundMesh } from "./ground";
+import { shore } from "./shore";
+import { streets } from "./streets";
 import { vegetation } from "./vegetation";
 import { heightField, type HeightField } from "./terrain";
-import { asphalt, masonry, paving, plaster, shutters } from "./textures";
+import { masonry, plaster, shutters } from "./textures";
 
 /** Core coordinates (x east, y north, z up) → three.js (x, y up, z south). */
 export const toThree = (x: number, y: number, z: number): THREE.Vector3 => new THREE.Vector3(x, z, -y);
@@ -37,57 +39,6 @@ export const decodeTerrain = (t: Terrain): Uint8Array =>
       runs.flatMap((value, i) => (i % 2 === 0 ? Array.from({ length: runs[i + 1] ?? 0 }, () => value) : [])),
     ),
   );
-
-// --- streets ---------------------------------------------------------------------------------
-
-/** A ribbon along a polyline, draped over the ground, with world-space UVs (overlaps at joints
- * look seamless). Long segments are split so the ribbon follows the slope. */
-const ribbon = (points: readonly Vec2[], width: number, lift: number, uvScale: number, height: HeightField): THREE.BufferGeometry => {
-  const half = width / 2;
-  const quads = points.slice(1).flatMap((b, i) => {
-    const a = points[i] ?? b;
-    const dx = b[0] - a[0];
-    const dy = b[1] - a[1];
-    const len = Math.hypot(dx, dy) || 1;
-    const ux = dx / len;
-    const uy = dy / len;
-    const nx = -uy * half;
-    const ny = ux * half;
-    const pieces = Math.max(1, Math.ceil(len / 2));
-    // Extend the first and last piece a little so consecutive segments overlap at bends.
-    return Array.from({ length: pieces }, (_, k) => {
-      const s0 = (k / pieces) * len - (k === 0 ? half * 0.8 : 0);
-      const s1 = ((k + 1) / pieces) * len + (k === pieces - 1 ? half * 0.8 : 0);
-      const p = [
-        [a[0] + ux * s0 + nx, a[1] + uy * s0 + ny],
-        [a[0] + ux * s0 - nx, a[1] + uy * s0 - ny],
-        [a[0] + ux * s1 - nx, a[1] + uy * s1 - ny],
-        [a[0] + ux * s1 + nx, a[1] + uy * s1 + ny],
-      ] as const;
-      return [p[0], p[1], p[2], p[0], p[2], p[3]];
-    }).flat();
-  });
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute("position", new THREE.Float32BufferAttribute(quads.flatMap(([x, y]) => [x, height(x, y) + lift, -y]), 3));
-  geometry.setAttribute("uv", new THREE.Float32BufferAttribute(quads.flatMap(([x, y]) => [x / uvScale, y / uvScale]), 2));
-  geometry.computeVertexNormals();
-  return geometry;
-};
-
-const streets = (paths: readonly Path[], paved: THREE.Material, road: THREE.Material, height: HeightField): THREE.Group => {
-  const group = new THREE.Group();
-  const build = (subset: readonly Path[], material: THREE.Material, lift: number, scale: number): void => {
-    const geometries = subset.map((p) => ribbon(p.points, p.width, lift, scale, height));
-    const merged = geometries.length > 0 ? mergeGeometries(geometries) : null;
-    if (!merged) return;
-    const mesh = new THREE.Mesh(merged, material);
-    mesh.receiveShadow = true;
-    group.add(mesh);
-  };
-  build(paths.filter((p) => p.kind === "Road"), road, 0.03, 3);
-  build(paths.filter((p) => p.kind !== "Road"), paved, 0.05, 2.4);
-  return group;
-};
 
 // --- buildings ---------------------------------------------------------------------------------
 
@@ -312,8 +263,6 @@ export const buildTown = (world: WorldData): Town => {
   const height = heightField(world.elevation);
 
   const ground = groundMesh(world.terrain, cells, height);
-  const pavedMat = surfaceMaterial(paving(), { roughness: 0.8, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
-  const roadMat = surfaceMaterial(asphalt(), { roughness: 0.9, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
   const whitewash = plaster();
   const wallMat = surfaceMaterial(whitewash, { roughness: 0.92, bumpScale: 2 });
   const roofMat = surfaceMaterial(whitewash, { roughness: 0.95, color: 0xecebe6 });
@@ -357,7 +306,7 @@ export const buildTown = (world: WorldData): Town => {
     return [m];
   });
 
-  group.add(ground, vegetation(world.terrain, cells, height, world.trees), streets(world.paths, pavedMat, roadMat, height), ...solids, windows, doors, ...domes, ...piers, ...mills.map((m) => m.object));
+  group.add(ground, vegetation(world.terrain, cells, height, world.trees), streets(world.paths, height), shore(world.terrain, cells, height, world.piers), ...solids, windows, doors, ...domes, ...piers, ...mills.map((m) => m.object));
 
   return {
     group,

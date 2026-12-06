@@ -79,10 +79,19 @@ export type Building = {
 
 export type PathKind = "Road" | "Street" | "Alley" | "Steps";
 
+/** What a path is paved with (from OSM `surface`, or a default per kind). */
+export type PathSurface = "Flagstone" | "Asphalt" | "Concrete" | "Earth";
+/** Which sides of a path have a raised, kerbed pavement. */
+export type Sidewalk = "None" | "Left" | "Right" | "Both";
+
 export type Path = {
   readonly id: number;
   readonly kind: PathKind;
   readonly width: number;
+  readonly surface: PathSurface;
+  readonly sidewalk: Sidewalk;
+  /** Painted edge and centre lines on through roads. */
+  readonly markings: "None" | "Lines";
   readonly points: readonly Vec2[];
   readonly name?: string;
 };

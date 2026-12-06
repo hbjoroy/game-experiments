@@ -129,6 +129,16 @@ const instancedTiles = (plants: readonly Plant[], geometry: THREE.BufferGeometry
   });
 };
 
+/** Layer for small scenery (bushes, stones): drawn by the main camera only, so the sea's reflection
+ * and the shadow pass skip thousands of instances nobody would notice there. */
+export const DETAIL_LAYER = 1;
+
+const detail = (objects: readonly THREE.Object3D[]): THREE.Object3D[] =>
+  objects.map((o) => {
+    o.layers.set(DETAIL_LAYER);
+    return o;
+  });
+
 export const vegetation = (t: Terrain, cells: Uint8Array, height: HeightField, trees: readonly Tree[]): THREE.Group => {
   const group = new THREE.Group();
   const leaves = new THREE.MeshStandardMaterial({ roughness: 0.95 });
@@ -164,8 +174,8 @@ export const vegetation = (t: Terrain, cells: Uint8Array, height: HeightField, t
   const olives = trees.filter((tr) => tr.kind === "Olive").map(plant);
   const trunks = (plants: readonly Plant[]) => plants.map((p) => ({ ...p, colour: new THREE.Color(1, 1, 1) }));
   group.add(
-    ...instancedTiles(plantsOf(t, cells, height, "bush"), blob(5, 2, 0.3), leaves, false, 0.25),
-    ...instancedTiles(plantsOf(t, cells, height, "stone"), blob(9, 0, 0.5), rock, false, 0.4),
+    ...detail(instancedTiles(plantsOf(t, cells, height, "bush"), blob(5, 1, 0.3), leaves, false, 0.25)),
+    ...detail(instancedTiles(plantsOf(t, cells, height, "stone"), blob(9, 0, 0.5), rock, false, 0.4)),
     ...instancedTiles(trunks(pines), pine.trunk, bark, true, 0),
     ...instancedTiles(pines, pine.crown, leaves, true, 0),
     ...instancedTiles(trunks(olives), olive.trunk, bark, true, 0),

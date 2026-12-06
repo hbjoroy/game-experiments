@@ -4,7 +4,8 @@
 import * as THREE from "three";
 import { CELL, type Terrain } from "../types";
 import type { HeightField } from "./terrain";
-import { LIMESTONE, grass, needles, paving, sand, scrub } from "./textures";
+import { SCANS, scanTexture } from "./scans";
+import { grass, needles, sand, scrub } from "./textures";
 
 const SEABED = -3.5;
 
@@ -27,7 +28,8 @@ const weightsOf = (v: number): readonly [number, number, number, number] => {
 };
 
 const splatMaterial = (): THREE.MeshStandardMaterial => {
-  const town = paving(LIMESTONE);
+  // Town ground (squares, yards, lane edges) is paved like the lanes: flags with lime joints.
+  const town = { map: scanTexture(SCANS.lane.diff, true), bump: scanTexture(SCANS.lane.rough, false) };
   const covers = { scrub: scrub(), grass: grass(), sand: sand(), wood: needles() };
   const material = new THREE.MeshStandardMaterial({ map: town.map, bumpMap: town.bump, bumpScale: 1, roughness: 0.95 });
   material.onBeforeCompile = (shader) => {
@@ -36,6 +38,7 @@ const splatMaterial = (): THREE.MeshStandardMaterial => {
     shader.uniforms["sandMap"] = { value: covers.sand.map };
     shader.uniforms["woodMap"] = { value: covers.wood.map };
     shader.uniforms["earthBump"] = { value: covers.scrub.bump };
+    shader.uniforms["laneRough"] = { value: scanTexture(SCANS.lane.rough, false) };
     shader.vertexShader = shader.vertexShader
       .replace("#include <common>", "#include <common>\nattribute vec4 splat;\nvarying vec4 vSplat;")
       .replace("#include <begin_vertex>", "#include <begin_vertex>\nvSplat = splat;");
@@ -44,19 +47,30 @@ const splatMaterial = (): THREE.MeshStandardMaterial => {
         "#include <common>",
         `#include <common>
 varying vec4 vSplat;
-uniform sampler2D scrubMap, grassMap, sandMap, woodMap, earthBump;
+uniform sampler2D scrubMap, grassMap, sandMap, woodMap, earthBump, laneRough;
+// The lane scan covers 5 m; the ground's UVs are in units of 4 m.
+const float PAVED_SCALE = 0.8;
 float pavedWeight() { return clamp(1.0 - vSplat.x - vSplat.y - vSplat.z - vSplat.w, 0.0, 1.0); }
 // Each natural texture at two scales, so its tiling does not show across a hillside.
 vec4 twoScale(sampler2D t, vec2 uv) { return mix(texture2D(t, uv * 0.6), texture2D(t, uv * 0.13), 0.4); }`,
       )
+      // Polished flags catch the sky; lime joints and natural ground stay matt.
+      .replace(
+        "#include <roughnessmap_fragment>",
+        `float roughnessFactor = mix(roughness, texture2D(laneRough, vMapUv * PAVED_SCALE).g, pavedWeight());`,
+      )
       .replace(
         "#include <map_fragment>",
         `#ifdef USE_MAP
-  vec4 groundColour = texture2D(map, vMapUv) * pavedWeight()
-    + twoScale(scrubMap, vMapUv) * vSplat.x
-    + twoScale(grassMap, vMapUv) * vSplat.y
-    + twoScale(sandMap, vMapUv) * vSplat.z
-    + twoScale(woodMap, vMapUv) * vSplat.w;
+  // Only read the covers that contribute here: most pixels are a single cover, and texture reads
+  // dominate this shader's cost.
+  float paved = pavedWeight();
+  vec4 groundColour = vec4(0.0);
+  if (paved > 0.004) groundColour += texture2D(map, vMapUv * PAVED_SCALE) * paved;
+  if (vSplat.x > 0.004) groundColour += twoScale(scrubMap, vMapUv) * vSplat.x;
+  if (vSplat.y > 0.004) groundColour += twoScale(grassMap, vMapUv) * vSplat.y;
+  if (vSplat.z > 0.004) groundColour += twoScale(sandMap, vMapUv) * vSplat.z;
+  if (vSplat.w > 0.004) groundColour += twoScale(woodMap, vMapUv) * vSplat.w;
   diffuseColor *= groundColour;
 #endif`,
       )
@@ -70,7 +84,10 @@ vec4 twoScale(sampler2D t, vec2 uv) { return mix(texture2D(t, uv * 0.6), texture
             "vec2 dHdxy_fwd() {",
             `vec4 groundHeight(vec2 uv) {
     float paved = pavedWeight();
-    return vec4(texture2D(bumpMap, uv).x * paved + texture2D(earthBump, uv * 0.6).x * (1.0 - paved) * 0.6);
+    float h = 0.0;
+    if (paved > 0.004) h += texture2D(bumpMap, uv * PAVED_SCALE).x * 0.5 * paved;
+    if (paved < 0.996) h += texture2D(earthBump, uv * 0.6).x * (1.0 - paved) * 0.6;
+    return vec4(h);
   }
   vec2 dHdxy_fwd() {`,
           ),

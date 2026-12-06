@@ -67,6 +67,44 @@ PATH_KINDS = {
 }
 
 
+# What a path is paved with. OSM `surface` where tagged; otherwise by kind, following Commons photos
+# of Parikia: lanes, steps and squares are slate flags with whitewashed joints, side streets are
+# patched concrete, through roads are asphalt.
+SURFACES = {
+    "sett": "Flagstone",
+    "paving_stones": "Flagstone",
+    "stone": "Flagstone",
+    "asphalt": "Asphalt",
+    "concrete": "Concrete",
+    "paved": None,  # "some hard surface": fall back to the kind's default
+    "unpaved": "Earth",
+    "compacted": "Earth",
+    "dirt": "Earth",
+    "ground": "Earth",
+    "gravel": "Earth",
+}
+DEFAULT_SURFACE = {"Road": "Asphalt", "Street": "Concrete", "Alley": "Flagstone", "Steps": "Flagstone"}
+MAIN_ROADS = ("secondary", "tertiary", "unclassified")
+SIDEWALK_WIDTH = 1.6
+
+
+def path_surface(highway: str, kind: str, tags: dict[str, str]) -> str:
+    if highway == "track":
+        return "Earth"
+    return SURFACES.get(tags.get("surface", ""), None) or DEFAULT_SURFACE[kind]
+
+
+def sidewalk_sides(highway: str, tags: dict[str, str]) -> str:
+    """OSM `sidewalk` (both/left/right/no/separate) where tagged; main roads default to both."""
+    left = tags.get("sidewalk:left")
+    right = tags.get("sidewalk:right")
+    if left or right:
+        both = left == "yes" and right == "yes"
+        return "Both" if both else "Left" if left == "yes" else "Right" if right == "yes" else "None"
+    side = tags.get("sidewalk", "both" if highway in MAIN_ROADS else "no")
+    return {"both": "Both", "left": "Left", "right": "Right"}.get(side, "None")
+
+
 def to_local(lat: float, lon: float) -> tuple[float, float]:
     return (round((lon - ORIGIN[1]) * M_PER_DEG_LON, 2), round((lat - ORIGIN[0]) * M_PER_DEG_LAT, 2))
 
@@ -215,6 +253,9 @@ LAND = PAVED
 # Untagged land this close to a building is town ground (yards, lanes, terraces); further out it is
 # the dry phrygana scrub that covers the hills around Parikia.
 TOWN_REACH = 7.0
+# Squares and wide yards enclosed by buildings are town too: the town mask is closed (grown, then
+# shrunk) by this much, which fills gaps narrower than twice it but leaves open country alone.
+TOWN_CLOSE = 14.0
 PATH_SHOULDER = 1.0
 
 
@@ -308,12 +349,46 @@ def cover_of(tags: dict[str, str]) -> int | None:
     return None
 
 
+def dilate_rows(mask, radius):
+    """Square dilation along rows: a cell is set if any cell within `radius` in its row is."""
+    out = []
+    for row in mask:
+        n = len(row)
+        # Distance to the nearest set cell, scanning left then right.
+        left, last = [0] * n, -(10**9)
+        for i, v in enumerate(row):
+            last = i if v else last
+            left[i] = i - last
+        right, nxt = [0] * n, 10**9
+        for i in range(n - 1, -1, -1):
+            nxt = i if row[i] else nxt
+            right[i] = nxt - i
+        out.append([1 if min(left[i], right[i]) <= radius else 0 for i in range(n)])
+    return out
+
+
+def transpose(mask):
+    return [list(col) for col in zip(*mask)]
+
+
+def dilate(mask, radius):
+    return transpose(dilate_rows(transpose(dilate_rows(mask, radius)), radius))
+
+
+def close_mask(mask, radius):
+    """Morphological closing: dilate, then erode (dilate the complement)."""
+    grown = dilate(mask, radius)
+    inverse = [[1 - v for v in row] for row in grown]
+    return [[1 - v for v in row] for row in dilate(inverse, radius)]
+
+
 # Smaller areas are painted last so a playground inside a park, or a pitch inside grassland, wins.
 def apply_cover(grid, areas, buildings, paths, rect, cols, rows):
     town = [[0] * cols for _ in range(rows)]
     for b in buildings:
         fill_polygon(town, b["footprint"], rect, 1, cols, rows)
         stamp_line(town, b["footprint"] + b["footprint"][:1], TOWN_REACH, rect, 1, cols, rows)
+    town = close_mask(town, int(TOWN_CLOSE / CELL))
     for p in paths:
         stamp_line(town, p["points"], p["width"] / 2 + PATH_SHOULDER, rect, 1, cols, rows)
     grid = [
@@ -378,6 +453,39 @@ def terrain_grid(rect, land, buildings, paths, piers, areas) -> dict:
         "runs": [rle(row) for row in grid],
         "_grid": grid,  # dropped before writing; used to plant trees
     }
+
+
+# --- pavements --------------------------------------------------------------------------------
+
+
+def seaward_sidewalks(path: dict, terrain: dict) -> dict:
+    """No pavement on the side of a road that faces the sea: along Parikia's waterfront that side is
+    a parking strip and a bank of boulders (see the README's photo notes)."""
+    if path["sidewalk"] == "None":
+        return path
+    grid, cell, (ox, oy) = terrain["_grid"], terrain["cell"], terrain["origin"]
+    rows, cols = len(grid), len(grid[0])
+
+    def sea(x, y) -> bool:
+        c, r = int((x - ox) / cell), int((y - oy) / cell)
+        return not (0 <= r < rows and 0 <= c < cols) or grid[r][c] == SEA
+
+    def seaward(sign: float) -> bool:
+        pts = path["points"]
+        hits = 0
+        for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
+            dx, dy = x1 - x0, y1 - y0
+            n = math.hypot(dx, dy) or 1.0
+            # Left normal is (-dy, dx); look a few metres beyond the pavement.
+            reach = path["width"] / 2 + SIDEWALK_WIDTH + 6.0
+            mx, my = (x0 + x1) / 2, (y0 + y1) / 2
+            hits += sea(mx - dy / n * reach * sign, my + dx / n * reach * sign)
+        return hits * 3 >= max(1, len(pts) - 1)
+
+    left = path["sidewalk"] in ("Both", "Left") and not seaward(1.0)
+    right = path["sidewalk"] in ("Both", "Right") and not seaward(-1.0)
+    side = "Both" if left and right else "Left" if left else "Right" if right else "None"
+    return {**path, "sidewalk": side}
 
 
 # --- trees -----------------------------------------------------------------------------------
@@ -614,7 +722,15 @@ def convert(osm_path: Path, story_path: Path, dem_dir: Path) -> dict:
         if not any(inside(p) for p in line):
             continue
         kind, width = PATH_KINDS[hw]
-        p = {"id": int(wid), "kind": kind, "width": width, "points": line}
+        p = {
+            "id": int(wid),
+            "kind": kind,
+            "width": width,
+            "surface": path_surface(hw, kind, tags),
+            "sidewalk": sidewalk_sides(hw, tags),
+            "markings": "Lines" if hw in ("secondary", "tertiary") else "None",
+            "points": line,
+        }
         name = tags.get("name:en") or tags.get("name")
         if name:
             p["name"] = name
@@ -648,6 +764,7 @@ def convert(osm_path: Path, story_path: Path, dem_dir: Path) -> dict:
         if len(poly) >= 3 and any(inside(p) for p in poly)
     ]
     terrain = terrain_grid(rect, land, buildings, paths, piers, areas)
+    paths = [seaward_sidewalks(p, terrain) for p in paths]
     elevation = elevation_grid(rect, dem_sampler(dem_dir))
     buildings = [seat_building(b, elevation) for b in buildings]
 

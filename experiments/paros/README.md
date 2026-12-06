@@ -36,6 +36,13 @@ Regenerate the world after changing the map extract or the story:
 python3 assets/scripts/osm_to_world.py --preview /tmp/parikia.png   # stdlib only; --preview needs Pillow
 ```
 
+Street textures (CC0 photo scans, see "Street reference" below) are committed in `assets/export/textures/`.
+To rebuild them (downloads the source scans into an ignored cache; needs Pillow):
+
+```bash
+python3 assets/scripts/make_textures.py
+```
+
 The elevation tiles are committed in `assets/source/dem/`. To fetch them again (or more tiles after widening the bbox):
 
 ```bash
@@ -51,6 +58,7 @@ curl -o assets/source/dem/terrarium-15-18673-12744.png https://s3.amazonaws.com/
 - `assets/source/parikia.osm.gz` — raw OpenStreetMap extract of central Parikia (bbox in the script)
 - `assets/source/dem/` — Terrain Tiles elevation (Terrarium PNGs, zoom 15) covering the bbox
 - `assets/source/story.json` — hand-written places, people and their lines, in real lat/lon
+- `assets/scripts/make_textures.py` — CC0 scans → `assets/export/textures/` (lane flags with lime joints, asphalt, concrete)
 - `assets/scripts/osm_to_world.py` — OSM + story → `assets/export/world.json` (local metres, x east / y north)
 - `crates/core` — pure rules, no I/O:
   - `world.rs` — loads `world.json`: terrain raster (sea / pier / land by cover: paved, scrub, grass, sand, wood), elevation grid (`land_height`), buildings with a spatial index
@@ -60,7 +68,8 @@ curl -o assets/source/dem/terrarium-15-18673-12744.png https://s3.amazonaws.com/
   - `rules.rs` — `update(&World, State, Event) -> (State, Vec<Effect>)`; `view.rs` — HUD prompt
 - `crates/web` — wasm-bindgen `Game` (owns `World` + `State`, fixed 60 Hz step, render interpolation)
 - `web/src` — three.js client: `render/town.ts` (meshes from world.json), `render/ground.ts` (land
-  surface with cover blending), `render/vegetation.ts` (bushes, stones, pines, olives), `render/environment.ts`
+  surface with cover blending), `render/vegetation.ts` (bushes, stones, pines, olives), `render/streets.ts` (paving, kerbs, markings,
+  stairs), `render/shore.ts` (seafront boulders), `render/scans.ts` (photo-scan textures), `render/environment.ts`
   (sky, sun, sea), `render/character.ts` (procedural people), `render/textures.ts` (procedural
   textures), `camera.ts`, `input.ts`, `hud.ts`, `main.ts`
 
@@ -119,7 +128,44 @@ curl -o assets/source/dem/terrarium-15-18673-12744.png https://s3.amazonaws.com/
   circle, up to a trunk height per kind (pine 4.5 m, olive 1.8 m: you can jump or leap from a roof over an olive's
   trunk, into its crown). The renderer draws exactly that list, with trunk geometry sized to the collision radius.
   Bushes and stones stay renderer-only scenery you walk through.
+- 2026-12-06 — **Streets follow photos of the real town.** Openly licensed Wikimedia Commons photos of Parikia
+  (see "Street reference") were studied for what each kind of street is paved with; the Hellenic Cadastre
+  orthophoto was viewed for layout. Neither is committed or redistributed: they are references only (the
+  orthophoto is watermarked). Each path now carries `surface` (OSM `surface`, else a default per kind: lanes,
+  steps and squares → Flagstone, side streets → Concrete, through roads → Asphalt), `sidewalk` (OSM tags, main
+  roads default to both sides, dropped on the side facing the sea) and `markings` (secondary/tertiary roads).
+- 2026-12-06 — **Photo-scanned CC0 textures instead of procedural ones for streets** (Poly Haven:
+  `stone_tiles_02`, `asphalt_04`, `brushed_concrete_03`). Parikia's whitewashed joints don't exist as a scan, so
+  `make_textures.py` finds the joints in the stone scan's height map (valleys after a high-pass, small pits
+  dropped), widens them and paints them with lime, tinting the slabs to the blue-grey seen in the photos.
+  Sources are downloaded into an ignored cache; only the processed 1k JPEGs (~2 MB) are committed. Town ground
+  (squares, yards) uses the same flags, so lanes and squares match.
+- 2026-12-06 — **Street geometry:** strips have UVs running along the street (flags and lines follow it),
+  lined roads get faded edge and dashed centre lines in the shader, main roads get flag pavements behind a
+  limewashed kerb (raised only 10 cm: core still stands you on the terrain), steps are real treads with
+  whitewashed nosings, and the open shore gets a bank of boulders like Akti Poseidonos (not near quays or
+  beaches). The town mask is now closed by 14 m, so squares enclosed by buildings are paved, not scrub.
 - 2026-12-06 — The locals (Despina, Stelios, Eleni, Manolis, Sofia) are fictional and not tied to real businesses.
+
+## Street reference
+
+Openly licensed photos used as visual reference (not redistributed), all on Wikimedia Commons:
+`Alley_in_Parikia,_Paros.075858.jpg`, `Alley_near_Kastro,_Paroikia,_Paros,_075820.jpg`,
+`Alley_behind_the_Kastro,_Paroikia,_Paros,_080387.jpg`, `Alleyway_in_Parikia_with_staircase,_130537.jpg`,
+`External_staircases,_Parikia,_Paros,_113621.jpg`, `Remnants_of_the_ancient_world_in_a_walkway,_Paroikia,_Paro22.jpg`
+(lanes, flags, steps), `20221101_439/441/443/437/489_Paros.jpg` (port road, Agios Nikolaos square, seafront
+Akti Poseidonos), `20230506_Paros315.jpg` (paved terrace). What they show, and what the game now does:
+
+- Old-town lanes 2–4 m wide: irregular grey-blue slate/marble flags, 40–80 cm, with 5–10 cm lime joints → `lane` texture.
+- External stairs and steps: whitewashed treads and nosings → stair geometry with lime nosings.
+- Port road and squares: asphalt beside flag pavements; Agios Nikolaos square is flags with white joints.
+- Seafront: pale asphalt road, parking strip, palms and a bank of white boulders above the water → `shore.ts`
+  (palms are still missing).
+- Side streets: patched concrete → `concrete` texture.
+
+Textures: CC0 from [Poly Haven](https://polyhaven.com) — Stone Tiles 02 (Charlotte Baglioni), Asphalt 04
+(Jenelle van Heerden, Sergej Majboroda), Brushed Concrete 03 (Amal Kumar). CC0 needs no attribution; it is
+given anyway.
 
 ## Towards photo-real
 
@@ -140,6 +186,9 @@ curl -o assets/source/dem/terrarium-15-18673-12744.png https://s3.amazonaws.com/
 ## Ideas / next steps
 
 - Bake textures offline (or in a worker): they take about 2 s on the main thread at startup.
+- Seafront palms and tamarisks along Akti Poseidonos; parked cars and scooters; the whitewashed base
+  strip on house walls; drainage channels down the middle of some lanes.
+- Pavements and kerbs in core (stand on them, step up) once the rules know about paths.
 - Fishing boats (caïques) in the marina, café tables on the square, trees and bougainvillea, cats.
 - Day/night cycle and time as an input to core: shops open and close, people move between places on schedules.
 - People who remember what you talked about; small favours and errands as the first "quests".
