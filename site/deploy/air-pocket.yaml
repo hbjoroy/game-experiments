@@ -1,0 +1,30 @@
+# https://games.bjoroy.me/air-pocket/
+# Deployed by ArgoCD from main. image.tag is set by the "Publish games" workflow.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: games-air-pocket
+  namespace: argocd
+  labels:
+    project: rocket-applications
+    app.kubernetes.io/part-of: games
+spec:
+  project: rocket-applications
+  source:
+    repoURL: https://github.com/hbjoroy/game-experiments.git
+    targetRevision: main
+    path: site/helm/static-site
+    helm:
+      valuesObject:
+        image:
+          repository: oci.bjoroy.me/games/air-pocket
+          tag: "e7f23c2"
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: games
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
