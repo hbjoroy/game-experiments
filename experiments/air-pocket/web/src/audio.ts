@@ -9,8 +9,14 @@ const TICK = 1 / 60;
 
 // ── Effects ─────────────────────────────────────────────────────────────────
 
-/** Pitch follows the jump: up while rising, down while falling (32 ticks, like the jump arc). */
-const JUMP: Steps = [...Array(32).keys()].map((i) => [380 + 520 * Math.sin((Math.PI * i) / 32), TICK] as const);
+// Pitch shapes follow the original beeper routines (per the SkoolKit disassembly): the tone's
+// period is proportional to the distance from the top of the jump, and grows with fall length.
+
+/** Jump: sharp peak at the top of the arc (frame 15.5 of 32), falling away on both sides. */
+const jumpPitch = (frame: number): number => 1400 / (1 + Math.abs(frame - 15.5) * 0.55);
+
+/** Falling: starts low and keeps dropping, period ∝ how long you've been falling. */
+const fallPitch = (drop: number): number => Math.max(55, 700 / (2 + drop / 4));
 
 /** Stepped downward zap. */
 const DEATH: Steps = [...Array(40).keys()].map((i) => [900 * Math.pow(0.93, i) + 60 * (i % 2), 0.012] as const);
@@ -20,7 +26,14 @@ const arpeggio = (freqs: readonly number[], each: number): Steps => freqs.map((f
 const effectSteps = (effect: Effect): Steps => {
   switch (effect.kind) {
     case "Jumped":
-      return JUMP;
+      return []; // the sound comes from the per-tick JumpStep cues
+    case "JumpStep":
+      return [[jumpPitch(effect.frame), TICK]];
+    case "FallStep":
+      return [[fallPitch(effect.drop), TICK]];
+    case "Landed":
+      return []; // the original lands silently
+
     case "ItemCollected":
       return arpeggio([1568, 2093, 2637], 0.03);
     case "ExitOpened":

@@ -455,6 +455,48 @@ fn warp_starts_a_practice_game_at_any_cavern_from_the_title_only() {
 }
 
 #[test]
+fn airborne_ticks_emit_sound_cues_and_landing_clicks() {
+    let (state, effects) = update_all(
+        started(),
+        [Event::Input(JUMP), Event::Tick, Event::Input(IDLE)]
+            .into_iter()
+            .chain(ticks(40)),
+    );
+    let steps = effects
+        .iter()
+        .filter(|e| matches!(e, Effect::JumpStep { .. }))
+        .count();
+    assert!(effects.contains(&Effect::Jumped));
+    assert!(
+        steps >= JUMP_ARC.len() - 2,
+        "one cue per airborne tick, got {steps}"
+    );
+    assert_eq!(effects.iter().filter(|e| **e == Effect::Landed).count(), 1);
+    assert!(matches!(state.phase, Phase::Playing(_)));
+}
+
+#[test]
+fn falling_emits_a_growing_drop() {
+    let state = with_cavern(started(), |c| Cavern {
+        player: Player {
+            pos: Point { x: 40, y: 8 },
+            motion: Motion::Falling { from_y: 8 },
+            ..c.player
+        },
+        ..c
+    });
+    let (_, effects) = update_all(state, ticks(5));
+    let drops: Vec<i32> = effects
+        .iter()
+        .filter_map(|e| match e {
+            Effect::FallStep { drop } => Some(*drop),
+            _ => None,
+        })
+        .collect();
+    assert!(drops.windows(2).all(|w| w[1] > w[0]), "{drops:?}");
+}
+
+#[test]
 fn input_is_remembered_between_ticks() {
     let (state, _) = update_all(started(), [Event::Input(RIGHT)].into_iter().chain(ticks(4)));
     let run = playing(&state);

@@ -104,14 +104,13 @@ const drawTile = (ctx: CanvasRenderingContext2D, code: number, x: number, y: num
       return;
     default: {
       if (code >= 8 && code <= 15) {
-        // crumbling floor: more holes, and it sags, as wear increases
+        // Crumbling floor sinks: its rows slide down one pixel per stage, emptying from the top.
         const stage = code - 8;
-        [...Array(TILE * 4).keys()]
-          .map((i) => ({ px: i % TILE, py: Math.floor(i / TILE) }))
-          .filter(({ px, py }) => noise(x + px, y + py) >= 0.18 + (stage / 8) * 0.82)
-          .forEach(({ px, py }) =>
-            rect(ctx, py < 2 ? c.crumble : c.floorDark, x + px, y + py + Math.floor(stage / 3), 1, 1),
-          );
+        rect(ctx, c.crumble, x, y + stage, TILE, Math.max(0, 2 - Math.max(0, stage - 6)));
+        if (stage < 6) rect(ctx, c.floorDark, x, y + stage + 2, TILE, Math.min(2, 6 - stage));
+        [...Array(TILE).keys()]
+          .filter((px) => noise(x + px, y) < 0.25)
+          .forEach((px) => rect(ctx, c.bg, x + px, y + stage, 1, 1));
       }
     }
   }

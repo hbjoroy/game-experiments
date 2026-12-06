@@ -41,6 +41,9 @@ export type View =
 export type Effect =
   | { readonly kind: "CavernEntered"; readonly level: number }
   | { readonly kind: "Jumped" }
+  | { readonly kind: "JumpStep"; readonly frame: number }
+  | { readonly kind: "FallStep"; readonly drop: number }
+  | { readonly kind: "Landed" }
   | { readonly kind: "ItemCollected"; readonly left: number }
   | { readonly kind: "ExitOpened" }
   | { readonly kind: "Died" }

@@ -35,10 +35,12 @@ Touch: left third / middle / right third = left / jump / right.
 | Cavern | 32×16 tiles of 8 px, one screen | 32×16 cells |
 | Walk | 1 px per tick | — |
 | Jump | fixed 32-tick arc, 26 px high, no steering mid-air | fixed 18-frame arc, ~20 px |
-| Fall | 3 px/tick straight down; > 44 px below the peak is fatal | 4 px/frame; "too far" kills |
+| Fall | 3 px/tick straight down, no steering; > 44 px below the peak is fatal (walk off ≤ 5 tiles, jump down ≤ 2) | 4 px/frame, no steering; walk-off fatal after ~40 px, jump-down after ~24 px below take-off |
 | Floors | one-way (jump up through, land on top) | — |
-| Crumbling floor | wears away after 32 ticks of standing on it | crumbles while stood on |
-| Conveyor | carries you; pushing against it holds you still | carries you |
+| Crumbling floor | sinks a pixel row at a time while stood on; gone after 32 ticks | rows shift down one pixel per step while stood on |
+| Conveyor | carries you (no speed boost walking with it); pushing against it holds you still | belt adds a phantom move input; no boost; walking against it not confirmed |
+| Head bump | hitting a wall overhead ends the jump and starts a fall | same |
+| Sound | jump pitch peaks at the top of the arc; falling tone drops as the fall lengthens; silent landing | same shapes (beeper delay ∝ distance from jump top / fall length) |
 | Hazards / guardians | touch = death; guardians patrol fixed routes | same |
 | Air | counts down every tick; at 0 you die | same |
 | Clearing | leftover air is counted into the score, 1 point per unit | 1 point per air unit |
@@ -94,11 +96,15 @@ To see what is reachable:
 - 2026-12-06 — **No dead ends**: play-testing found the top-left crystal in Lantern Gallery could be
   reached but not left alive. The completability test now also requires a way back to the start from
   every crystal; it flagged traps in all three caverns, fixed with extra ledges and moved spikes.
+- 2026-12-06 — **Feel pass** from the disassembly's movement routines: airborne sound is driven by
+  the core (`JumpStep`/`FallStep` effects every tick, so a cut-short jump sounds cut short), pitch
+  curves match the original's shapes, landing is silent, and crumbling floors sink row by row.
+  Physics already matched (no fall steering, head-bump → fall, no conveyor boost) and stays as is.
 - 2026-12-06 — Practice warp (1–3 on title) added as an `Event::Warp`, useful for play-testing too.
 
 ## Ideas / next steps
 
-- Sound in the native shell (`macroquad::audio`); a falling tone while dropping; more tunes per cavern.
+- Sound in the native shell (`macroquad::audio`); more tunes per cavern.
 - More tile types: switches that open walls, keys that move, a light-beam that drains air.
 - Pause (`Phase::Paused(Run)`), level timer stats, cavern select once cleared.
 - Pixel-perfect guardian collision from sprite masks; sprites shared between web and native.

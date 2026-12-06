@@ -275,12 +275,28 @@ pub enum Event {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind")]
 pub enum Effect {
-    CavernEntered { level: usize },
+    CavernEntered {
+        level: usize,
+    },
     Jumped,
-    ItemCollected { left: usize },
+    /// Every tick of a jump; `frame` indexes `JUMP_ARC` (drives the jump sound's pitch).
+    JumpStep {
+        frame: u8,
+    },
+    /// Every tick of a fall; `drop` is pixels fallen so far (drives the falling sound's pitch).
+    FallStep {
+        drop: i32,
+    },
+    /// Touched down safely after a jump or fall.
+    Landed,
+    ItemCollected {
+        left: usize,
+    },
     ExitOpened,
     Died,
-    AirCounted { air: u32 },
+    AirCounted {
+        air: u32,
+    },
     CavernCleared,
     ExtraLife,
     GameOver,

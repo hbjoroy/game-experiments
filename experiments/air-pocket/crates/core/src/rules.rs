@@ -4,7 +4,7 @@ use crate::level::{Level, LevelError, parse};
 use crate::levels::LEVELS;
 use crate::model::{
     AIR_DRAIN_PER_TICK, Cavern, Controls, DYING_TICKS, EXIT_SIZE, EXTRA_LIFE_EVERY, Effect, Event,
-    ITEM_POINTS, Phase, Point, Run, START_LIVES, State, TILE,
+    ITEM_POINTS, Motion, Phase, Point, Run, START_LIVES, State, TILE,
 };
 use crate::physics::{
     Outcome, Rect, hits_guardian, player_rect, step_guardian, step_player, touches_hazard,
@@ -171,7 +171,16 @@ fn play(levels: &[Level], run: Run, controls: Controls) -> (Phase, Vec<Effect>) 
     let tick = tick.wrapping_add(1);
     let air = air.saturating_sub(1);
 
+    let was_airborne = player.motion != Motion::Grounded;
     let (player, outcome) = step_player(&tiles, player, controls);
+    let air_effect = match player.motion {
+        Motion::Jumping { frame, .. } => Some(Effect::JumpStep { frame }),
+        Motion::Falling { from_y } => Some(Effect::FallStep {
+            drop: player.pos.y - from_y,
+        }),
+        Motion::Grounded if was_airborne && outcome == Outcome::Moved => Some(Effect::Landed),
+        Motion::Grounded => None,
+    };
     let tiles = wear_floor(tiles, &player);
     let guardians: Vec<_> = guardians
         .into_iter()
@@ -198,6 +207,7 @@ fn play(levels: &[Level], run: Run, controls: Controls) -> (Phase, Vec<Effect>) 
     let effects: Vec<Effect> = (outcome == Outcome::Jumped)
         .then_some(Effect::Jumped)
         .into_iter()
+        .chain(air_effect)
         .chain(taken.iter().map(|_| Effect::ItemCollected { left }))
         .chain((!taken.is_empty() && exit_open).then_some(Effect::ExitOpened))
         .chain(score_effects)
