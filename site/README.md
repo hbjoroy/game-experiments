@@ -7,12 +7,12 @@ Publishes the browser games to **https://games.bjoroy.me**: a portal page at `/`
 games.json            the catalogue: which games are published (name, title, blurb, controls)
 build.sh <site>       stage a site into out/<site>/ (portal, or a game built from experiments/<name>)
 Dockerfile            nginx-unprivileged image for one staged site (COPY only, multi-arch)
-nginx/default.conf    shared nginx config (relative redirects, cache headers, /healthz)
+nginx/default.conf.template  shared nginx config; the portal's copy also gets the /<game>/ proxy routes
 portal/build.mjs      renders the portal page from games.json
 smoke.mjs             local check: portal → every staged game in Chromium, no errors/404s
 plan.mjs              which sites a commit must rebuild
 gitops.mjs            writes image tags (and, for new sites, Applications) into rocket-applications
-helm/static-site/     the chart every site is deployed with (Deployment + Service + Ingress)
+helm/static-site/     the chart every site is deployed with (Deployment + Service, no ingress)
 ```
 
 ## How it ships
@@ -26,9 +26,12 @@ merge PR ─▶ ArgoCD app-of-apps "games" ─▶ games-<site> Applications in n
 - **One image, one Application, one folder per site.** Each game deploys, rolls back and scales on
   its own. A change under `experiments/<game>/` rebuilds only that game, and a change under `site/`
   rebuilds everything.
-- **Routing is by path:** every site's Ingress uses host `games.bjoroy.me`, with path `/` for the
-  portal and `/<game>` for a game. Games are baked into the image under `/<game>/`, so no rewrite is
-  needed. Vite's `base: "./"` makes builds work under any prefix.
+- **Routing without an ingress:** the Cloudflare tunnel (cloudflared runs in the cluster) sends
+  `games.bjoroy.me` to the portal Service. The portal's nginx proxies `/<game>/` to
+  `games-<game>.games.svc.cluster.local`, with routes generated from `games.json`. Each game image
+  serves its files under `/<game>/`, so paths pass through unchanged, and Vite's `base: "./"` keeps
+  asset URLs relative. A new game needs no Cloudflare or cluster change: the portal is rebuilt
+  with it.
 - **Config lives in rocket-applications** (`apps/games.yaml`, `games/`), as for the other apps. The
   chart lives here and is read from `main`. See `games/README.md` there for the one-time setup
   (secrets, Cloudflare hostname).
@@ -50,6 +53,7 @@ site/build.sh portal && site/build.sh air-pocket
 node site/smoke.mjs                                  # portal + games in headless Chromium
 docker build -f site/Dockerfile -t games-air-pocket site/out/air-pocket
 docker run --rm -p 8080:8080 games-air-pocket       # http://localhost:8080/air-pocket/
+node site/smoke.mjs https://games.bjoroy.me          # the same check against the live site
 ```
 
 ## Later: server features

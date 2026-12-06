@@ -74,7 +74,7 @@ jobs:
         run: |
           helm lint site/helm/static-site --set image.tag=test
           helm template games-air-pocket site/helm/static-site \
-            --set image.repository=oci.bjoroy.me/games/air-pocket --set image.tag=test --set path=/air-pocket
+            --set image.repository=oci.bjoroy.me/games/air-pocket --set image.tag=test
 
   build:
     needs: plan

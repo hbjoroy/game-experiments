@@ -11,17 +11,6 @@ imagePullSecrets: []
 
 replicaCount: 1
 
-# Public host and URL prefix. Games use /<name> (files are baked under /<name>/ in the image),
-# the portal uses /. The ingress controller routes by longest prefix.
-host: games.bjoroy.me
-path: /
-
-ingress:
-  enabled: true
-  # Empty = the cluster's default IngressClass (Traefik on stock k3s). Set e.g. "nginx" to pin one.
-  className: ""
-  annotations: {}
-
 service:
   port: 80
 
