@@ -89,6 +89,7 @@ The TypeScript side should *mirror* core enums as discriminated unions (`{ kind:
 | Need | Choose |
 |------|--------|
 | 2D, quick prototype, native + web from one codebase | `core` + `macroquad` native shell (also builds to wasm) |
+| 2D pixel art in the browser, single screen | `core` → wasm + TypeScript + Canvas 2D at native resolution, integer upscaling (see `experiments/air-pocket`) |
 | 3D in the browser, rich UI/menus | `core` → wasm + TypeScript + three.js; React (react-three-fiber) or Vue (TresJS) for UI |
 | Logic-light web toy | TypeScript only is fine — still keep a pure `update` function |
 | Large 2D/3D game with many systems, native first | `bevy` |

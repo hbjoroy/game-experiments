@@ -1,0 +1,299 @@
+//! Native shell using macroquad (desktop; Android and wasm also supported by macroquad).
+//!
+//! Draws the core's `View` with simple shapes at 3× scale. The web client is the
+//! primary, pixel-art presentation; this shell proves the core runs natively unchanged.
+
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+use air_pocket_core::level::Theme;
+use air_pocket_core::{
+    self as game, Button, Controls, Drift, Event, FixedStep, Lock, Look, Scene, State,
+    TICKS_PER_SECOND, View,
+};
+use macroquad::prelude::*;
+
+const SCALE: f32 = 3.0;
+const SCREEN_W: f32 = 256.0;
+const SCREEN_H: f32 = 192.0;
+const PLAY_H: f32 = 128.0;
+const MAX_STEPS_PER_FRAME: u32 = 5;
+
+fn window_conf() -> Conf {
+    Conf {
+        window_title: "Air Pocket".to_owned(),
+        window_width: (SCREEN_W * SCALE) as i32,
+        window_height: (SCREEN_H * SCALE) as i32,
+        window_resizable: false,
+        ..Default::default()
+    }
+}
+
+#[macroquad::main(window_conf)]
+async fn main() {
+    let Ok(initial) = game::init() else {
+        eprintln!("failed to load levels");
+        return;
+    };
+    // The shell's only mutable binding: the current state, timestep carry and last controls.
+    let mut world = (initial, 0.0_f32, Controls::default());
+    loop {
+        let (state, carry, controls) = frame(world.0, world.1, world.2, get_frame_time());
+        draw(&game::view(&state));
+        world = (state, carry, controls);
+        next_frame().await;
+    }
+}
+
+/// One frame: input events, then fixed simulation steps. Pure apart from reading input.
+fn frame(state: State, carry: f32, last: Controls, frame_dt: f32) -> (State, f32, Controls) {
+    let step = 1.0 / TICKS_PER_SECOND as f32;
+    let FixedStep { steps, carry } = game::fixed_steps(carry, frame_dt, step, MAX_STEPS_PER_FRAME);
+    let controls = read_controls();
+    let events = (controls != last)
+        .then_some(Event::Input(controls))
+        .into_iter()
+        .chain(
+            (is_key_pressed(KeyCode::Enter) || is_key_pressed(KeyCode::Space))
+                .then_some(Event::Confirm),
+        )
+        .chain(
+            [KeyCode::Key1, KeyCode::Key2, KeyCode::Key3]
+                .into_iter()
+                .position(is_key_pressed)
+                .map(|level| Event::Warp { level }),
+        )
+        .chain((0..steps).map(|_| Event::Tick));
+    // Effects (sound) are not wired up natively yet.
+    let (state, _effects) = game::update_all(state, events);
+    (state, carry, controls)
+}
+
+fn read_controls() -> Controls {
+    let any = |keys: &[KeyCode]| keys.iter().any(|&k| is_key_down(k));
+    let drift = match (
+        any(&[KeyCode::Left, KeyCode::A]),
+        any(&[KeyCode::Right, KeyCode::D]),
+    ) {
+        (true, false) => Drift::Left,
+        (false, true) => Drift::Right,
+        (true, true) | (false, false) => Drift::Still,
+    };
+    let jump = if any(&[KeyCode::Space, KeyCode::Up, KeyCode::W]) {
+        Button::Held
+    } else {
+        Button::Released
+    };
+    Controls { drift, jump }
+}
+
+// ── Drawing ─────────────────────────────────────────────────────────────────
+
+struct Colors {
+    bg: Color,
+    floor: Color,
+    wall: Color,
+    crumble: Color,
+    belt: Color,
+    hazard: Color,
+    band: Color,
+}
+
+fn colors(theme: Theme) -> Colors {
+    let c = |hex: u32| Color::from_hex(hex);
+    match theme {
+        Theme::Amber => Colors {
+            bg: c(0x12_0c06),
+            floor: c(0xe0_a84a),
+            wall: c(0x7a_3e1d),
+            crumble: c(0xc9_8a3a),
+            belt: c(0xb8_c0c8),
+            hazard: c(0xff_5a5a),
+            band: c(0x8a_5a20),
+        },
+        Theme::Moss => Colors {
+            bg: c(0x07_120b),
+            floor: c(0x7f_cf5f),
+            wall: c(0x2e_5a44),
+            crumble: c(0xa8_c870),
+            belt: c(0xc8_d0b8),
+            hazard: c(0xff_4fa0),
+            band: c(0x2e_5a44),
+        },
+        Theme::Ember => Colors {
+            bg: c(0x14_0605),
+            floor: c(0xff_8a3d),
+            wall: c(0x6a_1c14),
+            crumble: c(0xff_b36b),
+            belt: c(0xd0_c0b8),
+            hazard: c(0xff_e14d),
+            band: c(0x6a_1c14),
+        },
+    }
+}
+
+fn block(x: f32, y: f32, w: f32, h: f32, color: Color) {
+    draw_rectangle(x * SCALE, y * SCALE, w * SCALE, h * SCALE, color);
+}
+
+fn text(s: &str, x: f32, y: f32, size: f32, color: Color) {
+    draw_text(s, x * SCALE, y * SCALE, size * SCALE, color);
+}
+
+fn centred(s: &str, y: f32, size: f32, color: Color) {
+    let w = measure_text(s, None, (size * SCALE) as u16, 1.0).width;
+    draw_text(
+        s,
+        (screen_width() - w) / 2.0,
+        y * SCALE,
+        size * SCALE,
+        color,
+    );
+}
+
+fn draw(view: &View) {
+    clear_background(BLACK);
+    match view {
+        View::Title { levels } => {
+            centred("AIR POCKET", 40.0, 24.0, GOLD);
+            centred(
+                "Grab every crystal, then ride the lift out.",
+                64.0,
+                8.0,
+                WHITE,
+            );
+            levels.iter().enumerate().for_each(|(i, name)| {
+                centred(
+                    &format!("{}. {name}", i + 1),
+                    90.0 + i as f32 * 10.0,
+                    8.0,
+                    GREEN,
+                );
+            });
+            centred(
+                "Arrows/A D move, Space/Up jump, 1-3 practice",
+                150.0,
+                8.0,
+                GRAY,
+            );
+            centred("Press SPACE to start", 172.0, 10.0, WHITE);
+        }
+        View::GameOver { score } => {
+            centred("GAME OVER", 80.0, 24.0, RED);
+            centred(
+                &format!("Score {score}   -   SPACE to retry"),
+                110.0,
+                10.0,
+                WHITE,
+            );
+        }
+        View::Playing(scene) => draw_scene(scene),
+        View::Dying(scene) => {
+            draw_scene(scene);
+            block(0.0, 0.0, SCREEN_W, PLAY_H, Color::new(1.0, 0.1, 0.1, 0.4));
+        }
+        View::Completing(scene) => {
+            draw_scene(scene);
+            centred("LIFT ACTIVATED", 60.0, 12.0, WHITE);
+        }
+        View::Victory(scene) => {
+            draw_scene(scene);
+            centred(
+                "ALL CAVERNS CLEARED!  SPACE: another shift",
+                60.0,
+                9.0,
+                GOLD,
+            );
+        }
+    }
+}
+
+fn draw_scene(s: &Scene) {
+    let c = colors(s.theme);
+    block(0.0, 0.0, SCREEN_W, PLAY_H, c.bg);
+    s.tiles.iter().enumerate().for_each(|(i, &code)| {
+        let (x, y) = ((i % 32) as f32 * 8.0, (i / 32) as f32 * 8.0);
+        match code {
+            1 => block(x, y, 8.0, 3.0, c.floor),
+            2 => block(x, y, 8.0, 8.0, c.wall),
+            3 | 4 => block(x, y, 8.0, 3.0, c.belt),
+            5 => draw_triangle(
+                vec2(x * SCALE, (y + 8.0) * SCALE),
+                vec2((x + 8.0) * SCALE, (y + 8.0) * SCALE),
+                vec2((x + 4.0) * SCALE, (y + 1.0) * SCALE),
+                c.hazard,
+            ),
+            8..=15 => block(x, y, 8.0 - f32::from(code - 8), 3.0, c.crumble),
+            _ => {}
+        }
+    });
+    let exit_color = match s.exit.lock {
+        Lock::Open if (s.tick / 6).is_multiple_of(2) => WHITE,
+        Lock::Open => GOLD,
+        Lock::Locked => DARKGRAY,
+    };
+    draw_rectangle_lines(
+        s.exit.x as f32 * SCALE,
+        s.exit.y as f32 * SCALE,
+        16.0 * SCALE,
+        16.0 * SCALE,
+        2.0 * SCALE,
+        exit_color,
+    );
+    s.items.iter().for_each(|p| {
+        draw_poly(
+            (p.x as f32 + 4.0) * SCALE,
+            (p.y as f32 + 4.0) * SCALE,
+            4,
+            3.0 * SCALE,
+            45.0,
+            if (s.tick / 8).is_multiple_of(2) {
+                SKYBLUE
+            } else {
+                PINK
+            },
+        );
+    });
+    s.guardians.iter().for_each(|g| {
+        let (w, h) = g.look.size();
+        let color = match g.look {
+            Look::Rockling => BROWN,
+            Look::Drillbot => LIGHTGRAY,
+            Look::Lampmoth => VIOLET,
+        };
+        block(g.x as f32, g.y as f32, w as f32, h as f32, color);
+    });
+    let (px, py) = (s.player.x as f32, s.player.y as f32);
+    block(px + 1.0, py + 6.0, 6.0, 10.0, BLUE);
+    block(px + 2.0, py + 2.0, 4.0, 4.0, BEIGE);
+    block(px + 1.0, py, 6.0, 2.0, YELLOW);
+
+    // HUD
+    block(0.0, PLAY_H, SCREEN_W, 9.0, c.band);
+    centred(
+        &format!("{}/{}  {}", s.level + 1, s.level_count, s.name),
+        PLAY_H + 7.0,
+        8.0,
+        WHITE,
+    );
+    text("AIR", 6.0, PLAY_H + 20.0, 8.0, WHITE);
+    let frac = if s.air_max > 0 {
+        s.air as f32 / s.air_max as f32
+    } else {
+        0.0
+    };
+    block(22.0, PLAY_H + 14.0, 228.0, 5.0, DARKGRAY);
+    block(
+        22.0,
+        PLAY_H + 14.0,
+        228.0 * frac,
+        5.0,
+        if frac < 0.2 { RED } else { SKYBLUE },
+    );
+    text(
+        &format!("SCORE {:06}   LIVES {}", s.score, s.lives),
+        6.0,
+        PLAY_H + 34.0,
+        8.0,
+        WHITE,
+    );
+}

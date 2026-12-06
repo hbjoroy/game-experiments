@@ -40,6 +40,16 @@ thing to change.
   in the shell, keep rules as pure functions (record the decision).
 - Need undo/rewind/AI look-ahead: persistent collections (`rpds`/`im`), keep old states.
 
+## Level-based games: prove levels are completable
+
+Pure movement makes a search test cheap: from the start state, explore every input combination with
+`step_player` (a `HashSet` of player states), prune deaths, and assert every collectible and the exit is
+reachable. It catches unwinnable layouts the moment a map changes. See `every_level_is_completable` and
+the `reach_map` debug test in `experiments/air-pocket/crates/core/src/tests.rs`.
+
+Prefer integer pixel positions and a fixed `Tick` (no `dt`) for platformers: exact landings, no float
+drift, trivially deterministic.
+
 ## Time and determinism
 
 - Shell owns the clock; uses `fixed_steps(carry, frame_dt, STEP, MAX)` from core and sends `Tick { dt: STEP }`.

@@ -1,0 +1,18 @@
+{
+  "name": "air-pocket-web",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "wasm": "wasm-pack build ../crates/web --target web --out-dir ../../web/src/wasm --out-name game",
+    "dev": "npm run wasm -- --dev && vite",
+    "build": "npm run wasm && tsc --noEmit && vite build",
+    "typecheck": "tsc --noEmit",
+    "preview": "vite preview"
+  },
+  "devDependencies": {
+    "typescript": "^7.0.2",
+    "vite": "^8.4.1",
+    "wasm-pack": "^0.15.1"
+  }
+}

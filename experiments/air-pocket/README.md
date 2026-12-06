@@ -1,0 +1,89 @@
+# Air Pocket
+
+> A single-screen platformer in the spirit of *Manic Miner* (1983): grab every crystal in the
+> cavern, then reach the lift before your air runs out. Three caverns, original art and levels.
+
+**Status:** prototype · **Targets:** web (Rust → wasm, Canvas 2D), native (macroquad)
+
+## Goal
+
+Find out how the classic "fixed-arc jump, one screen, collect-then-exit" formula feels with our
+functional-core architecture, and build a base that can grow (more caverns, new tile types,
+new guardians) without rewrites.
+
+## Play
+
+```bash
+cd web && npm install && npm run dev     # browser: http://localhost:5173
+cargo run -p air_pocket_native           # native window
+cargo test --workspace                   # rules, incl. "every level is completable"
+```
+
+Controls: **←/→** or **A/D** move · **Space/↑/W** jump · **Space/Enter** start ·
+**1–3** on the title screen start a practice game at that cavern · **M** mute.
+Touch: left third / middle / right third = left / jump / right.
+
+## Mechanics (inspired by the original, re-tuned for 60 Hz)
+
+| Mechanic | Here | Original, for reference |
+|----------|------|-------------------------|
+| Cavern | 32×16 tiles of 8 px, one screen | 32×16 cells |
+| Walk | 1 px per tick | — |
+| Jump | fixed 32-tick arc, 26 px high, no steering mid-air | fixed 18-frame arc, ~20 px |
+| Fall | 3 px/tick straight down; > 44 px below the peak is fatal | 4 px/frame; "too far" kills |
+| Floors | one-way (jump up through, land on top) | — |
+| Crumbling floor | wears away after 32 ticks of standing on it | crumbles while stood on |
+| Conveyor | carries you; pushing against it holds you still | carries you |
+| Hazards / guardians | touch = death; guardians patrol fixed routes | same |
+| Air | counts down every tick; at 0 you die | same |
+| Clearing | leftover air is counted into the score, 1 point per unit | 1 point per air unit |
+| Death | cavern resets (crystals, air, crumbled floors); score kept | same |
+| Lives | 3; extra life every 10,000 points | extra life every 10,000 |
+| After cavern 3 | victory screen, then another lap with score and lives kept | game loops |
+
+## Structure
+
+- `crates/core` — pure rules, no platform deps
+  - `model.rs` — types and tuning constants (`Phase`, `Run`, `Cavern`, `Player`, `Motion`, `Tile`, `Event`, `Effect`)
+  - `level.rs` — text-map format and parser (`LevelError` for bad maps)
+  - `levels.rs` — the three caverns
+  - `physics.rs` — movement, landing, conveyors, crumbling, guardians, collisions
+  - `rules.rs` — the phase state machine: `update(State, Event) -> (State, Vec<Effect>)`
+  - `view.rs` — serialisable `View` for renderers (tile codes, sprites, HUD values)
+  - `tests.rs` — behaviour tests, property tests, and a reachability search over every level
+- `crates/web` — wasm-bindgen `Game` handle (`input`, `confirm`, `warp`, `advance`, `view`)
+- `crates/native` — macroquad shell drawing the same `View` with simple shapes
+- `web/` — Vite + strict TypeScript: Canvas 2D renderer at 256×192, pixel sprites, 3×5 bitmap font,
+  WebAudio beeper effects, keyboard + touch input, hi-score in `localStorage`
+
+### Adding a cavern
+
+Add a `LevelDef` to `crates/core/src/levels.rs` (legend in `level.rs`), then run `cargo test`.
+`every_level_is_completable` searches every input sequence from the start and fails if a crystal or
+the lift can't be reached (it ignores guardians and treats crumbling floors as permanent, so timing
+still needs a play test). To see what is reachable:
+`cargo test -p air_pocket_core reach_map -- --ignored --nocapture`.
+
+## Decisions
+
+- 2026-12-06 — Started from `templates/rust-game`.
+- 2026-12-06 — Mechanics researched from Wikipedia and the SkoolKit Manic Miner disassembly
+  (jump arc, fall speed, air→score, cavern reset on death). Names, art, levels and sounds are original.
+- 2026-12-06 — **Canvas 2D instead of three.js** for the web client: a single-screen pixel-art
+  platformer gains nothing from 3D, and drawing at native 256×192 with integer upscaling keeps pixels crisp.
+- 2026-12-06 — **Integer pixel physics, one `Tick` = 1/60 s, no `dt` in events**: exact, deterministic
+  movement and landing (no float drift); the shell's fixed-step accumulator decides how many ticks run.
+- 2026-12-06 — **Jump 26 px (vs ~20 in the original)** so floors three tiles apart are reachable with
+  a 16 px tall player; **max safe drop 44 px** lets you jump down two tiles or walk off five.
+- 2026-12-06 — **One-way floors**: makes vertical routes readable; walls are the only solid tiles.
+- 2026-12-06 — `View` uses compact numeric tile codes (512 per frame) instead of tagged enums to keep
+  the wasm boundary cheap; everything else crosses as discriminated unions.
+- 2026-12-06 — Practice warp (1–3 on title) added as an `Event::Warp`, useful for play-testing too.
+
+## Ideas / next steps
+
+- Background tune (original), extra-life jingle, sound in the native shell (`macroquad::audio`).
+- More tile types: switches that open walls, keys that move, a light-beam that drains air.
+- Pause (`Phase::Paused(Run)`), level timer stats, cavern select once cleared.
+- Pixel-perfect guardian collision from sprite masks; sprites shared between web and native.
+- More caverns, then a level editor writing the text-map format.

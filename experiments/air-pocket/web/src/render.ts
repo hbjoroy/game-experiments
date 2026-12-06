@@ -1,0 +1,242 @@
+// Canvas 2D renderer: draws a core `View` at the native 256×192 resolution.
+// Mutation is confined to the canvas; everything is derived from the view each frame.
+
+import { drawText } from "./font";
+import {
+  CRYSTAL,
+  DRILLBOT,
+  DRILLBOT_PALETTE,
+  LAMPMOTH,
+  LAMPMOTH_PALETTE,
+  MINER,
+  MINER_PALETTE,
+  ROCKLING,
+  ROCKLING_PALETTE,
+  SPIKES,
+  drawSprite,
+  type Sprite,
+} from "./sprites";
+import { assertNever, type Scene, type Theme, type View } from "./types";
+
+export const SCREEN_W = 256;
+export const SCREEN_H = 192;
+const TILE = 8;
+const COLS = 32;
+const PLAY_H = 128;
+
+type Colors = {
+  readonly bg: string;
+  readonly floor: string;
+  readonly floorDark: string;
+  readonly wall: string;
+  readonly mortar: string;
+  readonly crumble: string;
+  readonly belt: string;
+  readonly beltDark: string;
+  readonly hazard: string;
+  readonly accent: string;
+  readonly band: string;
+};
+
+const THEMES: Readonly<Record<Theme, Colors>> = {
+  Amber: {
+    bg: "#120c06", floor: "#e0a84a", floorDark: "#8a5a20", wall: "#7a3e1d", mortar: "#3a1c0c",
+    crumble: "#c98a3a", belt: "#b8c0c8", beltDark: "#4a5058", hazard: "#ff5a5a", accent: "#ffd23f", band: "#8a5a20",
+  },
+  Moss: {
+    bg: "#07120b", floor: "#7fcf5f", floorDark: "#3c7a32", wall: "#2e5a44", mortar: "#12281c",
+    crumble: "#a8c870", belt: "#c8d0b8", beltDark: "#4a5a40", hazard: "#ff4fa0", accent: "#9effa0", band: "#2e5a44",
+  },
+  Ember: {
+    bg: "#140605", floor: "#ff8a3d", floorDark: "#9a3a12", wall: "#6a1c14", mortar: "#2a0806",
+    crumble: "#ffb36b", belt: "#d0c0b8", beltDark: "#5a3a30", hazard: "#ffe14d", accent: "#ff5a3d", band: "#6a1c14",
+  },
+};
+
+const CRYSTAL_COLORS = ["#7dfcff", "#ff7dfc", "#fff17d", "#7dff9a"] as const;
+const WHITE = "#ffffff";
+const DIM = "#8a8f99";
+
+// ── Tiles ───────────────────────────────────────────────────────────────────
+
+const rect = (ctx: CanvasRenderingContext2D, color: string, x: number, y: number, w: number, h: number): void => {
+  ctx.fillStyle = color;
+  ctx.fillRect(x, y, w, h);
+};
+
+/** Deterministic per-pixel noise in [0, 1) for crumble holes. */
+const noise = (x: number, y: number): number => (((x * 73856093) ^ (y * 19349663)) >>> 0) % 1000 / 1000;
+
+const drawTile = (ctx: CanvasRenderingContext2D, code: number, x: number, y: number, c: Colors, tick: number): void => {
+  switch (code) {
+    case 0:
+      return;
+    case 1: // floor: a thin plank
+      rect(ctx, c.floor, x, y, TILE, 2);
+      rect(ctx, c.floorDark, x, y + 2, TILE, 2);
+      return;
+    case 2: {
+      // wall: bricks
+      rect(ctx, c.wall, x, y, TILE, TILE);
+      rect(ctx, c.mortar, x, y + 3, TILE, 1);
+      rect(ctx, c.mortar, x, y + 7, TILE, 1);
+      rect(ctx, c.mortar, x + ((y / TILE) % 2 === 0 ? 2 : 6), y, 1, 3);
+      rect(ctx, c.mortar, x + ((y / TILE) % 2 === 0 ? 6 : 2), y + 4, 1, 3);
+      return;
+    }
+    case 3:
+    case 4: {
+      // conveyor: moving stripes
+      const dir = code === 3 ? -1 : 1;
+      const shift = Math.floor(tick / 3) * dir;
+      rect(ctx, c.beltDark, x, y, TILE, 4);
+      [...Array(TILE).keys()]
+        .filter((px) => (((x + px - shift) % 4) + 4) % 4 < 2)
+        .forEach((px) => {
+          rect(ctx, c.belt, x + px, y, 1, 1);
+          rect(ctx, c.belt, x + TILE - 1 - px, y + 3, 1, 1);
+        });
+      rect(ctx, c.belt, x, y + 1, TILE, 2);
+      return;
+    }
+    case 5:
+      drawSprite(ctx, SPIKES, { h: c.hazard }, x, y);
+      return;
+    default: {
+      if (code >= 8 && code <= 15) {
+        // crumbling floor: more holes, and it sags, as wear increases
+        const stage = code - 8;
+        [...Array(TILE * 4).keys()]
+          .map((i) => ({ px: i % TILE, py: Math.floor(i / TILE) }))
+          .filter(({ px, py }) => noise(x + px, y + py) >= 0.18 + (stage / 8) * 0.82)
+          .forEach(({ px, py }) =>
+            rect(ctx, py < 2 ? c.crumble : c.floorDark, x + px, y + py + Math.floor(stage / 3), 1, 1),
+          );
+      }
+    }
+  }
+};
+
+// ── Actors ──────────────────────────────────────────────────────────────────
+
+const drawPlayer = (ctx: CanvasRenderingContext2D, p: Scene["player"]): void => {
+  const sprite: Sprite =
+    p.pose === "Air" ? MINER.air : p.pose === "Walk" ? (Math.floor(p.x / 4) % 2 === 0 ? MINER.walkA : MINER.walkB) : MINER.stand;
+  drawSprite(ctx, sprite, MINER_PALETTE, p.x, p.y, p.facing === "Left");
+};
+
+const drawGuardian = (ctx: CanvasRenderingContext2D, g: Scene["guardians"][number], tick: number): void => {
+  const frame = Math.floor(tick / 8) % 2;
+  const mirror = g.facing === "Left";
+  switch (g.look) {
+    case "Rockling":
+      drawSprite(ctx, ROCKLING[frame] ?? ROCKLING[0], ROCKLING_PALETTE, g.x, g.y, mirror);
+      return;
+    case "Drillbot":
+      drawSprite(ctx, DRILLBOT[Math.floor(tick / 4) % 2] ?? DRILLBOT[0], DRILLBOT_PALETTE, g.x, g.y, mirror);
+      return;
+    case "Lampmoth":
+      drawSprite(ctx, LAMPMOTH[Math.floor(tick / 5) % 2] ?? LAMPMOTH[0], LAMPMOTH_PALETTE, g.x, g.y);
+      return;
+    default:
+      assertNever(g.look);
+  }
+};
+
+const drawExit = (ctx: CanvasRenderingContext2D, exit: Scene["exit"], c: Colors, tick: number): void => {
+  const open = exit.lock === "Open";
+  const lit = open && Math.floor(tick / 6) % 2 === 0;
+  const frame = open ? (lit ? WHITE : c.accent) : DIM;
+  rect(ctx, open ? "#1d2a3a" : "#15181d", exit.x, exit.y, 16, 16);
+  [0, 5, 10, 15].forEach((bx) => rect(ctx, frame, exit.x + bx, exit.y + 2, 1, 14));
+  rect(ctx, frame, exit.x, exit.y, 16, 2);
+  rect(ctx, frame, exit.x, exit.y + 8, 16, 1);
+  rect(ctx, open ? c.accent : "#444", exit.x + 6, exit.y - 0, 4, 1);
+};
+
+// ── Screens ─────────────────────────────────────────────────────────────────
+
+const drawHud = (ctx: CanvasRenderingContext2D, s: Scene, c: Colors, hiScore: number, muted: boolean): void => {
+  rect(ctx, "#000", 0, PLAY_H, SCREEN_W, SCREEN_H - PLAY_H);
+  rect(ctx, c.band, 0, PLAY_H, SCREEN_W, 9);
+  drawText(ctx, `${s.level + 1}/${s.levelCount}  ${s.name}`, SCREEN_W / 2, PLAY_H + 2, WHITE, { align: "center" });
+
+  const frac = s.airMax > 0 ? s.air / s.airMax : 0;
+  drawText(ctx, "AIR", 6, PLAY_H + 14, WHITE);
+  rect(ctx, "#2a2a2a", 22, PLAY_H + 14, 228, 5);
+  rect(ctx, frac < 0.2 ? "#ff4040" : frac < 0.5 ? "#ffb040" : "#40e0ff", 22, PLAY_H + 14, Math.round(228 * frac), 5);
+
+  drawText(ctx, `SCORE ${String(s.score).padStart(6, "0")}`, 6, PLAY_H + 26, WHITE);
+  drawText(ctx, `HI ${String(Math.max(hiScore, s.score)).padStart(6, "0")}`, SCREEN_W - 6, PLAY_H + 26, WHITE, {
+    align: "right",
+  });
+  [...Array(Math.max(0, s.lives - 1)).keys()].forEach((i) => drawSprite(ctx, MINER.stand, MINER_PALETTE, 6 + i * 12, PLAY_H + 38));
+  drawText(ctx, muted ? "M: SOUND OFF" : "M: SOUND ON", SCREEN_W - 6, SCREEN_H - 8, DIM, { align: "right" });
+};
+
+const drawScene = (ctx: CanvasRenderingContext2D, s: Scene): void => {
+  const c = THEMES[s.theme];
+  rect(ctx, c.bg, 0, 0, SCREEN_W, PLAY_H);
+  s.tiles.forEach((code, i) => drawTile(ctx, code, (i % COLS) * TILE, Math.floor(i / COLS) * TILE, c, s.tick));
+  drawExit(ctx, s.exit, c, s.tick);
+  s.items.forEach((item, i) => {
+    const color = CRYSTAL_COLORS[(Math.floor(s.tick / 8) + i) % CRYSTAL_COLORS.length] ?? WHITE;
+    drawSprite(ctx, CRYSTAL, { c: color, C: WHITE }, item.x, item.y);
+  });
+  s.guardians.forEach((g) => drawGuardian(ctx, g, s.tick));
+  drawPlayer(ctx, s.player);
+};
+
+const panel = (ctx: CanvasRenderingContext2D, lines: readonly (readonly [string, string])[], y: number): void => {
+  const h = lines.length * 9 + 8;
+  rect(ctx, "rgba(0,0,0,0.8)", 24, y, SCREEN_W - 48, h);
+  lines.forEach(([text, color], i) => drawText(ctx, text, SCREEN_W / 2, y + 6 + i * 9, color, { align: "center" }));
+};
+
+const drawTitle = (ctx: CanvasRenderingContext2D, levels: readonly string[], now: number): void => {
+  rect(ctx, "#0b0d14", 0, 0, SCREEN_W, SCREEN_H);
+  drawText(ctx, "AIR POCKET", SCREEN_W / 2, 18, "#ffd23f", { scale: 3, align: "center" });
+  drawText(ctx, "A SHIFT IN THREE CAVERNS", SCREEN_W / 2, 40, DIM, { align: "center" });
+  drawSprite(ctx, MINER.stand, MINER_PALETTE, 40, 56);
+  drawSprite(ctx, CRYSTAL, { c: "#7dfcff", C: WHITE }, 60, 64);
+  drawSprite(ctx, LAMPMOTH[Math.floor(now / 200) % 2] ?? LAMPMOTH[0], LAMPMOTH_PALETTE, 200, 60);
+  drawText(ctx, "GRAB EVERY CRYSTAL, THEN", SCREEN_W / 2, 60, WHITE, { align: "center" });
+  drawText(ctx, "RIDE THE LIFT OUT", SCREEN_W / 2, 68, WHITE, { align: "center" });
+  drawText(ctx, "BEFORE YOUR AIR RUNS OUT.", SCREEN_W / 2, 76, WHITE, { align: "center" });
+  levels.forEach((name, i) => drawText(ctx, `${i + 1}. ${name}`, SCREEN_W / 2, 96 + i * 9, "#9effa0", { align: "center" }));
+  drawText(ctx, "ARROWS / A D: MOVE    SPACE / UP: JUMP", SCREEN_W / 2, 136, DIM, { align: "center" });
+  drawText(ctx, "TOUCH: LEFT / JUMP / RIGHT THIRDS", SCREEN_W / 2, 145, DIM, { align: "center" });
+  drawText(ctx, "PRACTICE: PRESS 1-3 FOR A CAVERN", SCREEN_W / 2, 154, DIM, { align: "center" });
+  if (Math.floor(now / 500) % 2 === 0) drawText(ctx, "PRESS SPACE TO START", SCREEN_W / 2, 172, WHITE, { align: "center" });
+};
+
+export type RenderContext = { readonly now: number; readonly hiScore: number; readonly muted: boolean };
+
+export const render = (ctx: CanvasRenderingContext2D, view: View, { now, hiScore, muted }: RenderContext): void => {
+  switch (view.kind) {
+    case "Title":
+      drawTitle(ctx, view.levels, now);
+      return;
+    case "GameOver":
+      rect(ctx, "#000", 0, 0, SCREEN_W, SCREEN_H);
+      drawText(ctx, "GAME OVER", SCREEN_W / 2, 60, "#ff5a5a", { scale: 3, align: "center" });
+      drawText(ctx, `SCORE ${view.score}`, SCREEN_W / 2, 96, WHITE, { align: "center" });
+      drawText(ctx, `HI ${Math.max(hiScore, view.score)}`, SCREEN_W / 2, 106, DIM, { align: "center" });
+      if (Math.floor(now / 500) % 2 === 0) drawText(ctx, "PRESS SPACE", SCREEN_W / 2, 140, WHITE, { align: "center" });
+      return;
+    case "Playing":
+    case "Dying":
+    case "Completing":
+    case "Victory": {
+      drawScene(ctx, view);
+      drawHud(ctx, view, THEMES[view.theme], hiScore, muted);
+      if (view.kind === "Dying" && Math.floor(now / 80) % 2 === 0) rect(ctx, "rgba(255,40,40,0.45)", 0, 0, SCREEN_W, PLAY_H);
+      if (view.kind === "Completing") panel(ctx, [["LIFT ACTIVATED", WHITE], ["COUNTING AIR...", DIM]], 44);
+      if (view.kind === "Victory")
+        panel(ctx, [["ALL CAVERNS CLEARED!", "#ffd23f"], [`SCORE ${view.score}`, WHITE], ["SPACE: ANOTHER SHIFT", DIM]], 40);
+      return;
+    }
+    default:
+      assertNever(view);
+  }
+};
