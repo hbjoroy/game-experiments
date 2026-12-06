@@ -55,10 +55,11 @@ const check = async (base) => {
     const name = link.replace(/^\.\//, "").replace(/\/$/, "");
     await page.goto(`${base}/`);
     await page.click(`a.card[href="${link}"]`);
+    // 3D games can take a while to start under software rendering.
+    const hasCanvas = await page.waitForSelector("canvas", { timeout: 60_000 }).then(() => true, () => false);
     await page.waitForTimeout(1500);
     await page.keyboard.press("Space");
-    await page.waitForTimeout(1000);
-    const hasCanvas = (await page.$("canvas")) !== null;
+    await page.waitForTimeout(1500);
     if (!hasCanvas) problems.push(`${name}: no <canvas> on ${page.url()} (game not staged?)`);
     await page.screenshot({ path: join(shots, `${name}.png`) });
     console.log(`${name}: ${page.url()} ${hasCanvas ? "ok" : "MISSING"}`);

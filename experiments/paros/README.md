@@ -146,6 +146,8 @@ curl -o assets/source/dem/terrarium-15-18673-12744.png https://s3.amazonaws.com/
   whitewashed nosings, and the open shore gets a bank of boulders like Akti Poseidonos (not near quays or
   beaches). The town mask is now closed by 14 m, so squares enclosed by buildings are paved, not scrub.
 - 2026-12-06 — The locals (Despina, Stelios, Eleni, Manolis, Sofia) are fictional and not tied to real businesses.
+- 2026-12-06 — **Published on https://games.bjoroy.me/paros/** (listed in `site/games.json`): merging to `main`
+  rebuilds and deploys it. Keep asset URLs relative (Vite imports, `base: "./"`), since it is served under `/paros/`.
 
 ## Street reference
 
