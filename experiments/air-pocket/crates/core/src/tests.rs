@@ -156,7 +156,10 @@ const ALL_INPUTS: [Controls; 6] = [
     RIGHT,
     JUMP,
     JUMP_RIGHT,
-    Controls { drift: Drift::Left, jump: Button::Held },
+    Controls {
+        drift: Drift::Left,
+        jump: Button::Held,
+    },
 ];
 
 /// Every player state reachable from `sources`, over all input sequences, ignoring guardians
@@ -169,7 +172,9 @@ fn reachable_from(level: &Level, sources: impl IntoIterator<Item = Player>) -> H
         ALL_INPUTS
             .iter()
             .map(|&c| step_player(&level.tiles, p, c))
-            .filter(|(next, outcome)| *outcome != Outcome::FatalFall && !touches_hazard(&level.tiles, next))
+            .filter(|(next, outcome)| {
+                *outcome != Outcome::FatalFall && !touches_hazard(&level.tiles, next)
+            })
             .for_each(|(next, _)| {
                 if seen.insert(next) {
                     frontier.push(next);
@@ -184,7 +189,14 @@ fn reachable(level: &Level) -> HashSet<Player> {
 }
 
 fn touches_item(p: &Player, item: Point) -> bool {
-    Rect { x: item.x, y: item.y, w: TILE, h: TILE }.inset(1).overlaps(player_rect(p))
+    Rect {
+        x: item.x,
+        y: item.y,
+        w: TILE,
+        h: TILE,
+    }
+    .inset(1)
+    .overlaps(player_rect(p))
 }
 
 /// Every crystal can be reached *and left again*: from some state touching it you can get back to
@@ -198,21 +210,37 @@ fn every_level_is_completable() {
         .flat_map(|level| {
             let states = reachable(level);
             let items = level.items.iter().filter_map(|&item| {
-                let at_item: Vec<Player> = states.iter().copied().filter(|p| touches_item(p, item)).collect();
+                let at_item: Vec<Player> = states
+                    .iter()
+                    .copied()
+                    .filter(|p| touches_item(p, item))
+                    .collect();
                 if at_item.is_empty() {
                     Some(format!("{}: crystal at {item:?} unreachable", level.name))
                 } else if !reachable_from(level, at_item)
                     .iter()
                     .any(|p| p.pos == level.start.pos && p.motion == Motion::Grounded)
                 {
-                    Some(format!("{}: crystal at {item:?} is a dead end (no way back without dying)", level.name))
+                    Some(format!(
+                        "{}: crystal at {item:?} is a dead end (no way back without dying)",
+                        level.name
+                    ))
                 } else {
                     None
                 }
             });
             let exit = exit_rect(level.exit);
-            let exit_ok = states.iter().any(|p| exit.overlaps(Rect { x: p.pos.x + 3, y: p.pos.y + 7, w: 2, h: 2 }));
-            items.chain((!exit_ok).then(|| format!("{}: exit unreachable", level.name))).collect::<Vec<_>>()
+            let exit_ok = states.iter().any(|p| {
+                exit.overlaps(Rect {
+                    x: p.pos.x + 3,
+                    y: p.pos.y + 7,
+                    w: 2,
+                    h: 2,
+                })
+            });
+            items
+                .chain((!exit_ok).then(|| format!("{}: exit unreachable", level.name)))
+                .collect::<Vec<_>>()
         })
         .collect();
     assert!(problems.is_empty(), "\n{}", problems.join("\n"));
