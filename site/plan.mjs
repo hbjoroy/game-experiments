@@ -1,7 +1,7 @@
 // Decide which site images a push must rebuild. Prints a JSON array, e.g. ["portal","air-pocket"].
 //   node site/plan.mjs all                 every site
 //   node site/plan.mjs diff <base> <head>  sites touched between two commits
-// Rules: a change under site/ (catalogue, nginx, Dockerfile, chart) rebuilds everything;
+// Rules: a change under site/ (catalogue, nginx, Dockerfile, chart; not site/deploy/) rebuilds everything;
 // a change under experiments/<game>/ rebuilds that game if it is published.
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
@@ -12,7 +12,7 @@ const everything = ["portal", ...published];
 
 /** Pure: changed paths in, sites to build out (in catalogue order). */
 export const sitesFor = (paths) =>
-  paths.some((p) => p.startsWith("site/"))
+  paths.some((p) => p.startsWith("site/") && !p.startsWith("site/deploy/"))
     ? everything
     : published.filter((name) => paths.some((p) => p.startsWith(`experiments/${name}/`)));
 
