@@ -77,6 +77,5 @@ downloaded from GitHub; re-enable it when that works for smaller release builds.
 `vite build` with `base: "./"` produces a static `web/dist` usable on GitHub Pages, itch.io (zip `dist`), or
 inside Tauri. Serve `.wasm` with `application/wasm`.
 
-Our own host is **https://games.bjoroy.me/<name>/**. To publish there, add the game to `site/games.json`
-and merge to `main` (details in `site/README.md`). Keep `base: "./"` and relative URLs only (no `/assets/...`):
+Our own host is **https://games.bjoroy.me/<name>/**. To publish there, use the `publish-game` skill. Keep `base: "./"` and relative URLs only (no `/assets/...`):
 each game is served under its own path prefix. Check locally with `site/build.sh <name>`.

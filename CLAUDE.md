@@ -55,8 +55,8 @@ experiments/<name>/
 4. Keep the experiment's `README.md` "Decisions" section current — short dated entries on
    why a library, architecture or target was chosen. This is how experiments evolve safely.
 5. Register the experiment in `experiments/README.md`.
-6. To publish a web game on https://games.bjoroy.me, add it to `site/games.json` (see `site/README.md`).
-   Merging to `main` builds the image and opens a deploy PR on `hbjoroy/rocket-applications` (ArgoCD).
+6. To publish a web game on https://games.bjoroy.me → the `publish-game` skill (add it to `site/games.json`;
+   merging to `main` builds the image and opens a deploy PR on `hbjoroy/rocket-applications` for ArgoCD).
 
 ## Commands (inside an experiment)
 
@@ -78,6 +78,7 @@ npm install && npm run dev                               # web client (root pack
 | `native-targets` | Windows, Linux, macOS, Android builds (macroquad, bevy, Tauri) |
 | `assets-pipeline` | Blender, Godot, glTF, textures, audio |
 | `check` | Before committing; verifying an experiment builds and runs |
+| `publish-game` | Putting a web game online at games.bjoroy.me, updating or removing it |
 
 ## Branches and sessions
 

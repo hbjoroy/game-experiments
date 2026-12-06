@@ -9,6 +9,7 @@ build.sh <site>       stage a site into out/<site>/ (portal, or a game built fro
 Dockerfile            nginx-unprivileged image for one staged site (COPY only, multi-arch)
 nginx/default.conf    shared nginx config (relative redirects, cache headers, /healthz)
 portal/build.mjs      renders the portal page from games.json
+smoke.mjs             local check: portal → every staged game in Chromium, no errors/404s
 plan.mjs              which sites a commit must rebuild
 gitops.mjs            writes image tags (and, for new sites, Applications) into rocket-applications
 helm/static-site/     the chart every site is deployed with (Deployment + Service + Ingress)
@@ -34,6 +35,8 @@ merge PR ─▶ ArgoCD app-of-apps "games" ─▶ games-<site> Applications in n
 
 ## Publish a game
 
+Full checklist: `.claude/skills/publish-game/SKILL.md`. In short:
+
 1. Make sure `npm ci && npm run build` works in `experiments/<name>/` and the web build uses
    `base: "./"` (the template does).
 2. Add it to `games.json`.
@@ -44,6 +47,7 @@ merge PR ─▶ ArgoCD app-of-apps "games" ─▶ games-<site> Applications in n
 
 ```bash
 site/build.sh portal && site/build.sh air-pocket
+node site/smoke.mjs                                  # portal + games in headless Chromium
 docker build -f site/Dockerfile -t games-air-pocket site/out/air-pocket
 docker run --rm -p 8080:8080 games-air-pocket       # http://localhost:8080/air-pocket/
 ```
