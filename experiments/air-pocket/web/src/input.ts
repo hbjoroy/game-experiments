@@ -12,6 +12,9 @@ export type InputHandlers = {
   readonly onControls: (controls: Controls) => void;
   readonly onConfirm: () => void;
   readonly onMute: () => void;
+  readonly onMusic: () => void;
+  /** Any key or touch: lets the shell unlock audio inside a user gesture. */
+  readonly onGesture: () => void;
   readonly onWarp: (level: number) => void;
 };
 
@@ -48,9 +51,11 @@ export const attachInput = (target: Window, surface: HTMLElement, handlers: Inpu
   };
 
   target.addEventListener("keydown", (e) => {
+    handlers.onGesture();
     if (e.repeat) return;
     if (CONFIRM.has(e.code)) handlers.onConfirm();
     if (e.code === "KeyM") handlers.onMute();
+    if (e.code === "KeyN") handlers.onMusic();
     const digit = /^Digit([1-9])$/.exec(e.code)?.[1];
     if (digit !== undefined) handlers.onWarp(Number(digit) - 1);
     if ([LEFT, RIGHT, JUMP].some((s) => s.has(e.code))) e.preventDefault();
@@ -75,6 +80,7 @@ export const attachInput = (target: Window, surface: HTMLElement, handlers: Inpu
   };
   const onTouch = (e: TouchEvent): void => {
     e.preventDefault();
+    handlers.onGesture();
     touches.clear();
     [...e.touches].forEach((t) => touches.set(t.identifier, zone(t)));
     if (e.type === "touchstart") handlers.onConfirm();

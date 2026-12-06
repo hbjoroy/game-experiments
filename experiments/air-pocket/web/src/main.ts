@@ -29,9 +29,10 @@ const main = async (): Promise<void> => {
   const ctx = canvas.getContext("2d");
   if (!ctx) throw new Error("2D canvas unavailable");
 
-  // Shell state: the hi-score (persisted) and the mute toggle.
+  // Shell state: the hi-score (persisted) and the sound toggles.
   let hiScore = Number(localStorage.getItem(HI_SCORE_KEY) ?? 0) || 0;
   let muted = false;
+  let music = true;
 
   const handle = (effects: readonly Effect[]): void => effects.forEach(sound.play);
 
@@ -42,6 +43,10 @@ const main = async (): Promise<void> => {
     onMute: () => {
       muted = sound.toggleMute();
     },
+    onMusic: () => {
+      music = sound.toggleMusic();
+    },
+    onGesture: sound.unlock,
   });
 
   fit(canvas);
@@ -50,12 +55,13 @@ const main = async (): Promise<void> => {
   const frame = (last: number) => (now: number): void => {
     handle(game.advance(Math.min((now - last) / 1000, 0.25)) as Effect[]);
     const view = game.view() as View;
+    sound.setMusicActive(view.kind === "Playing");
     const score = view.kind === "Title" ? 0 : view.score;
     if (score > hiScore) {
       hiScore = score;
       localStorage.setItem(HI_SCORE_KEY, String(hiScore));
     }
-    render(ctx, view, { now, hiScore, muted });
+    render(ctx, view, { now, hiScore, muted, music });
     requestAnimationFrame(frame(now));
   };
   requestAnimationFrame(frame(performance.now()));

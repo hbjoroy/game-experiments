@@ -156,7 +156,7 @@ const drawExit = (ctx: CanvasRenderingContext2D, exit: Scene["exit"], c: Colors,
 
 // ── Screens ─────────────────────────────────────────────────────────────────
 
-const drawHud = (ctx: CanvasRenderingContext2D, s: Scene, c: Colors, hiScore: number, muted: boolean): void => {
+const drawHud = (ctx: CanvasRenderingContext2D, s: Scene, c: Colors, hiScore: number, sound: string): void => {
   rect(ctx, "#000", 0, PLAY_H, SCREEN_W, SCREEN_H - PLAY_H);
   rect(ctx, c.band, 0, PLAY_H, SCREEN_W, 9);
   drawText(ctx, `${s.level + 1}/${s.levelCount}  ${s.name}`, SCREEN_W / 2, PLAY_H + 2, WHITE, { align: "center" });
@@ -171,7 +171,7 @@ const drawHud = (ctx: CanvasRenderingContext2D, s: Scene, c: Colors, hiScore: nu
     align: "right",
   });
   [...Array(Math.max(0, s.lives - 1)).keys()].forEach((i) => drawSprite(ctx, MINER.stand, MINER_PALETTE, 6 + i * 12, PLAY_H + 38));
-  drawText(ctx, muted ? "M: SOUND OFF" : "M: SOUND ON", SCREEN_W - 6, SCREEN_H - 8, DIM, { align: "right" });
+  drawText(ctx, sound, SCREEN_W - 6, SCREEN_H - 8, DIM, { align: "right" });
 };
 
 const drawScene = (ctx: CanvasRenderingContext2D, s: Scene): void => {
@@ -206,13 +206,22 @@ const drawTitle = (ctx: CanvasRenderingContext2D, levels: readonly string[], now
   levels.forEach((name, i) => drawText(ctx, `${i + 1}. ${name}`, SCREEN_W / 2, 96 + i * 9, "#9effa0", { align: "center" }));
   drawText(ctx, "ARROWS / A D: MOVE    SPACE / UP: JUMP", SCREEN_W / 2, 136, DIM, { align: "center" });
   drawText(ctx, "TOUCH: LEFT / JUMP / RIGHT THIRDS", SCREEN_W / 2, 145, DIM, { align: "center" });
-  drawText(ctx, "PRACTICE: PRESS 1-3 FOR A CAVERN", SCREEN_W / 2, 154, DIM, { align: "center" });
+  drawText(ctx, "PRACTICE: 1-3    M: SOUND    N: MUSIC", SCREEN_W / 2, 154, DIM, { align: "center" });
   if (Math.floor(now / 500) % 2 === 0) drawText(ctx, "PRESS SPACE TO START", SCREEN_W / 2, 172, WHITE, { align: "center" });
 };
 
-export type RenderContext = { readonly now: number; readonly hiScore: number; readonly muted: boolean };
+export type RenderContext = {
+  readonly now: number;
+  readonly hiScore: number;
+  readonly muted: boolean;
+  readonly music: boolean;
+};
 
-export const render = (ctx: CanvasRenderingContext2D, view: View, { now, hiScore, muted }: RenderContext): void => {
+const soundLabel = ({ muted, music }: RenderContext): string =>
+  `M: SOUND ${muted ? "OFF" : "ON"}  N: MUSIC ${music && !muted ? "ON" : "OFF"}`;
+
+export const render = (ctx: CanvasRenderingContext2D, view: View, rc: RenderContext): void => {
+  const { now, hiScore } = rc;
   switch (view.kind) {
     case "Title":
       drawTitle(ctx, view.levels, now);
@@ -229,7 +238,7 @@ export const render = (ctx: CanvasRenderingContext2D, view: View, { now, hiScore
     case "Completing":
     case "Victory": {
       drawScene(ctx, view);
-      drawHud(ctx, view, THEMES[view.theme], hiScore, muted);
+      drawHud(ctx, view, THEMES[view.theme], hiScore, soundLabel(rc));
       if (view.kind === "Dying" && Math.floor(now / 80) % 2 === 0) rect(ctx, "rgba(255,40,40,0.45)", 0, 0, SCREEN_W, PLAY_H);
       if (view.kind === "Completing") panel(ctx, [["LIFT ACTIVATED", WHITE], ["COUNTING AIR...", DIM]], 44);
       if (view.kind === "Victory")

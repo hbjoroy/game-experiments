@@ -1,74 +1,156 @@
-// Square-wave beeper sound effects, synthesised on the fly (no audio assets).
+// 1-bit "beeper" sound: hard square waves at constant volume, no envelopes — the character of
+// early home-computer sound. Effects are synthesised on the fly; the in-game tune is original.
 import { assertNever, type Effect } from "./types";
 
-type Note = readonly [freq: number, ms: number];
+/** Pitch steps: [frequency Hz (0 = silence), duration seconds]. */
+type Steps = readonly (readonly [number, number])[];
 
-const tune = (effect: Effect): readonly Note[] => {
+const TICK = 1 / 60;
+
+// ── Effects ─────────────────────────────────────────────────────────────────
+
+/** Pitch follows the jump: up while rising, down while falling (32 ticks, like the jump arc). */
+const JUMP: Steps = [...Array(32).keys()].map((i) => [380 + 520 * Math.sin((Math.PI * i) / 32), TICK] as const);
+
+/** Stepped downward zap. */
+const DEATH: Steps = [...Array(40).keys()].map((i) => [900 * Math.pow(0.93, i) + 60 * (i % 2), 0.012] as const);
+
+const arpeggio = (freqs: readonly number[], each: number): Steps => freqs.map((f) => [f, each] as const);
+
+const effectSteps = (effect: Effect): Steps => {
   switch (effect.kind) {
     case "Jumped":
-      return [[520, 40], [700, 40]];
+      return JUMP;
     case "ItemCollected":
-      return [[880, 50], [1320, 70]];
+      return arpeggio([1568, 2093, 2637], 0.03);
     case "ExitOpened":
-      return [[660, 60], [880, 60], [1100, 60], [1320, 120]];
+      return arpeggio([523, 659, 784, 1047, 0, 1047], 0.07);
     case "Died":
-      return [[400, 80], [300, 80], [200, 80], [110, 200]];
+      return DEATH;
     case "AirCounted":
-      // Rising pitch as the air drains; only every few ticks so it stays a ticker, not a drone.
-      return effect.air % 120 < 30 ? [[200 + 1200 * (1 - Math.min(effect.air, 5400) / 5400), 20]] : [];
+      // A ticker whose pitch rises as the air is counted down.
+      return effect.air % 60 < 30 ? [[300 + 1800 * (1 - Math.min(effect.air, 5400) / 5400), 0.012]] : [];
     case "CavernCleared":
-      return [[523, 80], [659, 80], [784, 80], [1046, 160]];
+      return arpeggio([392, 523, 659, 784, 1047], 0.06);
     case "CavernEntered":
-      return [[330, 60], [440, 60]];
+      return arpeggio([262, 0, 262, 392], 0.05);
     case "ExtraLife":
-      return [[1046, 60], [1318, 60], [1568, 60], [2093, 120]];
+      return arpeggio([1047, 1319, 1568, 2093, 1568, 2093], 0.05);
     case "GameOver":
-      return [[330, 150], [262, 150], [196, 300]];
+      return arpeggio([392, 0, 349, 0, 311, 0, 262], 0.12);
     case "Victory":
-      return [[523, 100], [659, 100], [784, 100], [1046, 100], [784, 100], [1046, 300]];
+      return arpeggio([523, 659, 784, 1047, 0, 784, 1047, 0, 1319], 0.1);
     default:
       return assertNever(effect);
   }
 };
 
+// ── Music ───────────────────────────────────────────────────────────────────
+
+const NOTE: Readonly<Record<string, number>> = {
+  D3: 146.83, E3: 164.81, F3: 174.61, G3: 196.0, "G#3": 207.65, A3: 220.0, B3: 246.94,
+  C4: 261.63, D4: 293.66, E4: 329.63, F4: 349.23, G4: 392.0, "G#4": 415.3, A4: 440.0, B4: 493.88,
+  C5: 523.25, D5: 587.33, E5: 659.25,
+};
+
+/** "Shift Change" — an original, looping minor-key tune in eighth notes. "-" is a rest. */
+const TUNE = [
+  "A3 C4 E4 A4 G4 E4 C4 E4", "F3 A3 C4 F4 E4 C4 A3 C4", "D3 F3 A3 D4 C4 A3 F3 A3", "E3 G#3 B3 E4 D4 B3 G#3 B3",
+  "A3 C4 E4 A4 B4 C5 B4 A4", "G4 E4 C4 E4 G4 A4 G4 E4", "F4 D4 B3 D4 F4 E4 D4 B3", "C4 E4 B3 G#3 A3 - A3 -",
+  "E4 A4 C5 A4 E4 A4 C5 E5", "D5 C5 B4 A4 G#4 A4 B4 G#4", "A4 E4 C4 E4 A4 E4 C4 E4", "B3 D4 G#4 B4 A4 - A3 -",
+].flatMap((bar) => bar.split(" ").map((n) => NOTE[n] ?? 0));
+
+const EIGHTH = 0.15; // seconds per eighth note (~200 bpm in quarters)
+const ARTICULATION = 0.7; // beeper staccato: sound for 70% of each step
+
+// ── Engine ──────────────────────────────────────────────────────────────────
+
 export type Sound = {
+  /** Call from a user gesture (key/touch): browsers only start audio after one. */
+  readonly unlock: () => void;
   readonly play: (effect: Effect) => void;
+  /** Whether the tune should be playing right now (e.g. only during play). */
+  readonly setMusicActive: (active: boolean) => void;
   readonly toggleMute: () => boolean;
+  readonly toggleMusic: () => boolean;
 };
 
 export const createSound = (): Sound => {
-  // Created lazily: browsers only allow audio after a user gesture.
   let ctx: AudioContext | undefined;
+  let master: GainNode | undefined;
   let muted = false;
+  let musicOn = true;
+  let musicActive = false;
+  let nextNoteAt = 0;
+  let noteIndex = 0;
 
-  const audio = (): AudioContext | undefined => {
-    if (ctx === undefined && typeof AudioContext !== "undefined") ctx = new AudioContext();
-    return ctx;
+  const audio = (): { readonly ac: AudioContext; readonly out: GainNode } | undefined => {
+    if (ctx === undefined && typeof AudioContext !== "undefined") {
+      ctx = new AudioContext();
+      master = ctx.createGain();
+      master.gain.value = muted ? 0 : 1;
+      master.connect(ctx.destination);
+    }
+    return ctx !== undefined && master !== undefined ? { ac: ctx, out: master } : undefined;
   };
 
-  const play = (effect: Effect): void => {
-    const notes = tune(effect);
-    const ac = muted || notes.length === 0 ? undefined : audio();
-    if (ac === undefined) return;
-    notes.reduce((start, [freq, ms]) => {
-      const osc = ac.createOscillator();
-      const gain = ac.createGain();
-      osc.type = "square";
-      osc.frequency.value = freq;
-      gain.gain.setValueAtTime(0.06, start);
-      gain.gain.exponentialRampToValueAtTime(0.001, start + ms / 1000);
-      osc.connect(gain).connect(ac.destination);
-      osc.start(start);
-      osc.stop(start + ms / 1000);
-      return start + ms / 1000;
-    }, ac.currentTime);
+  /** One square-wave voice stepping through `steps` from `start`, at a constant `level`. */
+  const voice = (steps: Steps, start: number, level: number, articulation = 1): void => {
+    const a = audio();
+    if (a === undefined || steps.length === 0) return;
+    const osc = a.ac.createOscillator();
+    const gain = a.ac.createGain();
+    osc.type = "square";
+    gain.gain.setValueAtTime(0, start);
+    const end = steps.reduce((t, [freq, dur]) => {
+      if (freq > 0) {
+        osc.frequency.setValueAtTime(freq, t);
+        gain.gain.setValueAtTime(level, t);
+        gain.gain.setValueAtTime(0, t + dur * articulation);
+      }
+      return t + dur;
+    }, start);
+    osc.connect(gain).connect(a.out);
+    osc.start(start);
+    osc.stop(end + 0.01);
   };
+
+  // Look-ahead scheduler for the tune: queue notes a little ahead of the audio clock.
+  const LOOKAHEAD = 0.2;
+  const scheduleMusic = (): void => {
+    const a = audio();
+    if (a === undefined || !musicOn || !musicActive || a.ac.state !== "running") return;
+    const now = a.ac.currentTime;
+    if (nextNoteAt < now) nextNoteAt = now + 0.05;
+    while (nextNoteAt < now + LOOKAHEAD) {
+      voice([[TUNE[noteIndex % TUNE.length] ?? 0, EIGHTH]], nextNoteAt, 0.07, ARTICULATION);
+      nextNoteAt += EIGHTH;
+      noteIndex += 1;
+    }
+  };
+  setInterval(scheduleMusic, 50);
 
   return {
-    play,
+    unlock: () => {
+      const a = audio();
+      if (a !== undefined && a.ac.state === "suspended") void a.ac.resume();
+    },
+    play: (effect) => {
+      if (effect.kind === "CavernEntered") noteIndex = 0;
+      const a = audio();
+      if (a !== undefined) voice(effectSteps(effect), a.ac.currentTime, 0.12);
+    },
+    setMusicActive: (active) => {
+      musicActive = active;
+    },
     toggleMute: () => {
       muted = !muted;
+      if (master !== undefined && ctx !== undefined) master.gain.setValueAtTime(muted ? 0 : 1, ctx.currentTime);
       return muted;
+    },
+    toggleMusic: () => {
+      musicOn = !musicOn;
+      return musicOn;
     },
   };
 };

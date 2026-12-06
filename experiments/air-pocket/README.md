@@ -24,7 +24,8 @@ Tools it offers) and Node.js 22+. The first `npm run dev` compiles the Rust core
 a minute or two.
 
 Controls: **←/→** or **A/D** move · **Space/↑/W** jump · **Space/Enter** start ·
-**1–3** on the title screen start a practice game at that cavern · **M** mute.
+**1–3** on the title screen start a practice game at that cavern · **M** sound on/off ·
+**N** music on/off.
 Touch: left third / middle / right third = left / jump / right.
 
 ## Mechanics (inspired by the original, re-tuned for 60 Hz)
@@ -84,11 +85,15 @@ still needs a play test). To see what is reachable:
   the wasm boundary cheap; everything else crosses as discriminated unions.
 - 2026-12-06 — Root `package.json` forwards `npm install` / `npm run dev` to `web/`, so npm works from
   the experiment folder (tripped up a first run on Windows).
+- 2026-12-06 — **Beeper sound**: constant-volume square waves, no envelopes (the original fade-out
+  blips were too quiet to hear); jump pitch follows the arc, stepped death zap, rising air-count
+  ticker, and an original looping tune ("Shift Change") during play. The original game's music is
+  deliberately not reused. Audio is resumed on the first key/touch so browsers allow it.
 - 2026-12-06 — Practice warp (1–3 on title) added as an `Event::Warp`, useful for play-testing too.
 
 ## Ideas / next steps
 
-- Background tune (original), extra-life jingle, sound in the native shell (`macroquad::audio`).
+- Sound in the native shell (`macroquad::audio`); a falling tone while dropping; more tunes per cavern.
 - More tile types: switches that open walls, keys that move, a light-beam that drains air.
 - Pause (`Phase::Paused(Run)`), level timer stats, cavern select once cleared.
 - Pixel-perfect guardian collision from sprite masks; sprites shared between web and native.
