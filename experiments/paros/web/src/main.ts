@@ -77,7 +77,7 @@ const main = async (): Promise<void> => {
   scene.add(player.object);
   const locals: readonly Character[] = world.people.map((p) => {
     const c = createCharacter(p.look);
-    c.object.position.copy(toThree(p.pos[0], p.pos[1], 0));
+    c.object.position.copy(toThree(p.pos[0], p.pos[1], town.ground(p.pos[0], p.pos[1])));
     c.object.rotation.y = yawOf(p.facing);
     scene.add(c.object);
     return c;
@@ -165,7 +165,7 @@ const main = async (): Promise<void> => {
         player.update(poseOf(p, prevZ, dt, talkingTo >= 0), dt);
         prevZ = p.pos[2];
         animateLocals(phase, talkingTo, dt);
-        rig.follow(shown, dt, town.solids);
+        rig.follow(shown, dt, town.solids, town.ground);
         env.follow(shown);
         break;
       }

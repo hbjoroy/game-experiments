@@ -39,6 +39,8 @@ const MANTLE_PER_METRE: f32 = 0.12;
 /// A fall of more than this from a sprint becomes an automatic leap.
 const LEAP_DROP: f32 = 1.0;
 const PERSON_RADIUS: f32 = 0.35;
+/// Steepest downhill slope (rise over run) walked without leaving the ground.
+const GROUND_SNAP_SLOPE: f32 = 0.8;
 
 /// What is under the feet.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -160,8 +162,10 @@ fn grounded(world: &World, p: Player, intent: Intent, dt: f32) -> (Player, Vec<E
         );
     }
     let vel = hit.map_or(vel, |h| slide(vel, h.contact.normal));
+    // Stay glued to the ground going downhill: allow a drop proportional to the distance moved.
+    let snap = 0.05 + vel.length() * dt * GROUND_SNAP_SLOPE;
     match surface(world, xy, z + STEP_UP) {
-        Surface::Floor(f) if f >= z - 0.05 => (
+        Surface::Floor(f) if f >= z - snap => (
             Player {
                 pos: Vec3::new(xy.x, xy.y, f),
                 vel,
@@ -354,7 +358,7 @@ fn swimming(world: &World, p: Player, intent: Intent, dt: f32) -> (Player, Vec<E
         && matches!(world.ground_at(ahead), Ground::Land | Ground::Pier)
         && world.roof_under(ahead, f32::INFINITY).is_none();
     if climb_out {
-        let to = Vec3::new(ahead.x, ahead.y, 0.0);
+        let to = Vec3::new(ahead.x, ahead.y, world.land_height(ahead));
         return (
             Player {
                 vel: Vec2::ZERO,
@@ -419,20 +423,20 @@ fn collide(world: &World, want: Vec2, solid_above: f32, feet: f32) -> (Vec2, Opt
     let resolve = |(p, hit): (Vec2, Option<Hit>)| {
         let (p, hit) = world
             .buildings_near(p)
-            .filter(|b| b.height > solid_above)
+            .filter(|b| b.top > solid_above)
             .fold((p, hit), |(p, hit), b| {
                 match geom::push_out(&b.footprint, p, RADIUS) {
                     Some(contact) => (
                         p + contact.push,
                         hit.or(Some(Hit {
                             contact,
-                            top: b.height,
+                            top: b.top,
                         })),
                     ),
                     None => (p, hit),
                 }
             });
-        let p = if feet < 1.0 {
+        let p = if feet < world.land_height(p) + 1.0 {
             world.people.iter().fold(p, |p, person| {
                 let away = p - person.pos;
                 let gap = RADIUS + PERSON_RADIUS;
@@ -455,11 +459,11 @@ fn probe_wall(world: &World, p: Vec2, z: f32, normal: Vec2) -> Option<Hit> {
     let reach = p - normal * 0.12;
     world
         .buildings_near(reach)
-        .filter(|b| b.height > z)
+        .filter(|b| b.top > z)
         .filter_map(|b| {
             geom::push_out(&b.footprint, reach, RADIUS).map(|contact| Hit {
                 contact,
-                top: b.height,
+                top: b.top,
             })
         })
         .filter(|h| h.contact.normal.dot(normal) > 0.3)
@@ -469,7 +473,7 @@ fn probe_wall(world: &World, p: Vec2, z: f32, normal: Vec2) -> Option<Hit> {
 fn surface(world: &World, p: Vec2, max_z: f32) -> Surface {
     match (world.roof_under(p, max_z), world.ground_at(p)) {
         (Some(roof), _) => Surface::Floor(roof),
-        (None, Ground::Land | Ground::Pier) => Surface::Floor(0.0),
+        (None, Ground::Land | Ground::Pier) => Surface::Floor(world.land_height(p)),
         (None, Ground::Sea) => Surface::Water,
     }
 }

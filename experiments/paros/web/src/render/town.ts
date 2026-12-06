@@ -3,7 +3,8 @@
 
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import type { Building, Path, Pier, Terrain, Vec2, WorldData } from "../types";
+import { PIER_TOP, type Building, type Path, type Pier, type Terrain, type Vec2, type WorldData } from "../types";
+import { heightField, type HeightField } from "./terrain";
 import { LIMESTONE, asphalt, masonry, paving, plaster, shutters } from "./textures";
 
 /** Core coordinates (x east, y north, z up) → three.js (x, y up, z south). */
@@ -14,6 +15,8 @@ export type Town = {
   /** Meshes the camera must not pass through. */
   readonly solids: readonly THREE.Object3D[];
   readonly animate: (time: number) => void;
+  /** Land-surface height at a core (x, y). */
+  readonly ground: HeightField;
 };
 
 const LEVEL = 3.1;
@@ -33,7 +36,7 @@ export const decodeTerrain = (t: Terrain): Uint8Array =>
     ),
   );
 
-const groundMesh = (t: Terrain, cells: Uint8Array, material: THREE.Material): THREE.Mesh => {
+const groundMesh = (t: Terrain, cells: Uint8Array, height: HeightField, material: THREE.Material): THREE.Mesh => {
   const land = (c: number, r: number): boolean =>
     c >= 0 && r >= 0 && c < t.cols && r < t.rows && cells[r * t.cols + c] === 1;
   const vcols = t.cols + 1;
@@ -47,7 +50,7 @@ const groundMesh = (t: Terrain, cells: Uint8Array, material: THREE.Material): TH
       const x = t.origin[0] + i * t.cell;
       const y = t.origin[1] + j * t.cell;
       const k = j * vcols + i;
-      positions.set([x, corner(i, j) ? 0 : -3.5, -y], k * 3);
+      positions.set([x, corner(i, j) ? height(x, y) : -3.5, -y], k * 3);
       uvs.set([x / 4, y / 4], k * 2);
     }
   }
@@ -75,38 +78,44 @@ const groundMesh = (t: Terrain, cells: Uint8Array, material: THREE.Material): TH
 
 // --- streets ---------------------------------------------------------------------------------
 
-/** A flat ribbon along a polyline with world-space UVs (overlaps at joints look seamless). */
-const ribbon = (points: readonly Vec2[], width: number, y: number, uvScale: number): THREE.BufferGeometry => {
+/** A ribbon along a polyline, draped over the ground, with world-space UVs (overlaps at joints
+ * look seamless). Long segments are split so the ribbon follows the slope. */
+const ribbon = (points: readonly Vec2[], width: number, lift: number, uvScale: number, height: HeightField): THREE.BufferGeometry => {
   const half = width / 2;
   const quads = points.slice(1).flatMap((b, i) => {
     const a = points[i] ?? b;
     const dx = b[0] - a[0];
     const dy = b[1] - a[1];
     const len = Math.hypot(dx, dy) || 1;
-    // Extend each segment a little so consecutive segments overlap at bends.
-    const ex = (dx / len) * half * 0.8;
-    const ey = (dy / len) * half * 0.8;
-    const nx = (-dy / len) * half;
-    const ny = (dx / len) * half;
-    const p = [
-      [a[0] - ex + nx, a[1] - ey + ny],
-      [a[0] - ex - nx, a[1] - ey - ny],
-      [b[0] + ex - nx, b[1] + ey - ny],
-      [b[0] + ex + nx, b[1] + ey + ny],
-    ] as const;
-    return [p[0], p[1], p[2], p[0], p[2], p[3]];
+    const ux = dx / len;
+    const uy = dy / len;
+    const nx = -uy * half;
+    const ny = ux * half;
+    const pieces = Math.max(1, Math.ceil(len / 2));
+    // Extend the first and last piece a little so consecutive segments overlap at bends.
+    return Array.from({ length: pieces }, (_, k) => {
+      const s0 = (k / pieces) * len - (k === 0 ? half * 0.8 : 0);
+      const s1 = ((k + 1) / pieces) * len + (k === pieces - 1 ? half * 0.8 : 0);
+      const p = [
+        [a[0] + ux * s0 + nx, a[1] + uy * s0 + ny],
+        [a[0] + ux * s0 - nx, a[1] + uy * s0 - ny],
+        [a[0] + ux * s1 - nx, a[1] + uy * s1 - ny],
+        [a[0] + ux * s1 + nx, a[1] + uy * s1 + ny],
+      ] as const;
+      return [p[0], p[1], p[2], p[0], p[2], p[3]];
+    }).flat();
   });
   const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute("position", new THREE.Float32BufferAttribute(quads.flatMap(([x, yy]) => [x, y, -yy]), 3));
-  geometry.setAttribute("uv", new THREE.Float32BufferAttribute(quads.flatMap(([x, yy]) => [x / uvScale, yy / uvScale]), 2));
-  geometry.setAttribute("normal", new THREE.Float32BufferAttribute(quads.flatMap(() => [0, 1, 0]), 3));
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute(quads.flatMap(([x, y]) => [x, height(x, y) + lift, -y]), 3));
+  geometry.setAttribute("uv", new THREE.Float32BufferAttribute(quads.flatMap(([x, y]) => [x / uvScale, y / uvScale]), 2));
+  geometry.computeVertexNormals();
   return geometry;
 };
 
-const streets = (paths: readonly Path[], paved: THREE.Material, road: THREE.Material): THREE.Group => {
+const streets = (paths: readonly Path[], paved: THREE.Material, road: THREE.Material, height: HeightField): THREE.Group => {
   const group = new THREE.Group();
-  const build = (subset: readonly Path[], material: THREE.Material, y: number, scale: number): void => {
-    const geometries = subset.map((p) => ribbon(p.points, p.width, y, scale));
+  const build = (subset: readonly Path[], material: THREE.Material, lift: number, scale: number): void => {
+    const geometries = subset.map((p) => ribbon(p.points, p.width, lift, scale, height));
     const merged = geometries.length > 0 ? mergeGeometries(geometries) : null;
     if (!merged) return;
     const mesh = new THREE.Mesh(merged, material);
@@ -122,7 +131,8 @@ const streets = (paths: readonly Path[], paved: THREE.Material, road: THREE.Mate
 
 type Shell = { readonly walls: THREE.BufferGeometry; readonly roof: THREE.BufferGeometry };
 
-const shell = (b: Building, base: number): Shell => {
+const shell = (b: Building): Shell => {
+  const base = b.base;
   const fp = b.footprint;
   const edges = fp.map((a, i) => [a, fp[(i + 1) % fp.length] ?? a] as const);
   const lengths = edges.map(([a, c]) => Math.hypot(c[0] - a[0], c[1] - a[1]));
@@ -131,8 +141,8 @@ const shell = (b: Building, base: number): Shell => {
     const q = [
       [a[0], base, -a[1]],
       [c[0], base, -c[1]],
-      [c[0], b.height, -c[1]],
-      [a[0], b.height, -a[1]],
+      [c[0], b.top, -c[1]],
+      [a[0], b.top, -a[1]],
     ] as const;
     return [q[0], q[1], q[2], q[0], q[2], q[3]].flat();
   });
@@ -140,7 +150,7 @@ const shell = (b: Building, base: number): Shell => {
     const u0 = (starts[i] ?? 0) / 3;
     const u1 = u0 + (lengths[i] ?? 0) / 3;
     const v0 = base / 3;
-    const v1 = b.height / 3;
+    const v1 = b.top / 3;
     return [u0, v0, u1, v0, u1, v1, u0, v0, u1, v1, u0, v1];
   });
   const wallNormal = edges.flatMap(([a, c], i) => {
@@ -161,7 +171,7 @@ const shell = (b: Building, base: number): Shell => {
     const [a, c, d] = p as [Vec2, Vec2, Vec2];
     const up = (c[0] - a[0]) * (d[1] - a[1]) - (c[1] - a[1]) * (d[0] - a[0]) > 0;
     const tri = up ? [a, c, d] : [a, d, c];
-    return tri.flatMap(([x, y]) => [x, b.height, -y]);
+    return tri.flatMap(([x, y]) => [x, b.top, -y]);
   });
   const roof = new THREE.BufferGeometry();
   roof.setAttribute("position", new THREE.Float32BufferAttribute(roofPos, 3));
@@ -179,9 +189,8 @@ const shell = (b: Building, base: number): Shell => {
 type Opening = { readonly matrix: THREE.Matrix4; readonly colour: THREE.Color };
 
 /** Shutters and doors along the walls of a house. */
-const openings = (b: Building): { readonly windows: readonly Opening[]; readonly doors: readonly Opening[] } => {
+const openings = (b: Building, height: HeightField): { readonly windows: readonly Opening[]; readonly doors: readonly Opening[] } => {
   const colour = new THREE.Color(SHUTTER_COLOURS[Math.floor(hash(b.id) * SHUTTER_COLOURS.length)] ?? "#1f5fa8");
-  const floors = Math.max(1, Math.round((b.height - 0.45) / LEVEL));
   const fp = b.footprint;
   const edges = fp.map((a, i) => [a, fp[(i + 1) % fp.length] ?? a] as const);
   const longest = edges.reduce((best, e, i) => {
@@ -200,16 +209,22 @@ const openings = (b: Building): { readonly windows: readonly Opening[]; readonly
   const slots = edges.flatMap(([a, c], e) => {
     const len = Math.hypot(c[0] - a[0], c[1] - a[1]);
     const count = Math.floor((len - 1.2) / 2.8);
-    return Array.from({ length: Math.max(0, count) }, (_, k) => ({ a, c, e, t: (k + 1) / (count + 1) }));
+    return Array.from({ length: Math.max(0, count) }, (_, k) => {
+      const t = (k + 1) / (count + 1);
+      // On a slope each slot has its own street level: count storeys from there.
+      const ground = height(a[0] + (c[0] - a[0]) * t, a[1] + (c[1] - a[1]) * t);
+      return { a, c, e, t, ground };
+    });
   });
   const doorSlot = slots.findIndex((s) => s.e === longest);
-  const doors = doorSlot >= 0 ? [slots[doorSlot]].flatMap((s) => (s ? [{ matrix: place(s.a, s.c, s.t, 1.05), colour }] : [])) : [];
-  const windows = slots.flatMap((s, si) =>
-    Array.from({ length: floors }, (_, f) => f).flatMap((f) => {
+  const doors = doorSlot >= 0 ? [slots[doorSlot]].flatMap((s) => (s ? [{ matrix: place(s.a, s.c, s.t, s.ground + 1.05), colour }] : [])) : [];
+  const windows = slots.flatMap((s, si) => {
+    const floors = Math.max(1, Math.round((b.top - s.ground - 0.45) / LEVEL));
+    return Array.from({ length: floors }, (_, f) => f).flatMap((f) => {
       const skip = (f === 0 && si === doorSlot) || hash(b.id * 31 + si * 7 + f) < 0.25;
-      return skip ? [] : [{ matrix: place(s.a, s.c, s.t, f * LEVEL + 1.65), colour }];
-    }),
-  );
+      return skip ? [] : [{ matrix: place(s.a, s.c, s.t, s.ground + f * LEVEL + 1.65), colour }];
+    });
+  });
   return { windows, doors };
 };
 
@@ -246,7 +261,7 @@ const dome = (b: Building, material: THREE.Material): THREE.Group => {
   const cross = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.6, 0.06), material);
   cross.position.y = r * 1.45 + 0.3;
   const group = new THREE.Group();
-  group.position.copy(toThree(cx, cy, b.height));
+  group.position.copy(toThree(cx, cy, b.top));
   [cap, drum, cross].forEach((m) => {
     m.castShadow = true;
     group.add(m);
@@ -254,21 +269,23 @@ const dome = (b: Building, material: THREE.Material): THREE.Group => {
   return group;
 };
 
-const windmill = (b: Building, wall: THREE.Material): { readonly object: THREE.Group; readonly sails: THREE.Group } => {
+const windmill = (b: Building, wall: THREE.Material, height: HeightField): { readonly object: THREE.Group; readonly sails: THREE.Group } => {
   const [cx, cy] = centroid(b.footprint);
+  const ground = height(cx, cy);
+  const tall = b.top - ground;
   const r = b.footprint.reduce((s, p) => s + Math.hypot(p[0] - cx, p[1] - cy), 0) / b.footprint.length;
   const group = new THREE.Group();
-  group.position.copy(toThree(cx, cy, 0));
-  const tower = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.85, r, b.height, 32), wall);
-  tower.position.y = b.height / 2;
+  group.position.copy(toThree(cx, cy, ground - 0.5));
+  const tower = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.85, r, tall + 0.5, 32), wall);
+  tower.position.y = (tall + 0.5) / 2;
   const wood = new THREE.MeshStandardMaterial({ color: 0x5a3c26, roughness: 0.85 });
   const roof = new THREE.Mesh(new THREE.ConeGeometry(r * 0.95, 1.8, 32), wood);
-  roof.position.y = b.height + 0.9;
+  roof.position.y = tall + 0.5 + 0.9;
   const door = new THREE.Mesh(new THREE.BoxGeometry(0.9, 1.9, 0.2), new THREE.MeshStandardMaterial({ color: 0x1f5fa8, roughness: 0.6 }));
-  door.position.set(0, 0.95, r * 0.98);
+  door.position.set(0, 0.5 + 0.95, r * 0.98);
   // The sails face the bay (north-west).
   const hub = new THREE.Group();
-  hub.position.y = b.height + 0.4;
+  hub.position.y = tall + 0.5 + 0.4;
   hub.rotation.y = Math.atan2(-1, -1);
   const sails = new THREE.Group();
   sails.position.z = r * 0.95 + 0.3;
@@ -296,8 +313,8 @@ const windmill = (b: Building, wall: THREE.Material): { readonly object: THREE.G
 // --- piers -----------------------------------------------------------------------------------
 
 const pierGeometry = (pier: Pier): THREE.BufferGeometry | null => {
-  const top = 0.02;
-  const depth = 3;
+  const top = PIER_TOP;
+  const depth = 4;
   switch (pier.shape.kind) {
     case "Area": {
       const shape = new THREE.Shape(pier.shape.polygon.map(([x, y]) => new THREE.Vector2(x, y)));
@@ -330,8 +347,9 @@ const surfaceMaterial = (s: { readonly map: THREE.Texture; readonly bump: THREE.
 export const buildTown = (world: WorldData): Town => {
   const group = new THREE.Group();
   const cells = decodeTerrain(world.terrain);
+  const height = heightField(world.elevation);
 
-  const ground = groundMesh(world.terrain, cells, surfaceMaterial(paving(LIMESTONE), { roughness: 0.9, bumpScale: 1 }));
+  const ground = groundMesh(world.terrain, cells, height, surfaceMaterial(paving(LIMESTONE), { roughness: 0.9, bumpScale: 1 }));
   const pavedMat = surfaceMaterial(paving(), { roughness: 0.8, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
   const roadMat = surfaceMaterial(asphalt(), { roughness: 0.9, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
   const whitewash = plaster();
@@ -343,7 +361,7 @@ export const buildTown = (world: WorldData): Town => {
   const concrete = new THREE.MeshStandardMaterial({ color: 0xb8b4aa, roughness: 0.95 });
 
   const houses = world.buildings.filter((b) => b.kind !== "Windmill");
-  const shells = houses.map((b) => ({ b, s: shell(b, -0.6) }));
+  const shells = houses.map((b) => ({ b, s: shell(b) }));
   const meshOf = (geometries: THREE.BufferGeometry[], material: THREE.Material): THREE.Mesh | null => {
     const merged = geometries.length > 0 ? mergeGeometries(geometries) : null;
     if (!merged) return null;
@@ -357,7 +375,7 @@ export const buildTown = (world: WorldData): Town => {
   const roofs = meshOf(shells.map(({ s }) => s.roof), roofMat);
   const solids = [whiteWalls, stoneWalls, roofs].flatMap((m) => (m ? [m] : []));
 
-  const allOpenings = houses.filter((b) => b.kind === "House").map(openings);
+  const allOpenings = houses.filter((b) => b.kind === "House").map((b) => openings(b, height));
   const shutterMat = new THREE.MeshStandardMaterial({ map: shutters(), roughness: 0.6 });
   const windows = instanced(new THREE.BoxGeometry(0.85, 1.15, 0.07), shutterMat, allOpenings.flatMap((o) => o.windows));
   const doors = instanced(new THREE.BoxGeometry(1.0, 2.1, 0.07), shutterMat, allOpenings.flatMap((o) => o.doors));
@@ -366,7 +384,7 @@ export const buildTown = (world: WorldData): Town => {
     .filter((b) => b.kind === "Church")
     .map((b) => dome(b, area(b.footprint) < 150 ? domeBlue : domeWhite));
 
-  const mills = world.buildings.filter((b) => b.kind === "Windmill").map((b) => windmill(b, wallMat));
+  const mills = world.buildings.filter((b) => b.kind === "Windmill").map((b) => windmill(b, wallMat, height));
 
   const piers = world.piers.flatMap((p) => {
     const g = pierGeometry(p);
@@ -377,11 +395,12 @@ export const buildTown = (world: WorldData): Town => {
     return [m];
   });
 
-  group.add(ground, streets(world.paths, pavedMat, roadMat), ...solids, windows, doors, ...domes, ...piers, ...mills.map((m) => m.object));
+  group.add(ground, streets(world.paths, pavedMat, roadMat, height), ...solids, windows, doors, ...domes, ...piers, ...mills.map((m) => m.object));
 
   return {
     group,
     solids: [...solids, ...mills.map((m) => m.object)],
     animate: (time) => mills.forEach((m) => void (m.sails.rotation.z = -time * 0.35)),
+    ground: height,
   };
 };

@@ -36,13 +36,24 @@ Regenerate the world after changing the map extract or the story:
 python3 assets/scripts/osm_to_world.py --preview /tmp/parikia.png   # stdlib only; --preview needs Pillow
 ```
 
+The elevation tiles are committed in `assets/source/dem/`. To fetch them again (or more tiles after widening the bbox):
+
+```bash
+curl -o assets/source/dem/terrarium-15-18672-12744.png https://s3.amazonaws.com/elevation-tiles-prod/terrarium/15/18672/12744.png
+```
+
+```bash
+curl -o assets/source/dem/terrarium-15-18673-12744.png https://s3.amazonaws.com/elevation-tiles-prod/terrarium/15/18673/12744.png
+```
+
 ## Structure
 
 - `assets/source/parikia.osm.gz` — raw OpenStreetMap extract of central Parikia (bbox in the script)
+- `assets/source/dem/` — Terrain Tiles elevation (Terrarium PNGs, zoom 15) covering the bbox
 - `assets/source/story.json` — hand-written places, people and their lines, in real lat/lon
 - `assets/scripts/osm_to_world.py` — OSM + story → `assets/export/world.json` (local metres, x east / y north)
 - `crates/core` — pure rules, no I/O:
-  - `world.rs` — loads `world.json`: terrain raster (sea / land / pier), buildings with a spatial index
+  - `world.rs` — loads `world.json`: terrain raster (sea / land / pier), elevation grid (`land_height`), buildings with a spatial index
   - `geom.rs` — point-in-polygon and circle push-out against building footprints
   - `movement.rs` — the body: `Grounded{gait} | Airborne | Climbing | Mantling | Swimming`
   - `social.rs` — conversations, familiarity (`Stranger → Acquainted → Friend`), discovering places
@@ -81,6 +92,16 @@ python3 assets/scripts/osm_to_world.py --preview /tmp/parikia.png   # stdlib onl
   (westwards) shows sunlit facades. The scene's sky-based ambient light is kept low, so the sun casts readable shadows.
 - 2026-12-06 — The player's home is the "Villa Bjorøy" point that is on the OpenStreetMap map near the north
   beach road. Change `home` in `story.json` to move it.
+- 2026-12-06 — **Real topography from Terrain Tiles** (Mapzen/AWS open data, Terrarium PNGs; SRTM and EU-DEM
+  © Copernicus underneath, about 30 m real resolution). The converter samples it bilinearly onto a 4 m grid, smooths
+  it lightly and stores it in `world.json` as base64 u16 centimetres. Core and renderer interpolate it identically
+  (`World::land_height`, `render/terrain.ts`). Sea level is z = 0. The DEM is too coarse to find the shoreline, so
+  the terrain raster still decides land vs sea and land is clamped to ≥ 0.9 m (quay height). Heights range 0.9 to
+  ~40 m inside the bbox, rising south-east behind the town. Walking follows the ground (snap tolerance grows with
+  speed × slope), so climbing stays a wall-only thing.
+- 2026-12-06 — **Buildings are seated on the slope**, not on a flat plinth: walls start 0.5 m below the lowest
+  footprint corner, and the roof is at max(mean ground + height, highest corner + 2.4 m), so the uphill wall
+  never shrinks to nothing. `Building.height` became `top` (absolute roof z).
 - 2026-12-06 — The locals (Despina, Stelios, Eleni, Manolis, Sofia) are fictional and not tied to real businesses.
 
 ## Towards photo-real
@@ -95,7 +116,8 @@ python3 assets/scripts/osm_to_world.py --preview /tmp/parikia.png   # stdlib onl
    textures. Use photographed plaster and stone materials, not procedural ones.
 3. **Rendering**: post-processing (SSAO/GTAO, bloom, colour grading), cascaded shadows, baked or probe GI, and
    time-of-day.
-4. **Terrain**: real elevation (Copernicus/SRTM DEM). The Kastro sits on a small hill.
+4. **Terrain**: open ground is still paved everywhere. Use real land cover from OSM (scrub, fields, dry-stone
+   terraces) and a finer DEM (Greek Cadastre 5 m) for the small Kastro rise the 30 m data smooths away.
 
 ## Ideas / next steps
 

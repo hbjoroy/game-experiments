@@ -11,18 +11,31 @@ use crate::{
 
 const DT: f32 = 1.0 / 60.0;
 
-/// 100 × 100 m: land west of x = 30, sea east of it.
+/// Height of the test world's hill: flat (0 m) north of y = -25, rising 0.3 m per metre southwards.
+fn hill(y: f32) -> f32 {
+    (-25.0 - y).max(0.0) * 0.3
+}
+
+/// 100 × 100 m: land west of x = 30, sea east of it, a hill in the south.
 /// A: house 0..6 × 0..6, 3.55 m. B: garden wall 10..12 × 0..6, 1.2 m. C: house 0..6 × 8..14.
 fn test_world() -> World {
     let rows: Vec<String> = (0..50).map(|_| "[1,40,0,10]".to_string()).collect();
+    // 21 × 21 nodes, 5 m apart, centimetres above -50 m.
+    let heights: Vec<u8> = (0..21)
+        .flat_map(|j| (0..21).map(move |_| hill(-50.0 + 5.0 * j as f32)))
+        .flat_map(|h| (((h + 50.0) * 100.0).round() as u16).to_le_bytes())
+        .collect();
+    let elevation = crate::world::base64_encode(&heights);
     let json = format!(
         r#"{{
         "bounds": {{ "min": [-50, -50], "max": [50, 50] }},
         "terrain": {{ "cell": 2, "origin": [-50, -50], "cols": 50, "rows": 50, "runs": [{}] }},
+        "elevation": {{ "cell": 5, "origin": [-50, -50], "cols": 21, "rows": 21, "offset": -50, "scale": 0.01,
+          "data": "{elevation}" }},
         "buildings": [
-          {{ "id": 1, "kind": "House", "height": 3.55, "footprint": [[0,0],[6,0],[6,6],[0,6]] }},
-          {{ "id": 2, "kind": "House", "height": 1.2, "footprint": [[10,0],[12,0],[12,6],[10,6]] }},
-          {{ "id": 3, "kind": "House", "height": 3.55, "footprint": [[0,8],[6,8],[6,14],[0,14]] }}
+          {{ "id": 1, "kind": "House", "top": 3.55, "footprint": [[0,0],[6,0],[6,6],[0,6]] }},
+          {{ "id": 2, "kind": "House", "top": 1.2, "footprint": [[10,0],[12,0],[12,6],[10,6]] }},
+          {{ "id": 3, "kind": "House", "top": 3.55, "footprint": [[0,8],[6,8],[6,14],[0,14]] }}
         ],
         "places": [ {{ "id": "plaza", "name": "Plaza", "pos": [-20, -20], "radius": 5 }} ],
         "people": [ {{ "id": "ana", "name": "Ana", "pos": [-10, 0], "facing": 0,
@@ -115,7 +128,7 @@ fn inside_any_wall(world: &World, p: glam::Vec3) -> bool {
     world
         .buildings
         .iter()
-        .any(|b| b.height > p.z + STEP_UP && crate::geom::contains(&b.footprint, p.xy()))
+        .any(|b| b.top > p.z + STEP_UP && crate::geom::contains(&b.footprint, p.xy()))
 }
 
 // --- phases --------------------------------------------------------------------------------
@@ -246,6 +259,39 @@ fn teleporting_onto_a_roof_lands_on_it() {
     assert!((p.pos.z - 3.55).abs() < 1e-4, "{}", p.pos);
 }
 
+// --- topography ---------------------------------------------------------------------------
+
+#[test]
+fn elevation_is_decoded_and_interpolated() {
+    let world = test_world();
+    assert!(world.land_height(Vec2::new(0.0, 0.0)).abs() < 0.01);
+    assert!((world.land_height(Vec2::new(-20.0, -50.0)) - 7.5).abs() < 0.01);
+    assert!((world.land_height(Vec2::new(-20.0, -37.5)) - hill(-37.5)).abs() < 0.01);
+}
+
+#[test]
+fn walking_uphill_and_down_follows_the_ground() {
+    let world = test_world();
+    let state = exploring_at(&world, -20.0, -24.0, 0.0);
+    let (up, _) = trace(&world, state, -Vec2::Y, Pace::Run, 4.0);
+    let start_down = exploring_at(&world, -20.0, -48.0, hill(-48.0));
+    let (down, _) = trace(&world, start_down, Vec2::Y, Pace::Sprint, 3.0);
+    [up, down].iter().flatten().for_each(|p| {
+        assert!(
+            matches!(p.motion, Motion::Grounded { .. }),
+            "left the ground at {}: {:?}",
+            p.pos,
+            p.motion
+        );
+        assert!(
+            (p.pos.z - hill(p.pos.y)).abs() < 0.06,
+            "feet {} vs ground {}",
+            p.pos.z,
+            hill(p.pos.y)
+        );
+    });
+}
+
 // --- people and places ----------------------------------------------------------------------
 
 #[test]
@@ -341,6 +387,30 @@ fn parikia_loads_and_everyone_stands_somewhere_sensible() {
                 .any(|b| crate::geom::contains(&b.footprint, p))
     };
     assert!(open_ground(world.spawn.pos), "spawn at {}", world.spawn.pos);
+    // Parikia climbs gently from the harbour: everything between the quay and the hills.
+    let heights: Vec<f32> = (0..200)
+        .map(|i| world.land_height(Vec2::new(-500.0 + i as f32 * 5.0, -400.0 + i as f32 * 4.0)))
+        .collect();
+    assert!(
+        heights.iter().all(|h| (0.85..80.0).contains(h)),
+        "{heights:?}"
+    );
+    assert!(
+        heights.iter().copied().fold(0.0, f32::max) > 10.0,
+        "there are hills"
+    );
+    world.buildings.iter().for_each(|b| {
+        let corner_ground = b
+            .footprint
+            .iter()
+            .map(|&p| world.land_height(p))
+            .fold(f32::NEG_INFINITY, f32::max);
+        assert!(
+            b.top > corner_ground + 1.0,
+            "building {} roof below the slope",
+            b.id
+        );
+    });
     world.people.iter().for_each(|p| {
         assert!(open_ground(p.pos), "{} stands at {}", p.name, p.pos);
     });

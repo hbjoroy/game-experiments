@@ -2,6 +2,7 @@
 // pulled in when a wall gets between the camera and the player.
 
 import * as THREE from "three";
+import type { HeightField } from "./render/terrain";
 
 export type CameraRig = {
   readonly camera: THREE.PerspectiveCamera;
@@ -9,7 +10,7 @@ export type CameraRig = {
   readonly yaw: () => number;
   readonly look: (dx: number, dy: number) => void;
   readonly zoom: (delta: number) => void;
-  readonly follow: (target: THREE.Vector3, dt: number, solids: readonly THREE.Object3D[]) => void;
+  readonly follow: (target: THREE.Vector3, dt: number, solids: readonly THREE.Object3D[], ground: HeightField) => void;
   readonly flyby: (centre: THREE.Vector3, time: number) => void;
   readonly resize: (aspect: number) => void;
 };
@@ -37,7 +38,7 @@ export const createCameraRig = (initialYaw: number): CameraRig => {
     distance = THREE.MathUtils.clamp(distance * Math.exp(delta), 2.2, 16);
   };
 
-  const follow = (target: THREE.Vector3, dt: number, solids: readonly THREE.Object3D[]): void => {
+  const follow = (target: THREE.Vector3, dt: number, solids: readonly THREE.Object3D[], ground: HeightField): void => {
     const head = target.clone().add(new THREE.Vector3(0, 1.55, 0));
     if (!started) {
       focus.copy(head);
@@ -54,7 +55,8 @@ export const createCameraRig = (initialYaw: number): CameraRig => {
     // Snap in quickly when blocked, ease out slowly when clear.
     shown = allowed < shown ? allowed : shown + (allowed - shown) * (1 - Math.exp(-dt * 3));
     const pos = focus.clone().addScaledVector(back, shown);
-    pos.y = Math.max(pos.y, focus.y - 1.4, -0.3);
+    // Never below the hillside behind the player (three z is core -y).
+    pos.y = Math.max(pos.y, focus.y - 1.4, ground(pos.x, -pos.z) + 0.4);
     camera.position.copy(pos);
     camera.lookAt(focus);
   };

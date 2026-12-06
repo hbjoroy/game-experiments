@@ -10,8 +10,8 @@ use thiserror::Error;
 
 use crate::geom;
 
-/// Height of the sea surface relative to street level.
-pub const SEA_LEVEL: f32 = -0.7;
+/// Height of the sea surface. Heights are metres above sea level; the waterfront is a little above.
+pub const SEA_LEVEL: f32 = 0.0;
 const INDEX_CELL: f32 = 16.0;
 /// Buildings are inserted into every index cell their bounds touch, grown by this margin, so a
 /// single-cell lookup finds every wall within reach of the player.
@@ -33,6 +33,10 @@ pub enum WorldError {
     TerrainValue(u32),
     #[error("building {0} has fewer than three corners")]
     Footprint(i64),
+    #[error("elevation data is not valid base64")]
+    ElevationEncoding,
+    #[error("elevation grid holds {got} heights, expected {expected}")]
+    ElevationSize { got: usize, expected: usize },
     #[error("{0} has no lines for one of the familiarity levels")]
     Lines(String),
 }
@@ -57,7 +61,8 @@ pub enum BuildingKind {
 pub struct Building {
     pub id: i64,
     pub kind: BuildingKind,
-    pub height: f32,
+    /// Absolute height of the flat roof (metres above sea level).
+    pub top: f32,
     pub footprint: Vec<Vec2>,
     pub min: Vec2,
     pub max: Vec2,
@@ -110,6 +115,16 @@ struct Terrain {
     cells: Vec<Ground>,
 }
 
+/// Land-surface heights on a regular grid of nodes, interpolated bilinearly.
+#[derive(Debug, Clone, PartialEq)]
+struct Elevation {
+    cell: f32,
+    origin: Vec2,
+    cols: usize,
+    rows: usize,
+    heights: Vec<f32>,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 struct Index {
     origin: Vec2,
@@ -127,6 +142,7 @@ pub struct World {
     pub people: Vec<Person>,
     pub spawn: Spawn,
     terrain: Terrain,
+    elevation: Elevation,
     index: Index,
 }
 
@@ -136,6 +152,7 @@ pub struct World {
 struct WorldFile {
     bounds: BoundsFile,
     terrain: TerrainFile,
+    elevation: ElevationFile,
     buildings: Vec<BuildingFile>,
     places: Vec<Place>,
     people: Vec<Person>,
@@ -159,10 +176,22 @@ struct TerrainFile {
 }
 
 #[derive(Deserialize)]
+struct ElevationFile {
+    cell: f32,
+    origin: Vec2,
+    cols: usize,
+    rows: usize,
+    /// Metres = `offset + scale * value`, values little-endian `u16`, row-major from the south-west.
+    offset: f32,
+    scale: f32,
+    data: String,
+}
+
+#[derive(Deserialize)]
 struct BuildingFile {
     id: i64,
     kind: BuildingKind,
-    height: f32,
+    top: f32,
     footprint: Vec<Vec2>,
 }
 
@@ -179,7 +208,7 @@ impl World {
                     .then_some(Building {
                         id: b.id,
                         kind: b.kind,
-                        height: b.height,
+                        top: b.top,
                         footprint: b.footprint,
                         min,
                         max,
@@ -199,6 +228,7 @@ impl World {
                 }
             })
             .collect::<Result<Vec<_>, _>>()?;
+        let elevation = decode_elevation(&file.elevation)?;
         let index = build_index(file.bounds.min, file.bounds.max, &buildings);
         Ok(World {
             min: file.bounds.min,
@@ -208,6 +238,7 @@ impl World {
             people,
             spawn: file.spawn,
             terrain,
+            elevation,
             index,
         })
     }
@@ -246,9 +277,23 @@ impl World {
     /// The highest roof under `p` whose top is at most `max_z`.
     pub fn roof_under(&self, p: Vec2, max_z: f32) -> Option<f32> {
         self.buildings_near(p)
-            .filter(|b| b.height <= max_z && geom::contains(&b.footprint, p))
-            .map(|b| b.height)
+            .filter(|b| b.top <= max_z && geom::contains(&b.footprint, p))
+            .map(|b| b.top)
             .reduce(f32::max)
+    }
+
+    /// Height of the land surface at `p` (bilinear between grid nodes, clamped at the edges).
+    /// Defined over the sea too, where it means "if this were land"; check [`World::ground_at`].
+    pub fn land_height(&self, point: Vec2) -> f32 {
+        let grid = &self.elevation;
+        let cell = ((point - grid.origin) / grid.cell).max(Vec2::ZERO);
+        let col = (cell.x as usize).min(grid.cols.saturating_sub(2));
+        let row = (cell.y as usize).min(grid.rows.saturating_sub(2));
+        let frac = (cell - Vec2::new(col as f32, row as f32)).clamp(Vec2::ZERO, Vec2::ONE);
+        let node = |c: usize, r: usize| grid.heights.get(r * grid.cols + c).copied().unwrap_or(0.0);
+        let south = node(col, row) + (node(col + 1, row) - node(col, row)) * frac.x;
+        let north = node(col, row + 1) + (node(col + 1, row + 1) - node(col, row + 1)) * frac.x;
+        south + (north - south) * frac.y
     }
 
     pub fn person(&self, id: PersonId) -> Option<&Person> {
@@ -318,6 +363,82 @@ fn decode_terrain(t: &TerrainFile) -> Result<Terrain, WorldError> {
         rows: t.rows,
         cells,
     })
+}
+
+fn decode_elevation(e: &ElevationFile) -> Result<Elevation, WorldError> {
+    let bytes = base64_decode(&e.data).ok_or(WorldError::ElevationEncoding)?;
+    let heights: Vec<f32> = bytes
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|&pair| e.offset + e.scale * f32::from(u16::from_le_bytes(pair)))
+        .collect();
+    let expected = e.cols * e.rows;
+    if heights.len() != expected || e.cols < 2 || e.rows < 2 {
+        return Err(WorldError::ElevationSize {
+            got: heights.len(),
+            expected,
+        });
+    }
+    Ok(Elevation {
+        cell: e.cell,
+        origin: e.origin,
+        cols: e.cols,
+        rows: e.rows,
+        heights,
+    })
+}
+
+/// Standard base64 (RFC 4648, with padding). Small enough to keep the dependency list short.
+fn base64_decode(text: &str) -> Option<Vec<u8>> {
+    let value = |c: u8| match c {
+        b'A'..=b'Z' => Some(c - b'A'),
+        b'a'..=b'z' => Some(c - b'a' + 26),
+        b'0'..=b'9' => Some(c - b'0' + 52),
+        b'+' => Some(62),
+        b'/' => Some(63),
+        _ => None,
+    };
+    let body = text.trim_end_matches('=').as_bytes();
+    let sextets = body
+        .iter()
+        .map(|&c| value(c))
+        .collect::<Option<Vec<u8>>>()?;
+    Some(
+        sextets
+            .chunks(4)
+            .flat_map(|chunk| {
+                let n = chunk
+                    .iter()
+                    .enumerate()
+                    .fold(0_u32, |acc, (i, &v)| acc | (u32::from(v) << (18 - 6 * i)));
+                let bytes = n.to_be_bytes();
+                // 4 sextets → 3 bytes; a final chunk of 2 or 3 sextets → 1 or 2 bytes.
+                bytes[1..chunk.len().max(1)].to_vec()
+            })
+            .collect(),
+    )
+}
+
+#[cfg(test)]
+pub(crate) fn base64_encode(bytes: &[u8]) -> String {
+    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    bytes
+        .chunks(3)
+        .flat_map(|chunk| {
+            let n = chunk
+                .iter()
+                .enumerate()
+                .fold(0_u32, |acc, (i, &b)| acc | (u32::from(b) << (16 - 8 * i)));
+            (0..4).map(move |i| {
+                if i <= chunk.len() {
+                    char::from(ALPHABET[((n >> (18 - 6 * i)) & 63) as usize])
+                } else {
+                    '='
+                }
+            })
+        })
+        .collect()
 }
 
 fn build_index(min: Vec2, max: Vec2, buildings: &[Building]) -> Index {

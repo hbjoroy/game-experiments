@@ -27,7 +27,11 @@ pub fn init(seed: u64) -> State {
 pub fn start(world: &World) -> Explore {
     Explore {
         player: Player {
-            pos: Vec3::new(world.spawn.pos.x, world.spawn.pos.y, 0.0),
+            pos: Vec3::new(
+                world.spawn.pos.x,
+                world.spawn.pos.y,
+                world.land_height(world.spawn.pos),
+            ),
             vel: Vec2::ZERO,
             heading: world.spawn.facing,
             motion: Motion::Grounded { gait: Gait::Idle },
@@ -148,7 +152,10 @@ fn teleport(world: &World, explore: Explore, x: f32, y: f32) -> Explore {
     }
     let to = to.clamp(world.min, world.max);
     // Drop in from just above the highest roof there, so nobody lands inside a wall.
-    let z = world.roof_under(to, f32::INFINITY).unwrap_or(0.0) + 0.5;
+    let z = world
+        .roof_under(to, f32::INFINITY)
+        .unwrap_or_else(|| world.land_height(to))
+        + 0.5;
     Explore {
         player: Player {
             pos: Vec3::new(to.x, to.y, z),

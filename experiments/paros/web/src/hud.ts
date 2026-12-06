@@ -2,6 +2,7 @@
 
 import type { Effect, Explore, Familiarity, Prompt, View, WorldData } from "./types";
 import { assertNever } from "./types";
+import { heightField } from "./render/terrain";
 import { decodeTerrain } from "./render/town";
 
 export type Hud = {
@@ -53,13 +54,25 @@ const renderMap = (world: WorldData): HTMLCanvasElement => {
   ctx.fillRect(0, 0, w, h);
   const t = world.terrain;
   const cells = decodeTerrain(t);
+  const ground = heightField(world.elevation);
   ctx.fillStyle = "#e3d6b8";
   cells.forEach((v, i) => {
     if (v === 0) return;
     const c = i % t.cols;
     const r = Math.floor(i / t.cols);
     const [x, y] = px(t.origin[0] + c * t.cell, t.origin[1] + (r + 1) * t.cell);
-    ctx.fillStyle = v === 1 ? "#e3d6b8" : "#a9a59c";
+    // Hillshade (light from the north-west) and a faint green tint with altitude.
+    const wx = t.origin[0] + (c + 0.5) * t.cell;
+    const wy = t.origin[1] + (r + 0.5) * t.cell;
+    const h = ground(wx, wy);
+    const dzdx = (ground(wx + 4, wy) - ground(wx - 4, wy)) / 8;
+    const dzdy = (ground(wx, wy + 4) - ground(wx, wy - 4)) / 8;
+    const light = Math.min(1.12, Math.max(0.7, 1 + (dzdy - dzdx) * 1.6));
+    const tint = Math.min(1, h / 45);
+    ctx.fillStyle =
+      v === 1
+        ? `rgb(${Math.round((227 - 30 * tint) * light)}, ${Math.round((214 - 6 * tint) * light)}, ${Math.round((184 - 40 * tint) * light)})`
+        : "#a9a59c";
     ctx.fillRect(x, y, t.cell * MAP_SCALE + 0.5, t.cell * MAP_SCALE + 0.5);
   });
   ctx.strokeStyle = "#c9b994";

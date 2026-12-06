@@ -10,7 +10,8 @@ pub const TALK_RANGE: f32 = 2.6;
 
 /// The person you could talk to right now, if any.
 pub fn talk_target(world: &World, player: &Player) -> Option<PersonId> {
-    let standing = matches!(player.motion, Motion::Grounded { .. }) && player.pos.z < 1.0;
+    let street = world.land_height(player.pos.xy());
+    let standing = matches!(player.motion, Motion::Grounded { .. }) && player.pos.z < street + 1.0;
     standing
         .then(|| {
             world

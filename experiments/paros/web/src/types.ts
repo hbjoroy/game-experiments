@@ -70,7 +70,9 @@ export type BuildingKind = "House" | "Church" | "Windmill" | "Castle";
 export type Building = {
   readonly id: number;
   readonly kind: BuildingKind;
-  readonly height: number;
+  /** Bottom of the walls and flat roof height, metres above sea level. */
+  readonly base: number;
+  readonly top: number;
   readonly footprint: readonly Vec2[];
   readonly name?: string;
 };
@@ -97,6 +99,17 @@ export type Terrain = {
   readonly cols: number;
   readonly rows: number;
   readonly runs: readonly (readonly number[])[];
+};
+
+export type Elevation = {
+  readonly cell: number;
+  readonly origin: Vec2;
+  readonly cols: number;
+  readonly rows: number;
+  readonly offset: number;
+  readonly scale: number;
+  /** base64 of little-endian u16 values, row-major from the south-west. */
+  readonly data: string;
 };
 
 export type Place = {
@@ -133,6 +146,7 @@ export type WorldData = {
   readonly attribution: string;
   readonly bounds: { readonly min: Vec2; readonly max: Vec2 };
   readonly terrain: Terrain;
+  readonly elevation: Elevation;
   readonly buildings: readonly Building[];
   readonly paths: readonly Path[];
   readonly piers: readonly Pier[];
@@ -141,7 +155,9 @@ export type WorldData = {
   readonly spawn: { readonly name: string; readonly pos: Vec2; readonly facing: number };
 };
 
-export const SEA_LEVEL = -0.7;
+export const SEA_LEVEL = 0;
+/** Quays and piers: never lower than this (matches LAND_MIN in osm_to_world.py). */
+export const PIER_TOP = 0.9;
 
 export const assertNever = (value: never): never => {
   throw new Error(`Unhandled variant: ${JSON.stringify(value)}`);

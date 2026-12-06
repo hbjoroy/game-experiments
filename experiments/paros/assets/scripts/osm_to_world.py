@@ -9,11 +9,16 @@ Inputs
         curl -o parikia.osm "https://api.openstreetmap.org/api/0.6/map?bbox=25.1440,37.0815,25.1570,37.0895"
         gzip -9 parikia.osm
     assets/source/story.json       hand-authored places and people (real-world coordinates)
+    assets/source/dem/terrarium-15-<x>-<y>.png
+                                   elevation tiles ("Terrain Tiles" on AWS Open Data, Terrarium encoding):
+        curl -o terrarium-15-18672-12744.png https://s3.amazonaws.com/elevation-tiles-prod/terrarium/15/18672/12744.png
+        curl -o terrarium-15-18673-12744.png https://s3.amazonaws.com/elevation-tiles-prod/terrarium/15/18673/12744.png
 
 Output
     assets/export/world.json       local metric coordinates: x = east, y = north, metres from ORIGIN.
 
-Map data (c) OpenStreetMap contributors, ODbL 1.0. Only the standard library is required.
+Map data (c) OpenStreetMap contributors, ODbL 1.0. Elevation: Terrain Tiles (Mapzen, AWS Open Data),
+built from SRTM, EU-DEM (Copernicus), GMTED2010 and ETOPO1. Only the standard library is required.
 """
 
 from __future__ import annotations
@@ -23,7 +28,10 @@ import gzip
 import hashlib
 import json
 import math
+import base64
+import struct
 import xml.etree.ElementTree as ET
+import zlib
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -35,6 +43,15 @@ LEVEL_HEIGHT = 3.1
 PARAPET = 0.45
 M_PER_DEG_LAT = 110_574.0
 M_PER_DEG_LON = 111_320.0 * math.cos(math.radians(ORIGIN[0]))
+
+# Elevation: heights are metres above the sea surface (z = 0). Quays and streets never go below
+# LAND_MIN, so the sea always sits a little below the waterfront.
+DEM_CELL = 4.0
+DEM_ZOOM = 15
+LAND_MIN = 0.9
+HEIGHT_OFFSET = -50.0  # stored as centimetres above this, in u16
+# Roofs on a slope: the uphill wall keeps at least this much height above its ground.
+MIN_UPHILL_WALL = 2.4
 
 PATH_KINDS = {
     "secondary": ("Road", 7.0),
@@ -298,10 +315,138 @@ def terrain_grid(rect, land, buildings, paths, piers) -> dict:
     }
 
 
+# --- elevation ------------------------------------------------------------------------------
+
+
+def read_png_rgb(path: Path) -> tuple[int, int, list[bytes]]:
+    """Minimal PNG reader for 8-bit RGB/RGBA, non-interlaced (what elevation tiles use)."""
+    data = path.read_bytes()
+    assert data[:8] == b"\x89PNG\r\n\x1a\n", f"{path} is not a PNG"
+    pos, idat, width, height, channels = 8, b"", 0, 0, 3
+    while pos < len(data):
+        (length,) = struct.unpack(">I", data[pos : pos + 4])
+        kind = data[pos + 4 : pos + 8]
+        body = data[pos + 8 : pos + 8 + length]
+        if kind == b"IHDR":
+            width, height, depth, colour, _, _, interlace = struct.unpack(">IIBBBBB", body)
+            assert depth == 8 and colour in (2, 6) and interlace == 0, f"unsupported PNG {path}"
+            channels = 3 if colour == 2 else 4
+        elif kind == b"IDAT":
+            idat += body
+        pos += 12 + length
+    raw = zlib.decompress(idat)
+    stride = width * channels
+    rows, prev = [], bytearray(stride)
+    for y in range(height):
+        filt, line = raw[y * (stride + 1)], bytearray(raw[y * (stride + 1) + 1 : (y + 1) * (stride + 1)])
+        for i in range(stride):
+            a = line[i - channels] if i >= channels else 0
+            b = prev[i]
+            c = prev[i - channels] if i >= channels else 0
+            if filt == 1:
+                line[i] = (line[i] + a) & 255
+            elif filt == 2:
+                line[i] = (line[i] + b) & 255
+            elif filt == 3:
+                line[i] = (line[i] + (a + b) // 2) & 255
+            elif filt == 4:
+                pa, pb, pc = abs(b - c), abs(a - c), abs(a + b - 2 * c)
+                line[i] = (line[i] + (a if pa <= pb and pa <= pc else b if pb <= pc else c)) & 255
+        rows.append(bytes(line))
+        prev = line
+    return width, channels, rows
+
+
+def dem_sampler(dem_dir: Path):
+    """Elevation (m) at a lat/lon, bilinear over the Terrarium tiles found in dem_dir."""
+    tiles = {}
+    for f in sorted(dem_dir.glob(f"terrarium-{DEM_ZOOM}-*-*.png")):
+        _, _, x, y = f.stem.split("-")
+        width, channels, rows = read_png_rgb(f)
+        tiles[(int(x), int(y))] = (width, channels, rows)
+    assert tiles, f"no elevation tiles in {dem_dir}"
+
+    def pixel(gx: int, gy: int) -> float:
+        tx, px_ = divmod(gx, 256)
+        ty, py_ = divmod(gy, 256)
+        tile = tiles.get((tx, ty))
+        if tile is None:
+            return 0.0
+        _, ch, rows = tile
+        r, g, b = rows[py_][px_ * ch : px_ * ch + 3]
+        return r * 256 + g + b / 256 - 32768
+
+    n = 2**DEM_ZOOM * 256
+
+    def at(lat: float, lon: float) -> float:
+        fx = (lon + 180) / 360 * n - 0.5
+        fy = (1 - math.asinh(math.tan(math.radians(lat))) / math.pi) / 2 * n - 0.5
+        x0, y0 = math.floor(fx), math.floor(fy)
+        tx, ty = fx - x0, fy - y0
+        top = pixel(x0, y0) * (1 - tx) + pixel(x0 + 1, y0) * tx
+        bottom = pixel(x0, y0 + 1) * (1 - tx) + pixel(x0 + 1, y0 + 1) * tx
+        return top * (1 - ty) + bottom * ty
+
+    return at
+
+
+def to_latlon(x: float, y: float) -> tuple[float, float]:
+    return ORIGIN[0] + y / M_PER_DEG_LAT, ORIGIN[1] + x / M_PER_DEG_LON
+
+
+def elevation_grid(rect, dem) -> dict:
+    """Heights at grid nodes every DEM_CELL metres, lightly smoothed and kept above LAND_MIN.
+
+    The grid describes the land surface everywhere; whether a point is sea is the terrain raster's
+    business. That keeps interpolated heights on the waterfront from dipping under the sea."""
+    cols = int(math.ceil((rect[2] - rect[0]) / DEM_CELL))
+    rows = int(math.ceil((rect[3] - rect[1]) / DEM_CELL))
+    raw = [[dem(*to_latlon(rect[0] + i * DEM_CELL, rect[1] + j * DEM_CELL)) for i in range(cols + 1)] for j in range(rows + 1)]
+
+    def box(j, i):
+        vals = [raw[jj][ii] for jj in range(j - 1, j + 2) for ii in range(i - 1, i + 2) if 0 <= jj <= rows and 0 <= ii <= cols]
+        return sum(vals) / len(vals)
+
+    heights = [[max(LAND_MIN, box(j, i)) for i in range(cols + 1)] for j in range(rows + 1)]
+    packed = b"".join(
+        struct.pack("<H", max(0, min(65535, round((h - HEIGHT_OFFSET) * 100)))) for row in heights for h in row
+    )
+    return {
+        "cell": DEM_CELL,
+        "origin": [rect[0], rect[1]],
+        "cols": cols + 1,
+        "rows": rows + 1,
+        "offset": HEIGHT_OFFSET,
+        "scale": 0.01,
+        "data": base64.b64encode(packed).decode("ascii"),
+        "_heights": heights,  # dropped before writing; used for building placement and preview
+    }
+
+
+def height_at(elev: dict, p) -> float:
+    h = elev["_heights"]
+    fx = (p[0] - elev["origin"][0]) / elev["cell"]
+    fy = (p[1] - elev["origin"][1]) / elev["cell"]
+    i = max(0, min(elev["cols"] - 2, math.floor(fx)))
+    j = max(0, min(elev["rows"] - 2, math.floor(fy)))
+    tx, ty = min(1.0, max(0.0, fx - i)), min(1.0, max(0.0, fy - j))
+    bottom = h[j][i] * (1 - tx) + h[j][i + 1] * tx
+    top = h[j + 1][i] * (1 - tx) + h[j + 1][i + 1] * tx
+    return bottom * (1 - ty) + top * ty
+
+
+def seat_building(b: dict, elev: dict) -> dict:
+    """Turn a relative height into absolute base/top on the slope."""
+    ground = [height_at(elev, p) for p in b["footprint"]]
+    height = b.pop("height")
+    top = max(sum(ground) / len(ground) + height, max(ground) + min(height, MIN_UPHILL_WALL))
+    return {**b, "base": round(min(ground) - 0.5, 2), "top": round(top, 2)}
+
+
 # --- main ---------------------------------------------------------------------------------
 
 
-def convert(osm_path: Path, story_path: Path) -> dict:
+def convert(osm_path: Path, story_path: Path, dem_dir: Path) -> dict:
     with gzip.open(osm_path) if osm_path.suffix == ".gz" else open(osm_path, "rb") as f:
         root = ET.parse(f).getroot()
     story = json.loads(story_path.read_text(encoding="utf-8"))
@@ -381,6 +526,8 @@ def convert(osm_path: Path, story_path: Path) -> dict:
     coast = next(pts for _, tags, pts in ways if tags.get("natural") == "coastline")
     land = land_polygon([to_local(*p) for p in coast], rect)
     terrain = terrain_grid(rect, land, buildings, paths, piers)
+    elevation = elevation_grid(rect, dem_sampler(dem_dir))
+    buildings = [seat_building(b, elevation) for b in buildings]
 
     def place_pos(place) -> tuple[float, float]:
         if "osm_way" in place:
@@ -414,10 +561,11 @@ def convert(osm_path: Path, story_path: Path) -> dict:
     home = story["home"]
 
     return {
-        "attribution": "Map data © OpenStreetMap contributors, ODbL 1.0",
+        "attribution": "Map data © OpenStreetMap contributors, ODbL 1.0 · Elevation: Terrain Tiles (Mapzen, AWS), SRTM, EU-DEM © Copernicus",
         "origin": {"lat": ORIGIN[0], "lon": ORIGIN[1]},
         "bounds": {"min": [rect[0], rect[1]], "max": [rect[2], rect[3]]},
         "terrain": terrain,
+        "elevation": elevation,
         "buildings": buildings,
         "paths": paths,
         "piers": piers,
@@ -444,15 +592,31 @@ def preview(world: dict, out: Path) -> None:
         return ((p[0] - x0) * scale, (y1 - p[1]) * scale)
 
     t = world["terrain"]
+    elev = world["elevation"]
     for r, runs in enumerate(t["runs"]):
         c = 0
         for value, n in zip(runs[::2], runs[1::2]):
-            if value:
-                x = t["origin"][0] + c * t["cell"]
+            for k in range(n if value else 0):
+                x = t["origin"][0] + (c + k) * t["cell"]
                 y = t["origin"][1] + r * t["cell"]
-                a, b = px((x, y + t["cell"])), px((x + n * t["cell"], y))
-                d.rectangle((a, b), fill=(214, 200, 170) if value == 1 else (120, 120, 120))
+                h = height_at(elev, (x, y))
+                # Hillshade from the north-west plus hypsometric tint.
+                dzdx = (height_at(elev, (x + 4, y)) - height_at(elev, (x - 4, y))) / 8
+                dzdy = (height_at(elev, (x, y + 4)) - height_at(elev, (x, y - 4))) / 8
+                light = max(0.55, min(1.15, 1 + (-dzdx + dzdy) * 1.5))
+                base = (214, 200, 170) if value == 1 else (120, 120, 120)
+                tint = min(1.0, h / 50)
+                col = tuple(int(min(255, (v * (1 - tint * 0.25) + 60 * tint * (i == 1)) * light)) for i, v in enumerate(base))
+                a, b = px((x, y + t["cell"])), px((x + t["cell"], y))
+                d.rectangle((a, b), fill=col)
             c += n
+    for j in range(0, len(elev["_heights"]) - 1):
+        for i in range(0, len(elev["_heights"][0]) - 1):
+            h0, h1, h2 = elev["_heights"][j][i], elev["_heights"][j][i + 1], elev["_heights"][j + 1][i]
+            if any(math.floor(h0 / 5) != math.floor(hh / 5) for hh in (h1, h2)) and h0 > LAND_MIN + 0.5:
+                x = elev["origin"][0] + i * elev["cell"]
+                y = elev["origin"][1] + j * elev["cell"]
+                d.point(px((x, y)), fill=(120, 90, 50))
     for p in world["paths"]:
         d.line([px(q) for q in p["points"]], fill=(160, 150, 130), width=max(1, int(p["width"] * scale)))
     for pier in world["piers"]:
@@ -462,7 +626,7 @@ def preview(world: dict, out: Path) -> None:
         else:
             d.line([px(q) for q in s["points"]], fill=(150, 150, 150), width=int(s["width"] * scale))
     for b in world["buildings"]:
-        shade = int(255 - b["height"] * 6)
+        shade = int(255 - (b["top"] - b["base"]) * 5)
         fill = {"Church": (120, 160, 230), "Windmill": (230, 120, 80), "Castle": (180, 140, 100)}.get(
             b["kind"], (shade, shade, shade)
         )
@@ -483,15 +647,19 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--osm", type=Path, default=ASSETS / "source" / "parikia.osm.gz")
     ap.add_argument("--story", type=Path, default=ASSETS / "source" / "story.json")
+    ap.add_argument("--dem", type=Path, default=ASSETS / "source" / "dem")
     ap.add_argument("--out", type=Path, default=ASSETS / "export" / "world.json")
     ap.add_argument("--preview", type=Path, help="write a top-down PNG of the result")
     args = ap.parse_args()
 
-    world = convert(args.osm, args.story)
-    args.out.write_text(json.dumps(world, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    world = convert(args.osm, args.story, args.dem)
+    public = {**world, "elevation": {k: v for k, v in world["elevation"].items() if not k.startswith("_")}}
+    args.out.write_text(json.dumps(public, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     print(
         f"{args.out}: {len(world['buildings'])} buildings, {len(world['paths'])} paths, "
-        f"{len(world['piers'])} piers, {world['terrain']['cols']}x{world['terrain']['rows']} terrain"
+        f"{len(world['piers'])} piers, {world['terrain']['cols']}x{world['terrain']['rows']} terrain, "
+        f"{world['elevation']['cols']}x{world['elevation']['rows']} elevation "
+        f"({min(map(min, world['elevation']['_heights'])):.1f}–{max(map(max, world['elevation']['_heights'])):.1f} m)"
     )
     if args.preview:
         preview(world, args.preview)
