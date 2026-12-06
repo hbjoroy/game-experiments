@@ -50,7 +50,9 @@ page.on("pageerror", (e) => problems.push(`pageerror: ${e.message}`));
 page.on("console", (m) => m.type() === "error" && problems.push(`console.error: ${m.text()}`));
 
 await page.goto(url, { waitUntil: "load" });
-await page.waitForSelector("canvas", { timeout: 10_000 });
+// Software rendering (SwiftShader in CI/containers) can block the page for seconds per frame, so
+// allow time for the first frames of a heavy 3D scene before declaring the page broken.
+await page.waitForSelector("canvas", { timeout: 60_000 });
 await page.waitForTimeout(500);
 
 for (const step of steps) {
