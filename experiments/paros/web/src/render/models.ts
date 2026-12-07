@@ -7,6 +7,8 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
 import townUrl from "../../../assets/export/models/town.glb?url";
 import propsUrl from "../../../assets/export/models/props.glb?url";
+import treesUrl from "../../../assets/export/models/trees.glb?url";
+import type { Tree } from "../types";
 
 /** A model's meshes by material name (glTF splits a mesh into one primitive per material). */
 export type Parts = ReadonlyMap<string, THREE.BufferGeometry>;
@@ -16,7 +18,11 @@ export type Models = {
   readonly houses: readonly THREE.Mesh[];
   readonly window: Parts;
   readonly door: Parts;
+  /** Variants of each tree species (blender_trees.py): parts Bark, Leaves, PalmBark, Frond. */
+  readonly trees: Readonly<Record<Tree["kind"], readonly Parts[]>>;
 };
+
+const VARIANTS = 3;
 
 const meshesOf = (root: THREE.Object3D): THREE.Mesh[] => {
   const out: THREE.Mesh[] = [];
@@ -42,14 +48,14 @@ const placed = (geometry: THREE.BufferGeometry, matrix: THREE.Matrix4): THREE.Bu
 /** Geometries of the named node's primitives, in the node's own frame. */
 const parts = (root: THREE.Object3D, name: string): Parts => {
   const node = root.getObjectByName(name);
-  if (!node) throw new Error(`props.glb has no ${name}`);
+  if (!node) throw new Error(`no ${name} in the models`);
   node.updateMatrixWorld(true);
   return new Map(meshesOf(node).map((m) => [materialName(m), placed(m.geometry, m.matrixWorld)] as const));
 };
 
 export const loadModels = async (): Promise<Models> => {
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
-  const [town, props] = await Promise.all([loader.loadAsync(townUrl), loader.loadAsync(propsUrl)]);
+  const [town, props, trees] = await Promise.all([loader.loadAsync(townUrl), loader.loadAsync(propsUrl), loader.loadAsync(treesUrl)]);
   town.scene.updateMatrixWorld(true);
   const houses = meshesOf(town.scene).map((m) => {
     // Bake each primitive's node transform into its geometry so the mesh can live at the origin.
@@ -57,5 +63,11 @@ export const loadModels = async (): Promise<Models> => {
     mesh.name = materialName(m);
     return mesh;
   });
-  return { houses, window: parts(props.scene, "Window"), door: parts(props.scene, "Door") };
+  const variants = (kind: Tree["kind"]): Parts[] => Array.from({ length: VARIANTS }, (_, v) => parts(trees.scene, `${kind}${v}`));
+  return {
+    houses,
+    window: parts(props.scene, "Window"),
+    door: parts(props.scene, "Door"),
+    trees: { Pine: variants("Pine"), Olive: variants("Olive"), Palm: variants("Palm"), Tamarisk: variants("Tamarisk") },
+  };
 };

@@ -268,7 +268,7 @@ export const buildTown = (world: WorldData, models: Models): Town => {
     return [m];
   });
 
-  group.add(ground, vegetation(world.terrain, cells, height, world.trees), streets(world.paths, height), shore(world.terrain, cells, height, world.piers, world.seawalls), seafront(world.paths, height), businesses(world.places, height), ...solids, ...windows, ...doors, ...domes, ...piers, ...mills.map((m) => m.object));
+  group.add(ground, vegetation(world.terrain, cells, height, world.trees, models.trees), streets(world.paths, height), shore(world.terrain, cells, height, world.piers, world.seawalls), seafront(world.paths, height), businesses(world.places, height), ...solids, ...windows, ...doors, ...domes, ...piers, ...mills.map((m) => m.object));
 
   return {
     group,

@@ -43,7 +43,7 @@ To rebuild them (downloads the source scans into an ignored cache; needs Pillow)
 python3 assets/scripts/make_textures.py
 ```
 
-The house models (`assets/export/models/town.glb`, `props.glb`) are committed. Rebuild them after
+The house and tree models (`assets/export/models/town.glb`, `props.glb`, `trees.glb`) are committed. Rebuild them after
 regenerating `world.json` (needs Blender 4.2 LTS on PATH and npx; about 20 s):
 
 ```bash
@@ -71,6 +71,7 @@ curl -o assets/source/dem/terrarium-15-18673-12744.png https://s3.amazonaws.com/
 - `assets/scripts/blender_town.py` — world.json → house bodies with bevelled corners, parapet lips, chimneys
   and baked ambient occlusion (`town.glb`), plus one window and one door model (`props.glb`);
   `build_models.sh` runs it and compresses the result
+- `assets/scripts/blender_trees.py` — pines, olives, date palms and tamarisks, three variants each (`trees.glb`)
 - `assets/scripts/osm_to_world.py` — OSM + story → `assets/export/world.json` (local metres, x east / y north)
 - `crates/core` — pure rules, no I/O:
   - `world.rs` — loads `world.json`: terrain raster (sea / pier / land by cover: paved, scrub, grass, sand, wood), elevation grid (`land_height`), buildings with a spatial index
@@ -80,7 +81,8 @@ curl -o assets/source/dem/terrarium-15-18673-12744.png https://s3.amazonaws.com/
   - `rules.rs` — `update(&World, State, Event) -> (State, Vec<Effect>)`; `view.rs` — HUD prompt
 - `crates/web` — wasm-bindgen `Game` (owns `World` + `State`, fixed 60 Hz step, render interpolation)
 - `web/src` — three.js client: `render/town.ts` (meshes from world.json and the Blender models),
-  `render/models.ts` (loads the .glb files), `render/post.ts` (GTAO and colour grade), `render/ground.ts` (land
+  `render/models.ts` (loads the .glb files), `render/post.ts` (GTAO and colour grade), `render/foliage.ts`
+  (leaf-card textures), `render/ground.ts` (land
   surface with cover blending), `render/vegetation.ts` (bushes, stones, pines, olives, palms, tamarisks), `render/businesses.ts`
   (storefronts of real businesses), `render/streets.ts` (paving, kerbs, markings,
   stairs), `render/shore.ts` (seafront boulders, quay walls), `render/seafront.ts` (promenade bollards and lamps), `render/scans.ts` (photo-scan textures), `render/environment.ts`
@@ -202,6 +204,16 @@ curl -o assets/source/dem/terrarium-15-18673-12744.png https://s3.amazonaws.com/
   the Cyclades is lit by light bounced off sunlit walls and reads cream-grey, not blue. About +40% frame
   cost in software rendering; `?lite` turns it off.
 
+- 2026-12-07 — **Trees from Blender.** `assets/scripts/blender_trees.py` models three variants each of Aleppo
+  pine (crooked trunk forking into upswept limbs under a flat, layered umbrella), olive (short twisted trunk,
+  gnarled limbs, open rounded crown), date palm (ringed curving trunk, 26 arching V-folded fronds in golden-angle
+  order, a few dead ones hanging) and tamarisk (leaning stems, weeping sprays almost to the sand). Foliage is
+  leaf cards: quads cut out by textures the client draws on a canvas (`render/foliage.ts`: needle tufts, lance
+  leaves silver beneath, feathery sprays, palm leaflets), alpha-tested, so shadows on the ground are dappled.
+  Card normals point away from the crown centre, so a crown is lit as one soft volume; a vertex colour darkens
+  its inside and underside (computed in the script, no bake). Trees keep their world.json position, size and
+  turn; the variant comes from a hash of the tree's index. 576 KB, ~5k faces for all 12 models.
+
 ## Businesses
 
 Real Parikia businesses the game shows, with where their position comes from (checked 2026-12-07; shops move
@@ -262,7 +274,8 @@ given anyway.
 
 ## Ideas / next steps
 
-- Trees and bushes from Blender too (palms with frond cards, olives, pines, tamarisks), loaded like the houses.
+- Phrygana bushes as leaf-card cushions like the trees (thousands of instances: watch the frame cost), and
+  bougainvillea on house walls.
 - Bake textures offline (or in a worker): they take about 2 s on the main thread at startup.
 - Parked cars, quads and buggies along the seafront; the kiosk with red umbrellas by Agios Nikolaos; grey
   (not lime) joints for the promenade flags; the whitewashed base
