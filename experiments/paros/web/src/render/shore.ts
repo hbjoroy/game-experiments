@@ -1,11 +1,14 @@
 // The shoreline: Parikia's seafront road is held by a bank of pale marble boulders (riprap), seen in
 // Commons photos of Akti Poseidonos. Boulders line every stretch where land meets open sea, except
-// beaches and the harbour quays (near piers), where the edge is sand or a concrete quay wall.
+// beaches, the piers themselves, and the harbour front, where the edge is a low quay wall of rough
+// stone under a white marble cap (photos north of the ferry quay); the converter lists those
+// stretches as `seawalls`.
 
 import * as THREE from "three";
 import { mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import { CELL, type Pier, type Terrain, type Vec2 } from "../types";
+import { CELL, SEA_LEVEL, type Pier, type Terrain, type Vec2 } from "../types";
 import type { HeightField } from "./terrain";
+import { masonry } from "./textures";
 
 const QUAY_REACH = 30;
 
@@ -30,7 +33,53 @@ const boulderGeometry = (): THREE.BufferGeometry => {
 const pierPoints = (piers: readonly Pier[]): Vec2[] =>
   piers.flatMap((p) => (p.shape.kind === "Area" ? p.shape.polygon : p.shape.points));
 
-export const shore = (t: Terrain, cells: Uint8Array, height: HeightField, piers: readonly Pier[]): THREE.Object3D => {
+const WALL_FOOT = SEA_LEVEL - 0.6;
+const WALL_ABOVE = 0.4; // the cap stands this far above the promenade
+const WALL_THICK = 0.6;
+
+/** Quay walls along polylines: one oriented block per segment, stone below a marble cap. */
+const quayWalls = (walls: readonly (readonly Vec2[])[], height: HeightField): THREE.Object3D[] => {
+  const blocks = walls.flatMap((line) =>
+    line.slice(1).map((b, i) => {
+      const a = line[i] ?? b;
+      const mid: Vec2 = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+      return {
+        mid,
+        len: Math.hypot(b[0] - a[0], b[1] - a[1]) + 0.08,
+        yaw: Math.atan2(b[1] - a[1], b[0] - a[0]),
+        top: Math.max(height(mid[0], mid[1]), SEA_LEVEL + 0.5) + WALL_ABOVE,
+      };
+    }),
+  );
+  const unit = new THREE.BoxGeometry(1, 1, 1);
+  const place = (material: THREE.Material, size: (k: (typeof blocks)[number]) => [number, number, number, number]): THREE.InstancedMesh => {
+    const mesh = new THREE.InstancedMesh(unit, material, blocks.length);
+    const m = new THREE.Matrix4();
+    const q = new THREE.Quaternion();
+    const up = new THREE.Vector3(0, 1, 0);
+    blocks.forEach((k, i) => {
+      const [len, h, thick, y] = size(k);
+      // Core yaw (CCW from east) → three rotation about y: the same angle, as z points south.
+      mesh.setMatrixAt(i, m.compose(new THREE.Vector3(k.mid[0], y, -k.mid[1]), q.setFromAxisAngle(up, k.yaw), new THREE.Vector3(len, h, thick)));
+    });
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    mesh.computeBoundingSphere();
+    return mesh;
+  };
+  const stone = new THREE.MeshStandardMaterial({ map: masonry().map, color: 0xd2ccc0, roughness: 0.95 });
+  const marble = new THREE.MeshStandardMaterial({ color: 0xeeece6, roughness: 0.5 });
+  return [
+    place(stone, (k) => [k.len, k.top - 0.1 - WALL_FOOT, WALL_THICK, (k.top - 0.1 + WALL_FOOT) / 2]),
+    place(marble, (k) => [k.len, 0.12, WALL_THICK + 0.1, k.top - 0.04]),
+  ];
+};
+
+export const shore = (t: Terrain, cells: Uint8Array, height: HeightField, piers: readonly Pier[], walls: readonly (readonly Vec2[])[]): THREE.Object3D => {
+  const group = new THREE.Group();
+  group.add(...quayWalls(walls, height));
+  const wallPoints = walls.flat();
+  const onQuay = (x: number, y: number): boolean => wallPoints.some(([wx, wy]) => Math.hypot(wx - x, wy - y) < 6);
   const at = (c: number, r: number): number =>
     c >= 0 && r >= 0 && c < t.cols && r < t.rows ? (cells[r * t.cols + c] ?? CELL.Sea) : CELL.Sea;
   const quays = pierPoints(piers);
@@ -49,7 +98,7 @@ export const shore = (t: Terrain, cells: Uint8Array, height: HeightField, piers:
     if (!shoreline || land.includes(CELL.Sand)) return;
     const x0 = t.origin[0] + (c + 0.5) * t.cell;
     const y0 = t.origin[1] + (r + 0.5) * t.cell;
-    if (nearQuay(x0, y0)) return;
+    if (nearQuay(x0, y0) || onQuay(x0, y0)) return;
     const top = height(x0, y0);
     // Two blocks per cell, tumbling from the road edge down into the water.
     [0, 1].forEach((j) => {
@@ -73,5 +122,6 @@ export const shore = (t: Terrain, cells: Uint8Array, height: HeightField, piers:
   mesh.castShadow = true;
   mesh.receiveShadow = true;
   mesh.computeBoundingSphere();
-  return mesh;
+  group.add(mesh);
+  return group;
 };

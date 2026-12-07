@@ -6,11 +6,11 @@
 
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import type { Business, BusinessKind, Place } from "../types";
+import type { Business, BusinessKind, Furniture, Place } from "../types";
 import type { HeightField } from "./terrain";
 
 type Part = { readonly geometry: THREE.BufferGeometry; readonly material: Look };
-type Look = "paint" | "wood" | "metal" | "white" | "door" | "cloth" | "glass" | "barrel" | "tyre" | "carWhite" | "carRed";
+type Look = "chair" | "tabletop" | "trim" | "paint" | "wood" | "metal" | "white" | "door" | "cloth" | "glass" | "barrel" | "tyre" | "carWhite" | "carRed";
 
 const SIGN_HEIGHT = 2.75;
 const AWNING_TOP = 2.45;
@@ -25,13 +25,13 @@ const cylinder = (r: number, h: number, x: number, y: number, z: number, sides =
 
 /** A café table with two chairs, centred at (x, z). */
 const tableSet = (x: number, z: number): Part[] => [
-  { geometry: cylinder(0.36, 0.04, x, 0.74, z, 14), material: "white" },
+  { geometry: cylinder(0.36, 0.04, x, 0.74, z, 14), material: "tabletop" },
   { geometry: cylinder(0.03, 0.72, x, 0.37, z, 6), material: "metal" },
   ...[-1, 1].flatMap((side): Part[] => {
     const cz = z + side * 0.62;
     return [
-      { geometry: box(0.42, 0.04, 0.42, x, 0.45, cz), material: "paint" },
-      { geometry: box(0.42, 0.45, 0.04, x, 0.7, cz + side * 0.2), material: "paint" },
+      { geometry: box(0.42, 0.04, 0.42, x, 0.45, cz), material: "chair" },
+      { geometry: box(0.42, 0.45, 0.04, x, 0.7, cz + side * 0.2), material: "chair" },
       ...[-0.18, 0.18].flatMap((dx) =>
         [-0.18, 0.18].map((dz): Part => ({ geometry: box(0.03, 0.45, 0.03, x + dx, 0.22, cz + dz), material: "wood" })),
       ),
@@ -141,12 +141,15 @@ const awningTexture = (colour: string): THREE.CanvasTexture =>
 
 // --- assembly ----------------------------------------------------------------------------------
 
-const looks = (colour: string): Readonly<Record<Look, THREE.Material>> => ({
+const looks = (colour: string, furniture: Furniture | undefined): Readonly<Record<Look, THREE.Material>> => ({
+  chair: new THREE.MeshStandardMaterial({ color: furniture?.chairs ?? colour, roughness: 0.7 }),
+  tabletop: new THREE.MeshStandardMaterial({ color: furniture?.tables ?? 0xf0eee8, roughness: 0.6 }),
+  trim: new THREE.MeshStandardMaterial({ color: furniture?.trim ?? 0xf0eee8, roughness: 0.6 }),
   paint: new THREE.MeshStandardMaterial({ color: colour, roughness: 0.7 }),
   wood: new THREE.MeshStandardMaterial({ color: 0x7a5a3c, roughness: 0.9 }),
   metal: new THREE.MeshStandardMaterial({ color: 0x3a3d40, roughness: 0.5, metalness: 0.6 }),
   white: new THREE.MeshStandardMaterial({ color: 0xf0eee8, roughness: 0.6 }),
-  door: new THREE.MeshStandardMaterial({ color: new THREE.Color(colour).multiplyScalar(0.55), roughness: 0.7 }),
+  door: new THREE.MeshStandardMaterial({ color: furniture?.door ?? new THREE.Color(colour).multiplyScalar(0.55), roughness: 0.7 }),
   cloth: new THREE.MeshStandardMaterial({ color: 0xd8c9a8, roughness: 0.95 }),
   glass: new THREE.MeshStandardMaterial({ color: 0x24313a, roughness: 0.15, metalness: 0.3 }),
   barrel: new THREE.MeshStandardMaterial({ color: 0x6b4428, roughness: 0.85 }),
@@ -162,11 +165,15 @@ const storefront = (place: Place, business: Business, height: HeightField): THRE
   // Stand on the street just outside the wall: the wall's own base may be up a slope.
   const floor = height(x + out[0] * 1.2, y + out[1] * 1.2);
   const width = Math.max(2.4, front.width);
-  const look = looks(colour);
+  const look = looks(colour, business.furniture);
+  const awning = business.furniture?.awning;
+  const hasAwning = awning === undefined ? AWNING[kind] : awning === "Striped";
 
   const parts: Part[] = [
     { geometry: box(0.08, 2.15, 1.1, 0.04, 1.07, 0), material: "door" },
-    { geometry: box(0.1, 0.08, 1.3, 0.06, 2.2, 0), material: "white" },
+    { geometry: box(0.1, 0.08, 1.3, 0.06, 2.2, 0), material: "trim" },
+    { geometry: box(0.1, 2.2, 0.08, 0.06, 1.1, -0.61), material: "trim" },
+    { geometry: box(0.1, 2.2, 0.08, 0.06, 1.1, 0.61), material: "trim" },
     ...SPILL[kind](width),
   ];
   const byLook = new Map<Look, THREE.BufferGeometry[]>();
@@ -187,10 +194,10 @@ const storefront = (place: Place, business: Business, height: HeightField): THRE
     new THREE.PlaneGeometry(Math.min(width, 3.6), 0.62).rotateY(Math.PI / 2),
     new THREE.MeshStandardMaterial({ map: signTexture(place.name, colour), roughness: 0.6 }),
   );
-  sign.position.set(0.07, SIGN_HEIGHT + (AWNING[kind] ? 0.15 : 0), 0);
+  sign.position.set(0.07, SIGN_HEIGHT + (hasAwning ? 0.15 : 0), 0);
   group.add(sign);
 
-  if (AWNING[kind]) {
+  if (hasAwning) {
     // A sloping canvas awning above the door, 1.3 m deep.
     const depth = 1.3;
     const drop = 0.4;

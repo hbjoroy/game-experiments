@@ -216,3 +216,32 @@ export const needles = (): Surface =>
     const litter = fbm(x, y, 256, 24, 3, 71);
     return shade(mix([104, 90, 70], [148, 120, 86], litter), 0.8 + h * 0.2 + hash(x, y, 73) * 0.12);
   });
+
+// --- seafront promenade: a band of sawn marble slabs and a ribbed tactile strip ----------------
+
+/** One tile = the slab band's width across (u) by the same length along (v): two slabs, 2 px joints. */
+export const marbleSlabs = (): THREE.Texture => {
+  const size = 256;
+  return toTexture(
+    paint(size, (x, y) => {
+      const joint = y % (size / 2) < 2 || x < 2;
+      const vein = fbm(x, y, size, 5, 4, 31);
+      const slab = hash(0, Math.floor(y / (size / 2)), 7) * 0.05;
+      return joint ? grey(168) : shade(mix([236, 234, 228], [205, 203, 198], Math.max(0, vein - 0.45) * 1.4), 0.97 + slab);
+    }),
+    true,
+  );
+};
+
+/** Guidance paving for the blind, as along the Parikia waterfront: ribs running with the walk. */
+export const tactile = (): THREE.Texture => {
+  const size = 128;
+  return toTexture(
+    paint(size, (x, y) => {
+      const rib = Math.sin((x / size) * Math.PI * 2 * 4) > 0.2;
+      const joint = y % (size / 2) < 2;
+      return joint ? grey(150) : rib ? grey(204) : grey(176);
+    }),
+    true,
+  );
+};

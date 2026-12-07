@@ -10,6 +10,7 @@ import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js
 import type { Path, PathSurface, Vec2 } from "../types";
 import { SCANS, type Scan, scanTexture as texture } from "./scans";
 import type { HeightField } from "./terrain";
+import { marbleSlabs, tactile } from "./textures";
 
 /** Pavement height above the road. Kept low: the rules stand you on the terrain, not on kerbs. */
 const KERB = 0.1;
@@ -169,6 +170,28 @@ const face = (centre: readonly Vec2[], offset: number, bottom: (x: number, y: nu
 };
 
 /** Raised pavements with a kerb on the requested sides of a road. */
+/** The seafront promenade along the sea side of a road: kerb, a tactile strip and a band of marble
+ * slabs (photos north of the ferry quay); beyond it the flagged town ground runs on to the quay. */
+const PROMENADE = { tactile: 0.6, slabs: 1.8 } as const;
+
+const promenade = (p: Path, centre: readonly Vec2[], height: HeightField): { readonly kerb: THREE.BufferGeometry[]; readonly tactile: THREE.BufferGeometry[]; readonly slabs: THREE.BufferGeometry[] } => {
+  if (p.promenade === "None") return { kerb: [], tactile: [], slabs: [] };
+  const sign = p.promenade === "Left" ? 1 : -1;
+  const half = p.width / 2;
+  const road = (x: number, y: number): number => height(x, y) + LIFT[p.surface];
+  const raised = (x: number, y: number): number => height(x, y) + KERB;
+  // strip(centre, left, right): left must be the larger offset.
+  const band = (from: number, to: number, tile: number, z: (x: number, y: number) => number): THREE.BufferGeometry =>
+    sign > 0 ? strip(centre, to * sign, from * sign, tile, z) : strip(centre, from * sign, to * sign, tile, z);
+  const k = half + KERB_TOP;
+  const t = k + PROMENADE.tactile;
+  return {
+    kerb: [band(half, k, 1, (x, y) => raised(x, y) + 0.01), face(centre, half * sign, road, raised)],
+    tactile: [band(k, t, PROMENADE.tactile, (x, y) => raised(x, y) + 0.01)],
+    slabs: [band(t, t + PROMENADE.slabs, PROMENADE.slabs, (x, y) => raised(x, y) + 0.01)],
+  };
+};
+
 const pavements = (p: Path, centre: readonly Vec2[], height: HeightField): { readonly walk: THREE.BufferGeometry[]; readonly kerb: THREE.BufferGeometry[] } => {
   const half = p.width / 2;
   const road = (x: number, y: number): number => height(x, y) + LIFT[p.surface];
@@ -278,8 +301,11 @@ export const streets = (paths: readonly Path[], height: HeightField): THREE.Grou
     );
   });
   const sides = flat.map((p) => pavements(p, centreOf(p), height));
+  const proms = flat.map((p) => promenade(p, centreOf(p), height));
   add(sides.flatMap((s) => s.walk), lane);
-  add(sides.flatMap((s) => s.kerb), kerb);
+  add([...sides.flatMap((s) => s.kerb), ...proms.flatMap((s) => s.kerb)], kerb);
+  add(proms.flatMap((s) => s.tactile), new THREE.MeshStandardMaterial({ map: tactile(), roughness: 0.9, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }));
+  add(proms.flatMap((s) => s.slabs), new THREE.MeshStandardMaterial({ map: marbleSlabs(), roughness: 0.55, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }));
   const steps = paths.filter((p) => p.kind === "Steps").map((p) => stairs(p, height));
   add(steps.flatMap((s) => s.treads), lane);
   add(steps.flatMap((s) => s.risers), lime);

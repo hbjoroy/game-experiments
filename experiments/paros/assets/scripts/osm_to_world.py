@@ -412,6 +412,17 @@ def apply_cover(grid, areas, buildings, paths, rect, cols, rows):
     return grid
 
 
+def rle(row) -> list:
+    runs, value, count = [], row[0], 0
+    for v in row:
+        if v == value:
+            count += 1
+        else:
+            runs += [value, count]
+            value, count = v, 1
+    return runs + [value, count]
+
+
 def terrain_grid(rect, land, buildings, paths, piers, areas) -> dict:
     cols = int(math.ceil((rect[2] - rect[0]) / CELL))
     rows = int(math.ceil((rect[3] - rect[1]) / CELL))
@@ -435,16 +446,6 @@ def terrain_grid(rect, land, buildings, paths, piers, areas) -> dict:
         else:
             stamp_line(grid, s["points"], s["width"] / 2, rect, PIER, cols, rows, only_over=SEA)
 
-    def rle(row):
-        runs, value, count = [], row[0], 0
-        for v in row:
-            if v == value:
-                count += 1
-            else:
-                runs += [value, count]
-                value, count = v, 1
-        return runs + [value, count]
-
     return {
         "cell": CELL,
         "origin": [rect[0], rect[1]],
@@ -458,11 +459,12 @@ def terrain_grid(rect, land, buildings, paths, piers, areas) -> dict:
 # --- pavements --------------------------------------------------------------------------------
 
 
-def seaward_sidewalks(path: dict, terrain: dict) -> dict:
-    """No pavement on the side of a road that faces the sea: along Parikia's waterfront that side is
-    a parking strip and a bank of boulders (see the README's photo notes)."""
-    if path["sidewalk"] == "None":
-        return path
+def seafront(path: dict, terrain: dict) -> dict:
+    """Which side of a road faces the sea. There the pavement becomes the seafront promenade (photos
+    north of the ferry quay: a marble slab band and a tactile strip along the kerb, white marble
+    bollards, cast-iron lamps, flags out to the quay wall); every path gets `promenade`."""
+    if path["kind"] not in SEAFRONT_KINDS:
+        return {**path, "promenade": "None"}
     grid, cell, (ox, oy) = terrain["_grid"], terrain["cell"], terrain["origin"]
     rows, cols = len(grid), len(grid[0])
 
@@ -482,10 +484,86 @@ def seaward_sidewalks(path: dict, terrain: dict) -> dict:
             hits += sea(mx - dy / n * reach * sign, my + dx / n * reach * sign)
         return hits * 3 >= max(1, len(pts) - 1)
 
-    left = path["sidewalk"] in ("Both", "Left") and not seaward(1.0)
-    right = path["sidewalk"] in ("Both", "Right") and not seaward(-1.0)
+    left_sea, right_sea = seaward(1.0), seaward(-1.0)
+    promenade = "Left" if left_sea and not right_sea else "Right" if right_sea and not left_sea else "None"
+    left = path["sidewalk"] in ("Both", "Left") and promenade != "Left"
+    right = path["sidewalk"] in ("Both", "Right") and promenade != "Right"
     side = "Both" if left and right else "Left" if left else "Right" if right else "None"
-    return {**path, "sidewalk": side}
+    return {**path, "sidewalk": side, "promenade": promenade}
+
+
+def pave_promenades(terrain: dict, paths: list) -> dict:
+    """The promenade is flagged out to the quay: scrub or grass between a seafront road and the sea
+    becomes paved (beaches stay sand)."""
+    grid = [row[:] for row in terrain["_grid"]]
+    cell, (ox, oy) = terrain["cell"], terrain["origin"]
+    rows, cols = len(grid), len(grid[0])
+    for p in paths:
+        if p["promenade"] == "None":
+            continue
+        sign = 1.0 if p["promenade"] == "Left" else -1.0
+        half = p["width"] / 2
+        for (x0, y0), (x1, y1) in zip(p["points"], p["points"][1:]):
+            dx, dy = x1 - x0, y1 - y0
+            n = math.hypot(dx, dy)
+            if n < 1e-6:
+                continue
+            nx, ny = -dy / n * sign, dx / n * sign
+            for i in range(int(n / (cell * 0.5)) + 1):
+                t = i * cell * 0.5 / n
+                for k in range(int((QUAY_GAP + 2) / (cell * 0.5)) + 1):
+                    off = half + k * cell * 0.5
+                    x, y = x0 + dx * t + nx * off, y0 + dy * t + ny * off
+                    c, r = int((x - ox) / cell), int((y - oy) / cell)
+                    if 0 <= r < rows and 0 <= c < cols and grid[r][c] in (SCRUB, GRASS):
+                        grid[r][c] = PAVED
+    return {**terrain, "runs": [rle(row) for row in grid], "_grid": grid}
+
+
+# --- quay walls --------------------------------------------------------------------------------
+#
+# Around the harbour the shore is a low stone quay wall with a marble cap (photos north of the ferry
+# quay), not a bank of boulders. Emit the stretches of OSM coastline that run beside a promenade
+# within reach of a pier; the renderer builds the wall there and keeps boulders elsewhere.
+HARBOUR_REACH = 220.0
+QUAY_GAP = 22.0  # coastline this close to a promenade road is its quay edge
+
+
+def seawalls(coast: list, paths: list, piers: list) -> list:
+    proms = [
+        (a, b, p["width"] / 2)
+        for p in paths
+        if p.get("promenade", "None") != "None"
+        for a, b in zip(p["points"], p["points"][1:])
+    ]
+    pier_pts = [q for pr in piers for q in (pr["shape"].get("polygon") or pr["shape"].get("points") or [])
+                if pr["kind"] == "Pier"]
+
+    def quay(pt) -> bool:
+        return any(math.dist(pt, q) < HARBOUR_REACH for q in pier_pts) and any(
+            point_segment_distance(pt, a, b) < half + QUAY_GAP for a, b, half in proms
+        )
+
+    pts = densify_line(coast, 2.0)
+    runs, current = [], []
+    for pt in pts:
+        if quay(pt):
+            current.append([round(pt[0], 2), round(pt[1], 2)])
+        else:
+            if len(current) >= 3:
+                runs.append(current)
+            current = []
+    if len(current) >= 3:
+        runs.append(current)
+    return runs
+
+
+def densify_line(pts: list, step: float) -> list:
+    out = []
+    for a, b in zip(pts, pts[1:]):
+        n = max(1, int(math.dist(a, b) / step))
+        out += [(a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n) for k in range(n)]
+    return out + pts[-1:]
 
 
 # --- trees -----------------------------------------------------------------------------------
@@ -540,12 +618,12 @@ def plant_trees(terrain: dict, buildings: list, keep_clear: list) -> list:
 
 # --- seafront trees ----------------------------------------------------------------------------
 #
-# Photos of the waterfront (Akti Poseidonos, the port square, the road to Livadia) show a row of
-# palms on the land side of the seafront road, and salt-tolerant tamarisks shading the beaches.
-# Walk every road that has the sea on one side and plant one at regular steps on that side,
-# beyond the kerb: a tamarisk where sand is near, a palm elsewhere.
+# Photos of the waterfront north of the ferry quay show the palms on the town side of the seafront
+# road (round the little church of Agios Nikolaos and in front of the cafés), the sea side kept open
+# as a promenade; salt-tolerant tamarisks shade the beaches. Walk every road with a promenade and
+# plant a palm at regular steps on the side away from the sea, a few metres beyond the road: a
+# tamarisk instead where sand is near.
 SEAFRONT_STEP = 9.0
-SEAFRONT_REACH = 14.0  # sea within this far of the road edge makes it a seafront
 SEAFRONT_KINDS = ("Road", "Street")
 
 
@@ -592,7 +670,10 @@ def plant_seafront(terrain: dict, paths: list, buildings: list, keep_clear: list
         )
 
     def candidates(path):
-        # Points every SEAFRONT_STEP metres along the road, on whichever side faces the sea.
+        # Points every SEAFRONT_STEP metres along the road, on the side away from the sea.
+        if path["promenade"] == "None":
+            return
+        sign = -1.0 if path["promenade"] == "Left" else 1.0
         pts, half = path["points"], path["width"] / 2
         carried = 0.0
         for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
@@ -600,16 +681,12 @@ def plant_seafront(terrain: dict, paths: list, buildings: list, keep_clear: list
             n = math.hypot(dx, dy)
             if n < 1e-6:
                 continue
-            nx, ny = -dy / n, dx / n
+            sx, sy = -dy / n * sign, dx / n * sign
             d = SEAFRONT_STEP - carried
             while d <= n:
                 x, y = x0 + dx * d / n, y0 + dy * d / n
-                for sign in (1.0, -1.0):
-                    sx, sy = nx * sign, ny * sign
-                    reach = half + SEAFRONT_REACH
-                    if at(x + sx * reach, y + sy * reach) == SEA or at(x + sx * reach / 2, y + sy * reach / 2) == SEA:
-                        offset = half + (SIDEWALK_WIDTH if path["sidewalk"] != "None" else 0.0) + 1.8
-                        yield f"{path['id']}:{x:.0f}:{y:.0f}", x + sx * offset, y + sy * offset
+                offset = half + SIDEWALK_WIDTH + 1.4
+                yield f"{path['id']}:{x:.0f}:{y:.0f}", x + sx * offset, y + sy * offset
                 d += SEAFRONT_STEP
             carried = (carried + n) % SEAFRONT_STEP
 
@@ -676,42 +753,17 @@ KIND_EL = {
 }
 
 
-def along_way(pts: list, t: float) -> tuple[float, float]:
-    """The point a fraction `t` of the way along a polyline."""
-    segs = list(zip(pts, pts[1:]))
-    total = sum(math.dist(a, b) for a, b in segs)
-    goal = total * t
-    for a, b in segs:
-        n = math.dist(a, b)
-        if goal <= n and n > 0:
-            return (a[0] + (b[0] - a[0]) * goal / n, a[1] + (b[1] - a[1]) * goal / n)
-        goal -= n
-    return pts[-1]
-
-
-def square_shop(bz: dict, square: list, buildings: list) -> dict | None:
-    """A plain two-storey house on the edge of a square, for a business OSM places on a square
-    whose surrounding buildings are not mapped yet. Its back sits on the square's longest edge, its
-    front faces in. None when mapped buildings are already close enough to hold the storefront."""
-    poly = ccw(dedupe(square))
-    centre = centroid(poly)
-    if storefront(centre, buildings) is not None:
-        return None
-    a, b = max(zip(poly, poly[1:] + poly[:1]), key=lambda e: math.dist(*e))
-    (ax, ay), (bx, by) = a, b
-    n = math.dist(a, b)
-    ux, uy = (bx - ax) / n, (by - ay) / n
-    ox_, oy_ = uy, -ux  # outward from the CCW square
-    mx, my = (ax + bx) / 2, (ay + by) / 2
-    w, d = min(9.0, n * 0.6), 7.0
-    corners = [(-w / 2, 0.0), (w / 2, 0.0), (w / 2, d), (-w / 2, d)]
-    foot = ccw([(round(mx + ux * s_ + ox_ * t, 2), round(my + uy * s_ + oy_ * t, 2)) for s_, t in corners])
-    return {"id": -int(bz["square_way"]), "kind": "House", "height": round(2 * LEVEL_HEIGHT + PARAPET, 2), "footprint": foot}
-
-
-def storefront(pos, buildings: list) -> dict | None:
+def storefront(pos, buildings: list, toward=None) -> dict | None:
     """The wall nearest `pos`: where on it, and its outward heading (CCW footprints: outward is
-    to the right of each edge)."""
+    to the right of each edge). With `toward`, only walls that face that point (a square)."""
+
+    def faces(a, b) -> bool:
+        if toward is None:
+            return True
+        (ax, ay), (bx, by) = a, b
+        mx, my = (ax + bx) / 2, (ay + by) / 2
+        return (by - ay) * (toward[0] - mx) - (bx - ax) * (toward[1] - my) > 0
+
     best = min(
         (
             (point_segment_distance(pos, a, b), a, b)
@@ -719,7 +771,7 @@ def storefront(pos, buildings: list) -> dict | None:
             if bld["kind"] != "Church"
             for poly in [bld["footprint"]]
             for a, b in zip(poly, poly[1:] + poly[:1])
-            if math.dist(a, b) >= 2.5
+            if math.dist(a, b) >= 2.5 and faces(a, b)
         ),
         key=lambda e: e[0],
         default=None,
@@ -913,14 +965,6 @@ def convert(osm_path: Path, story_path: Path, dem_dir: Path) -> dict:
             b["name"] = name
         buildings.append(b)
 
-    buildings += [
-        b
-        for bz in story["businesses"]
-        if "square_way" in bz
-        for b in [square_shop(bz, [to_local(*p) for p in way_by_id[str(bz["square_way"])][1]], buildings)]
-        if b is not None
-    ]
-
     paths = []
     for wid, tags, pts in ways:
         hw = tags.get("highway")
@@ -972,7 +1016,8 @@ def convert(osm_path: Path, story_path: Path, dem_dir: Path) -> dict:
         if len(poly) >= 3 and any(inside(p) for p in poly)
     ]
     terrain = terrain_grid(rect, land, buildings, paths, piers, areas)
-    paths = [seaward_sidewalks(p, terrain) for p in paths]
+    paths = [seafront(p, terrain) for p in paths]
+    terrain = pave_promenades(terrain, paths)
     elevation = elevation_grid(rect, dem_sampler(dem_dir))
     buildings = [seat_building(b, elevation) for b in buildings]
 
@@ -1007,15 +1052,10 @@ def convert(osm_path: Path, story_path: Path, dem_dir: Path) -> dict:
     ]
     home = story["home"]
 
-    def business_pos(bz) -> tuple[float, float]:
-        if "street_way" in bz:
-            _, pts = way_by_id[str(bz["street_way"])]
-            return along_way([to_local(*p) for p in pts], bz["along"])
-        return to_local(bz["lat"], bz["lon"])
-
     businesses = []
     for bz in story["businesses"]:
-        front = storefront(business_pos(bz), buildings)
+        toward = to_local(*bz["faces"]) if "faces" in bz else None
+        front = storefront(to_local(bz["lat"], bz["lon"]), buildings, toward)
         if front is None:
             print(f"warning: no building near {bz['name']}; left out")
             continue
@@ -1030,7 +1070,13 @@ def convert(osm_path: Path, story_path: Path, dem_dir: Path) -> dict:
                 "pos": [round(out[0], 2), round(out[1], 2)],
                 "radius": 6,
                 "blurb": bz["blurb"],
-                "business": {"kind": bz["kind"], "located": bz["located"], "colour": bz["colour"], "front": front},
+                "business": {
+                    "kind": bz["kind"],
+                    "located": bz["located"],
+                    "colour": bz["colour"],
+                    "front": front,
+                    **({"furniture": bz["furniture"]} if "furniture" in bz else {}),
+                },
             }
         )
     places += businesses
@@ -1049,6 +1095,7 @@ def convert(osm_path: Path, story_path: Path, dem_dir: Path) -> dict:
         "trees": trees,
         "paths": paths,
         "piers": piers,
+        "seawalls": seawalls([to_local(*p) for p in coast], paths, piers),
         "places": places,
         "people": people,
         "spawn": {

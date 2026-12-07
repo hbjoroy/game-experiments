@@ -70,7 +70,7 @@ curl -o assets/source/dem/terrarium-15-18673-12744.png https://s3.amazonaws.com/
 - `web/src` — three.js client: `render/town.ts` (meshes from world.json), `render/ground.ts` (land
   surface with cover blending), `render/vegetation.ts` (bushes, stones, pines, olives, palms, tamarisks), `render/businesses.ts`
   (storefronts of real businesses), `render/streets.ts` (paving, kerbs, markings,
-  stairs), `render/shore.ts` (seafront boulders), `render/scans.ts` (photo-scan textures), `render/environment.ts`
+  stairs), `render/shore.ts` (seafront boulders, quay walls), `render/seafront.ts` (promenade bollards and lamps), `render/scans.ts` (photo-scan textures), `render/environment.ts`
   (sky, sun, sea), `render/character.ts` (procedural people), `render/textures.ts` (procedural
   textures), `camera.ts`, `input.ts`, `hud.ts`, `main.ts`
 
@@ -156,7 +156,20 @@ curl -o assets/source/dem/terrarium-15-18673-12744.png https://s3.amazonaws.com/
   The converter puts each storefront on the building wall nearest its public position. Props (tables,
   barrels, rental cars, racks) are visual only. Where only the street is public (Micro Cafe, Polos Shop) the
   shop stands along that street's OSM way. OSM has no buildings round Zoodochou Pigis square yet, so the
-  converter adds one plain two-storey house on its edge for Cava Tassos (id = minus the square's way id).
+  converter adds one plain two-storey house on its edge for Cava Tassos (superseded the same day, below).
+
+- 2026-12-07 — **Harbour front from photos** (supplied by the project owner, not committed; taken north of the
+  ferry quay by the little church of Agios Nikolaos). Palms stand on the *town* side of the seafront road, not
+  the sea side. The sea side is a promenade: kerb, tactile strip and a band of sawn marble slabs (`seafront` in
+  the converter gives each path a `promenade` side), white marble bollards every 3.2 m and black cast-iron
+  lamps every 16 m (`render/seafront.ts`, visual only). Flags run out to a low stone quay wall with a marble
+  cap: the converter paves scrub/grass between promenade and sea and emits `seawalls`, the coastline
+  stretches beside a promenade within 220 m of a pier. Boulders stay on the rest of the shore.
+- 2026-12-07 — **Business positions corrected** from the same person's map marks: Cava Tassos's shop is on the
+  harbour road (Christou Konstantopoulou) beside Zoumis, not on Zoodochou Pigis square (that is its office),
+  so the generated building is gone; Polos Shop is on Market Street by Dodoni; Mikro Cafe is on the little
+  square with the fountain at the top of V. Gravari, facing it (`faces` in story.json picks the wall), with its
+  real look: teal chairs, black tables, a brown glazed door in a turquoise frame, no awning (`furniture`).
 
 ## Businesses
 
@@ -167,17 +180,17 @@ sign colours are the game's own, not the businesses' branding.
 | Business | Kind | Position from | Accuracy |
 |---|---|---|---|
 | Little Green Rocket | restaurant | OSM node 5064390126 (Nominatim) | map node |
-| Cava Tassos | wine & spirits | business directories (vrisko.gr, xo.gr): Zoodochou Pigis square, OSM way 652292305 | square; building generated |
+| Cava Tassos | wine & spirits | marked on the map by someone who knows the town: harbour road beside Zoumis (the directories' Zoodochou Pigis square address is the office) | reported |
 | Acropolis Car Rental | car rental | OSM node 9720608717 ("Akropolis") | map node |
 | Nemobar | bar | OSM node 4309097169 | map node |
 | Hops & Colors | craft-beer bar | OSM node 8871388265 | map node |
-| Micro Cafe (Mikro) | café | HappyCow (moved from Market Street) and Spinach (Navarchou V. Gravari): OSM way 488061135, halfway | street only |
-| Polos Shop | shop | Polos Group's own site: "the heart of Parikia Market street" (G. Gravari, OSM way 232446500, 45% along) | street only |
+| Mikro Cafe | café | marked on the map and photographed by someone who knows the town: the fountain square at the top of V. Gravari (HappyCow: moved from Market Street) | reported |
+| Polos Shop | shop | marked on the map by someone who knows the town: Market Street by Dodoni (Polos Group's own site: "the heart of Parikia Market street") | reported |
 | Polos Tours | travel agency | OSM node 6044579027 | map node |
 | Vanilla | ice cream | OSM node 6813097685 | map node |
 
-To add one, append it to `businesses` in `assets/source/story.json` (OSM node lat/lon, or `street_way` + `along`,
-or `square_way`) and re-run the converter.
+To add one, append it to `businesses` in `assets/source/story.json` (lat/lon of its door, optional `faces` lat/lon
+to pick the wall facing a square, optional `furniture` colours) and re-run the converter.
 
 ## Street reference
 
@@ -192,7 +205,8 @@ Akti Poseidonos), `20230506_Paros315.jpg` (paved terrace). What they show, and w
 - External stairs and steps: whitewashed treads and nosings → stair geometry with lime nosings.
 - Port road and squares: asphalt beside flag pavements; Agios Nikolaos square is flags with white joints.
 - Seafront: pale asphalt road, parking strip, palms and a bank of white boulders above the water → `shore.ts`,
-  seafront palms and beach tamarisks.
+  seafront palms and beach tamarisks. North of the ferry quay (owner's photos): palms on the town side, a marble
+  promenade with bollards and lamps on the sea side, and a stone quay wall → `seafront.ts`, `seawalls`.
 - Side streets: patched concrete → `concrete` texture.
 
 Textures: CC0 from [Poly Haven](https://polyhaven.com) — Stone Tiles 02 (Charlotte Baglioni), Asphalt 04
@@ -218,7 +232,8 @@ given anyway.
 ## Ideas / next steps
 
 - Bake textures offline (or in a worker): they take about 2 s on the main thread at startup.
-- Parked cars and scooters along the seafront; the whitewashed base
+- Parked cars, quads and buggies along the seafront; the kiosk with red umbrellas by Agios Nikolaos; grey
+  (not lime) joints for the promenade flags; the whitewashed base
   strip on house walls; drainage channels down the middle of some lanes.
 - Pavements and kerbs in core (stand on them, step up) once the rules know about paths.
 - Fishing boats (caïques) in the marina, bougainvillea, cats.
