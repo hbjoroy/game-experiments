@@ -1,0 +1,367 @@
+"""Parikia's houses as Blender-built models: assets/export/models/town.glb.
+
+Run headless (Blender 4.2 LTS):
+
+  blender -b -P assets/scripts/blender_town.py -- assets/export/world.json assets/export/models
+
+Reads the converter's world.json (footprints, base and roof heights, elevation) and writes:
+
+- town.glb: per 128 m tile, one mesh of house bodies: walls from just below the street up to the
+  roof, with a slightly darker band at the foot (splashed, re-limed plinth), a low rounded parapet
+  lip above the roof, a few chimneys, and every hard edge bevelled so corners read as
+  hand-plastered, not cut;
+- props.glb: one window (frame, two-leaf shutters, marble sill) and one door (frame, leaf, marble
+  step), which the client instances at every slot (thousands of them: one model each keeps the
+  download small). Origins: the window's centre on the wall face, the door's threshold; outward
+  is -Y here, +Z in the client.
+
+Ambient occlusion is baked with Cycles into the vertex colour (COLOR_0) against the buildings and a
+temporary ground made from the elevation grid, so corners, the foot of walls, recesses under the
+parapet and around windows darken softly. The web client multiplies its own plaster, stone and
+shutter materials (looked up by the material names here) by that colour.
+
+Coordinates: core's x east, y north, z up are Blender's axes; the glTF exporter's +Y-up conversion
+then gives exactly the client's (x, z, -y).
+"""
+
+from __future__ import annotations
+
+import base64
+import json
+import math
+import struct
+import sys
+from pathlib import Path
+
+import bmesh
+import bpy
+from mathutils import Matrix, Vector
+
+TILE = 128.0
+LEVEL = 3.1
+WALL_STEP = 3.0  # max wall segment length, for vertex AO resolution
+LIP = 0.28  # parapet lip above the roof (the rules stand you on the roof at `top`)
+PARAPET_WIDTH = 0.2
+BURY = 0.6  # walls start this far below the street so slopes never show a gap
+PLINTH = 0.35
+BEVEL = 0.07
+AO_DISTANCE = 1.6
+AO_SAMPLES = 24
+AO_STRENGTH = 0.6  # how much of the baked occlusion survives
+
+# Material slots, in order. Names are what the web client looks up.
+MATERIALS = ["Plaster", "PlasterBase", "Roof", "Stone", "Trim", "Marble", "Reveal"] + [f"Shutter{i}" for i in range(6)]
+SLOT = {name: i for i, name in enumerate(MATERIALS)}
+SHUTTER_COUNT = 6
+
+
+def frac_hash(n: float) -> float:
+    """The client's `hash` (town.ts): keeps shutter colours where they were."""
+    h = math.sin(n * 12.9898) * 43758.5453
+    return h - math.floor(h)
+
+
+# --- input -----------------------------------------------------------------------------------
+
+
+def height_field(e: dict):
+    raw = base64.b64decode(e["data"])
+    values = struct.unpack(f"<{e['cols'] * e['rows']}H", raw)
+    heights = [e["offset"] + e["scale"] * v for v in values]
+    cols, rows, cell, (ox, oy) = e["cols"], e["rows"], e["cell"], e["origin"]
+
+    def node(c: int, r: int) -> float:
+        return heights[r * cols + c]
+
+    def height(x: float, y: float) -> float:
+        fx = max(0.0, (x - ox) / cell)
+        fy = max(0.0, (y - oy) / cell)
+        col = min(int(math.floor(fx)), cols - 2)
+        row = min(int(math.floor(fy)), rows - 2)
+        tx = min(1.0, max(0.0, fx - col))
+        ty = min(1.0, max(0.0, fy - row))
+        south = node(col, row) + (node(col + 1, row) - node(col, row)) * tx
+        north = node(col, row + 1) + (node(col + 1, row + 1) - node(col, row + 1)) * tx
+        return south + (north - south) * ty
+
+    return height
+
+
+# --- geometry helpers ------------------------------------------------------------------------
+
+
+def densify(fp: list) -> list:
+    """Footprint ring with extra points so no wall segment is longer than WALL_STEP. Each point
+    carries its distance along the ring (for UVs)."""
+    out, along = [], 0.0
+    for i, a in enumerate(fp):
+        b = fp[(i + 1) % len(fp)]
+        n = max(1, math.ceil(math.dist(a, b) / WALL_STEP))
+        for k in range(n):
+            t = k / n
+            out.append(((a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t), along + math.dist(a, b) * t))
+        along += math.dist(a, b)
+    return out
+
+
+def box(bm: bmesh.types.BMesh, matrix: Matrix, size: tuple, slot: int) -> None:
+    """An axis box of `size` (x along the wall, y out of it, z up) placed by `matrix`."""
+    geom = bmesh.ops.create_cube(bm, size=1.0, matrix=matrix @ Matrix.Diagonal((*size, 1.0)), calc_uvs=True)
+    faces = {f for v in geom["verts"] for f in v.link_faces}
+    for f in faces:
+        f.material_index = slot
+
+
+def wall_frame(a, c, t: float, z: float, out: float) -> Matrix:
+    """Local frame on the wall a→c at fraction t: x along the wall, y outward, z up."""
+    dx, dy = c[0] - a[0], c[1] - a[1]
+    n = math.hypot(dx, dy) or 1.0
+    ux, uy = dx / n, dy / n
+    ox, oy = uy, -ux  # outward for a CCW footprint
+    px, py = a[0] + dx * t + ox * out, a[1] + dy * t + oy * out
+    return Matrix(((ux, ox, 0, px), (uy, oy, 0, py), (0, 0, 1, z), (0, 0, 0, 1)))
+
+
+# --- houses ----------------------------------------------------------------------------------
+
+
+def add_body(bm: bmesh.types.BMesh, uv, b: dict, height) -> None:
+    fp = [tuple(p) for p in b["footprint"]]
+    ring = densify(fp)
+    base, top = b["base"], b["top"]
+    stone = b["kind"] == "Castle"
+    ground = [min(max(height(*p), base), top - 1.2) for p, _ in ring]
+    low = min(ground)
+    upper = max(1, math.ceil((top - (low + 1.0)) / 2.2))
+    has_lip = not stone and abs(signed_area(fp)) > 12.0
+    roof_z = top + (LIP if has_lip else 0.0)
+
+    def levels(g: float) -> list:
+        return [base - BURY, g + PLINTH, g + 1.0] + [g + 1.0 + (roof_z - g - 1.0) * k / upper for k in range(1, upper + 1)]
+
+    columns = [[bm.verts.new((p[0], p[1], z)) for z in levels(g)] for (p, _), g in zip(ring, ground)]
+    n = len(ring)
+    for i in range(n):
+        j = (i + 1) % n
+        u0 = ring[i][1] / 3.0
+        u1 = (ring[i][1] + math.dist(ring[i][0], ring[j][0])) / 3.0
+        for k in range(len(columns[i]) - 1):
+            f = bm.faces.new((columns[i][k], columns[j][k], columns[j][k + 1], columns[i][k + 1]))
+            f.material_index = SLOT["Stone"] if stone else SLOT["PlasterBase"] if k == 0 else SLOT["Plaster"]
+            for loop, uu, vz in zip(f.loops, (u0, u1, u1, u0), (columns[i][k], columns[j][k], columns[j][k + 1], columns[i][k + 1])):
+                loop[uv].uv = (uu, vz.co.z / 3.0)
+
+    top_face = bm.faces.new([col[-1] for col in columns])
+    roof_faces = [top_face]
+    if has_lip:
+        # A flat-topped lip PARAPET_WIDTH wide, then the roof deck LIP lower, at `top`.
+        ring_faces = bmesh.ops.inset_region(bm, faces=[top_face], thickness=PARAPET_WIDTH, depth=0.0)["faces"]
+        inner = bmesh.ops.inset_region(bm, faces=[top_face], thickness=0.015, depth=0.0)["faces"]
+        for v in top_face.verts:
+            v.co.z = top
+        for f in ring_faces + inner:
+            f.material_index = SLOT["Stone"] if stone else SLOT["Plaster"]
+    for f in roof_faces:
+        f.material_index = SLOT["Stone"] if stone else SLOT["Roof"]
+    for f in [top_face] + (ring_faces + inner if has_lip else []):
+        for loop in f.loops:
+            loop[uv].uv = (loop.vert.co.x / 3.0, loop.vert.co.y / 3.0)
+
+    # Chimneys on some houses: a small boxy stack near a roof corner (Cycladic chimneys are plain
+    # plastered boxes with a slab on top).
+    if b["kind"] == "House" and frac_hash(b["id"] * 3.7) < 0.35 and abs(signed_area(fp)) > 25.0:
+        cx, cy = centroid(fp)
+        corner = fp[int(frac_hash(b["id"] * 5.1) * len(fp)) % len(fp)]
+        px, py = cx + (corner[0] - cx) * 0.6, cy + (corner[1] - cy) * 0.6
+        m = Matrix.Translation((px, py, top + 0.45))
+        box(bm, m, (0.55, 0.45, 0.9), SLOT["Plaster"])
+        box(bm, Matrix.Translation((px, py, top + 0.95)), (0.75, 0.65, 0.08), SLOT["Plaster"])
+
+
+def window_model(bm: bmesh.types.BMesh) -> None:
+    """Centred on the opening, wall face at y = 0, outward -y."""
+    out = Matrix.Diagonal((1.0, -1.0, 1.0, 1.0))  # build facing +y, mirror to face -y
+    for x in (-0.47, 0.47):
+        box(bm, out @ Matrix.Translation((x, 0.03, 0)), (0.08, 0.08, 1.3), SLOT["Trim"])
+    box(bm, out @ Matrix.Translation((0, 0.03, 0.63)), (1.02, 0.08, 0.1), SLOT["Trim"])
+    box(bm, out @ Matrix.Translation((0, 0.07, -0.66)), (1.12, 0.16, 0.06), SLOT["Marble"])
+    box(bm, out @ Matrix.Translation((0, 0.005, 0)), (0.9, 0.01, 1.2), SLOT["Reveal"])  # dark reveal behind
+    for x in (-0.215, 0.215):
+        box(bm, out @ Matrix.Translation((x, 0.03, 0)), (0.41, 0.05, 1.12), SLOT["Shutter0"])
+        # Three planks' worth of grooves: thin raised battens across each leaf.
+        for z in (-0.4, 0.0, 0.4):
+            box(bm, out @ Matrix.Translation((x, 0.058, z)), (0.37, 0.012, 0.06), SLOT["Shutter0"])
+
+
+def door_model(bm: bmesh.types.BMesh) -> None:
+    """Origin at the threshold on the wall face, outward -y."""
+    out = Matrix.Diagonal((1.0, -1.0, 1.0, 1.0))
+    for x in (-0.56, 0.56):
+        box(bm, out @ Matrix.Translation((x, 0.03, 1.12)), (0.1, 0.08, 2.24), SLOT["Trim"])
+    box(bm, out @ Matrix.Translation((0, 0.03, 2.26)), (1.22, 0.08, 0.12), SLOT["Trim"])
+    box(bm, out @ Matrix.Translation((0, 0.02, 1.05)), (1.0, 0.05, 2.1), SLOT["Shutter0"])
+    for z in (0.5, 1.6):
+        box(bm, out @ Matrix.Translation((0, 0.05, z)), (0.86, 0.012, 0.6), SLOT["Shutter0"])
+    box(bm, out @ Matrix.Translation((0, 0.2, 0.06)), (1.3, 0.42, 0.14), SLOT["Marble"])
+
+
+def signed_area(poly: list) -> float:
+    return sum(p[0] * q[1] - q[0] * p[1] for p, q in zip(poly, poly[1:] + poly[:1])) / 2.0
+
+
+def centroid(poly: list) -> tuple:
+    return (sum(p[0] for p in poly) / len(poly), sum(p[1] for p in poly) / len(poly))
+
+
+# --- scene -----------------------------------------------------------------------------------
+
+
+def materials() -> list:
+    def make(name: str) -> bpy.types.Material:
+        m = bpy.data.materials.new(name)
+        m.use_nodes = True
+        return m
+
+    return [make(n) for n in MATERIALS]
+
+
+def mesh_object(name: str, bm: bmesh.types.BMesh, mats: list) -> bpy.types.Object:
+    me = bpy.data.meshes.new(name)
+    bm.to_mesh(me)
+    bm.free()
+    for m in mats:
+        me.materials.append(m)
+    ob = bpy.data.objects.new(name, me)
+    bpy.context.collection.objects.link(ob)
+    return ob
+
+
+def finish(ob: bpy.types.Object, bevel: bool) -> None:
+    """Bevel hard edges, shade smooth by angle, and apply, so the AO bake sees the final mesh."""
+    bpy.context.view_layer.objects.active = ob
+    for o in bpy.context.selected_objects:
+        o.select_set(False)
+    ob.select_set(True)
+    if bevel:
+        mod = ob.modifiers.new("bevel", "BEVEL")
+        mod.width = BEVEL
+        mod.segments = 2
+        mod.limit_method = "ANGLE"
+        mod.angle_limit = math.radians(35)
+        mod.use_clamp_overlap = True
+        mod.harden_normals = False
+        bpy.ops.object.modifier_apply(modifier=mod.name)
+    bpy.ops.object.shade_smooth_by_angle(angle=math.radians(40))
+    for mod in list(ob.modifiers):
+        bpy.ops.object.modifier_apply(modifier=mod.name)
+
+
+def ground_object(height, bounds: dict) -> bpy.types.Object:
+    """The street surface from the elevation grid, only as an occluder for the AO bake."""
+    bm = bmesh.new()
+    (x0, y0), (x1, y1) = bounds["min"], bounds["max"]
+    step = 4.0
+    nx, ny = int((x1 - x0) / step), int((y1 - y0) / step)
+    verts = [[bm.verts.new((x0 + i * step, y0 + j * step, height(x0 + i * step, y0 + j * step))) for i in range(nx + 1)] for j in range(ny + 1)]
+    for j in range(ny):
+        for i in range(nx):
+            bm.faces.new((verts[j][i], verts[j][i + 1], verts[j + 1][i + 1], verts[j + 1][i]))
+    return mesh_object("ground-occluder", bm, [])
+
+
+def soften(attr) -> None:
+    """Keep the contact shadow but lift the rest: vertices sit only at corners, the wall foot and
+    the roof's edge, so raw per-vertex AO paints whole faces darker than the eye sees them."""
+    raw = [0.0] * (len(attr.data) * 4)
+    attr.data.foreach_get("color", raw)
+    lifted = [v if i % 4 == 3 else 1.0 - AO_STRENGTH * (1.0 - v) for i, v in enumerate(raw)]
+    attr.data.foreach_set("color", lifted)
+
+
+def bake_ao(objects: list) -> None:
+    scene = bpy.context.scene
+    scene.render.engine = "CYCLES"
+    scene.cycles.device = "CPU"
+    scene.cycles.samples = AO_SAMPLES
+    if scene.world is None:
+        scene.world = bpy.data.worlds.new("World")
+    scene.world.light_settings.distance = AO_DISTANCE
+    for ob in objects:
+        # Float colours are stored linear and exported as they are; byte colours are sRGB and the
+        # exporter would darken them a second time on the way to glTF's linear COLOR_0.
+        attr = ob.data.color_attributes.new("ao", "FLOAT_COLOR", "POINT")
+        ob.data.color_attributes.active_color = attr
+        for o in bpy.context.selected_objects:
+            o.select_set(False)
+        ob.select_set(True)
+        bpy.context.view_layer.objects.active = ob
+        bpy.ops.object.bake(type="AO", target="VERTEX_COLORS")
+        soften(attr)
+        print(f"baked {ob.name}: {len(ob.data.vertices)} verts", flush=True)
+
+
+def export(path: Path, objects: list) -> None:
+    for o in bpy.context.scene.objects:
+        o.select_set(o in objects)
+    bpy.ops.export_scene.gltf(
+        filepath=str(path),
+        export_format="GLB",
+        use_selection=True,
+        export_apply=True,
+        export_yup=True,
+        export_vertex_color="ACTIVE",
+        export_normals=True,
+        export_texcoords=True,
+        export_materials="EXPORT",
+    )
+    print(f"wrote {path}: {len(objects)} meshes, {sum(len(o.data.vertices) for o in objects)} vertices", flush=True)
+
+
+def main() -> None:
+    args = sys.argv[sys.argv.index("--") + 1 :]
+    world = json.loads(Path(args[0]).read_text(encoding="utf-8"))
+    out = Path(args[1])
+    out.mkdir(parents=True, exist_ok=True)
+
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    height = height_field(world["elevation"])
+    mats = materials()
+
+    tiles: dict = {}
+    for b in world["buildings"]:
+        if b["kind"] == "Windmill":
+            continue
+        cx, cy = centroid(b["footprint"])
+        tiles.setdefault((math.floor(cx / TILE), math.floor(cy / TILE)), []).append(b)
+
+    houses = []
+    for (i, j), group in sorted(tiles.items()):
+        bm = bmesh.new()
+        uv = bm.loops.layers.uv.new("UVMap")
+        for b in group:
+            add_body(bm, uv, b, height)
+        body = mesh_object(f"houses_{i}_{j}", bm, mats)
+        finish(body, bevel=True)
+        houses.append(body)
+
+    props = []
+    for name, build in (("Window", window_model), ("Door", door_model)):
+        bm = bmesh.new()
+        bm.loops.layers.uv.new("UVMap")
+        build(bm)
+        ob = mesh_object(name, bm, mats)
+        finish(ob, bevel=False)
+        props.append(ob)
+
+    ground = ground_object(height, world["bounds"])
+    bake_ao(houses)
+    bpy.data.objects.remove(ground)
+    # Windows and doors are small overlapping boxes: per-vertex AO would only blacken the faces
+    # that touch; their dark reveal does the shading instead.
+
+    export(out / "town.glb", houses)
+    export(out / "props.glb", props)
+
+
+if __name__ == "__main__":
+    main()

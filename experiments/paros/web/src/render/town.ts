@@ -1,15 +1,16 @@
-// Builds Parikia's meshes from world.json: ground, streets, whitewashed houses with painted
-// shutters and doors, churches, the harbour windmill and the piers.
+// Builds Parikia's meshes from world.json and the Blender models (models.ts): ground, streets,
+// whitewashed houses with painted shutters and doors, churches, the harbour windmill and the piers.
 
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import { PIER_TOP, type Building, type Path, type Pier, type Terrain, type Vec2, type WorldData } from "../types";
+import { PIER_TOP, type Building, type Pier, type Terrain, type Vec2, type WorldData } from "../types";
 import { groundMesh } from "./ground";
 import { businesses } from "./businesses";
 import { seafront } from "./seafront";
 import { shore } from "./shore";
 import { streets } from "./streets";
 import { vegetation } from "./vegetation";
+import type { Models, Parts } from "./models";
 import { heightField, type HeightField } from "./terrain";
 import { masonry, plaster, shutters } from "./textures";
 
@@ -44,63 +45,6 @@ export const decodeTerrain = (t: Terrain): Uint8Array =>
 
 // --- buildings ---------------------------------------------------------------------------------
 
-type Shell = { readonly walls: THREE.BufferGeometry; readonly roof: THREE.BufferGeometry };
-
-const shell = (b: Building): Shell => {
-  const base = b.base;
-  const fp = b.footprint;
-  const edges = fp.map((a, i) => [a, fp[(i + 1) % fp.length] ?? a] as const);
-  const lengths = edges.map(([a, c]) => Math.hypot(c[0] - a[0], c[1] - a[1]));
-  const starts = lengths.map((_, i) => lengths.slice(0, i).reduce((s, l) => s + l, 0));
-  const wallPos = edges.flatMap(([a, c]) => {
-    const q = [
-      [a[0], base, -a[1]],
-      [c[0], base, -c[1]],
-      [c[0], b.top, -c[1]],
-      [a[0], b.top, -a[1]],
-    ] as const;
-    return [q[0], q[1], q[2], q[0], q[2], q[3]].flat();
-  });
-  const wallUv = edges.flatMap((_, i) => {
-    const u0 = (starts[i] ?? 0) / 3;
-    const u1 = u0 + (lengths[i] ?? 0) / 3;
-    const v0 = base / 3;
-    const v1 = b.top / 3;
-    return [u0, v0, u1, v0, u1, v1, u0, v0, u1, v1, u0, v1];
-  });
-  const wallNormal = edges.flatMap(([a, c], i) => {
-    const len = lengths[i] || 1;
-    const n = [(c[1] - a[1]) / len, 0, (c[0] - a[0]) / len];
-    return [n, n, n, n, n, n].flat();
-  });
-  const walls = new THREE.BufferGeometry();
-  walls.setAttribute("position", new THREE.Float32BufferAttribute(wallPos, 3));
-  walls.setAttribute("uv", new THREE.Float32BufferAttribute(wallUv, 2));
-  walls.setAttribute("normal", new THREE.Float32BufferAttribute(wallNormal, 3));
-
-  const contour = fp.map(([x, y]) => new THREE.Vector2(x, y));
-  const faces = THREE.ShapeUtils.triangulateShape(contour, []);
-  const roofPos = faces.flatMap((face) => {
-    const [i, j, k] = face;
-    const p = [fp[i ?? 0], fp[j ?? 0], fp[k ?? 0]].map((v) => v ?? [0, 0]);
-    const [a, c, d] = p as [Vec2, Vec2, Vec2];
-    const up = (c[0] - a[0]) * (d[1] - a[1]) - (c[1] - a[1]) * (d[0] - a[0]) > 0;
-    const tri = up ? [a, c, d] : [a, d, c];
-    return tri.flatMap(([x, y]) => [x, b.top, -y]);
-  });
-  const roof = new THREE.BufferGeometry();
-  roof.setAttribute("position", new THREE.Float32BufferAttribute(roofPos, 3));
-  roof.setAttribute(
-    "uv",
-    new THREE.Float32BufferAttribute(
-      roofPos.flatMap((v, i) => (i % 3 === 0 ? [v / 3] : i % 3 === 2 ? [-v / 3] : [])),
-      2,
-    ),
-  );
-  roof.setAttribute("normal", new THREE.Float32BufferAttribute(roofPos.map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
-  return { walls, roof };
-};
-
 type Opening = { readonly matrix: THREE.Matrix4; readonly colour: THREE.Color };
 
 /** Shutters and doors along the walls of a house. */
@@ -117,7 +61,7 @@ const openings = (b: Building, height: HeightField): { readonly windows: readonl
     const dy = c[1] - a[1];
     const len = Math.hypot(dx, dy) || 1;
     const outward = new THREE.Vector3(dy / len, 0, dx / len);
-    const at = toThree(a[0] + dx * t, a[1] + dy * t, z).addScaledVector(outward, 0.04);
+    const at = toThree(a[0] + dx * t, a[1] + dy * t, z);
     const yaw = Math.atan2(outward.x, outward.z);
     return new THREE.Matrix4().compose(at, new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw), new THREE.Vector3(1, 1, 1));
   };
@@ -132,7 +76,8 @@ const openings = (b: Building, height: HeightField): { readonly windows: readonl
     });
   });
   const doorSlot = slots.findIndex((s) => s.e === longest);
-  const doors = doorSlot >= 0 ? [slots[doorSlot]].flatMap((s) => (s ? [{ matrix: place(s.a, s.c, s.t, s.ground + 1.05), colour }] : [])) : [];
+  // The door model's origin is its threshold, the window's the middle of the opening.
+  const doors = doorSlot >= 0 ? [slots[doorSlot]].flatMap((s) => (s ? [{ matrix: place(s.a, s.c, s.t, s.ground), colour }] : [])) : [];
   const windows = slots.flatMap((s, si) => {
     const floors = Math.max(1, Math.round((b.top - s.ground - 0.45) / LEVEL));
     return Array.from({ length: floors }, (_, f) => f).flatMap((f) => {
@@ -143,17 +88,22 @@ const openings = (b: Building, height: HeightField): { readonly windows: readonl
   return { windows, doors };
 };
 
-const instanced = (geometry: THREE.BufferGeometry, material: THREE.Material, items: readonly Opening[]): THREE.InstancedMesh => {
-  const mesh = new THREE.InstancedMesh(geometry, material, Math.max(1, items.length));
-  items.forEach((it, i) => {
-    mesh.setMatrixAt(i, it.matrix);
-    mesh.setColorAt(i, it.colour);
+/** A Blender model at every opening: one instanced mesh per material; only shutters take the
+ * house's colour. */
+const instancedParts = (parts: Parts, material: (name: string) => THREE.Material, items: readonly Opening[]): THREE.InstancedMesh[] =>
+  [...parts].map(([name, geometry]) => {
+    const mesh = new THREE.InstancedMesh(geometry, material(name), Math.max(1, items.length));
+    const white = new THREE.Color(1, 1, 1);
+    items.forEach((it, i) => {
+      mesh.setMatrixAt(i, it.matrix);
+      mesh.setColorAt(i, name.startsWith("Shutter") ? it.colour : white);
+    });
+    mesh.count = items.length;
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    mesh.computeBoundingSphere();
+    return mesh;
   });
-  mesh.count = items.length;
-  mesh.castShadow = true;
-  mesh.receiveShadow = true;
-  return mesh;
-};
 
 const centroid = (fp: readonly Vec2[]): Vec2 => [
   fp.reduce((s, p) => s + p[0], 0) / fp.length,
@@ -259,7 +209,7 @@ const pierGeometry = (pier: Pier): THREE.BufferGeometry | null => {
 const surfaceMaterial = (s: { readonly map: THREE.Texture; readonly bump: THREE.Texture }, opts: THREE.MeshStandardMaterialParameters): THREE.MeshStandardMaterial =>
   new THREE.MeshStandardMaterial({ map: s.map, bumpMap: s.bump, bumpScale: 1.5, ...opts });
 
-export const buildTown = (world: WorldData): Town => {
+export const buildTown = (world: WorldData, models: Models): Town => {
   const group = new THREE.Group();
   const cells = decodeTerrain(world.terrain);
   const height = heightField(world.elevation);
@@ -267,31 +217,41 @@ export const buildTown = (world: WorldData): Town => {
   const ground = groundMesh(world.terrain, cells, height);
   const whitewash = plaster();
   const wallMat = surfaceMaterial(whitewash, { roughness: 0.92, bumpScale: 2 });
-  const roofMat = surfaceMaterial(whitewash, { roughness: 0.95, color: 0xecebe6 });
-  const stoneMat = surfaceMaterial(masonry(), { roughness: 0.9, bumpScale: 3 });
   const domeBlue = new THREE.MeshStandardMaterial({ color: 0x2a5ea8, roughness: 0.55 });
   const domeWhite = surfaceMaterial(whitewash, { roughness: 0.9 });
   const concrete = new THREE.MeshStandardMaterial({ color: 0xb8b4aa, roughness: 0.95 });
 
-  const houses = world.buildings.filter((b) => b.kind !== "Windmill");
-  const shells = houses.map((b) => ({ b, s: shell(b) }));
-  const meshOf = (geometries: THREE.BufferGeometry[], material: THREE.Material): THREE.Mesh | null => {
-    const merged = geometries.length > 0 ? mergeGeometries(geometries) : null;
-    if (!merged) return null;
-    const mesh = new THREE.Mesh(merged, material);
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
-    return mesh;
+  // House bodies come from Blender with ambient occlusion baked into the vertex colours; the
+  // materials here (by the names Blender gave them) multiply by it.
+  const ao = { vertexColors: true } as const;
+  const bodyMaterials: Readonly<Record<string, THREE.Material>> = {
+    Plaster: surfaceMaterial(whitewash, { ...ao, roughness: 0.92, bumpScale: 2 }),
+    // The foot of the wall: splashed and re-limed, a shade greyer.
+    PlasterBase: surfaceMaterial(whitewash, { ...ao, roughness: 0.95, bumpScale: 2.5, color: 0xdcd8cf }),
+    // A roof's only vertices sit against its parapet, so baked AO would grey the whole deck;
+    // the screen-space pass (post.ts) shades the parapet's foot instead.
+    Roof: surfaceMaterial(whitewash, { roughness: 0.95, color: 0xecebe6 }),
+    Stone: surfaceMaterial(masonry(), { ...ao, roughness: 0.9, bumpScale: 3 }),
   };
-  const whiteWalls = meshOf(shells.filter(({ b }) => b.kind !== "Castle").map(({ s }) => s.walls), wallMat);
-  const stoneWalls = meshOf(shells.filter(({ b }) => b.kind === "Castle").map(({ s }) => s.walls), stoneMat);
-  const roofs = meshOf(shells.map(({ s }) => s.roof), roofMat);
-  const solids = [whiteWalls, stoneWalls, roofs].flatMap((m) => (m ? [m] : []));
+  const solids = models.houses.map((m) => {
+    m.material = bodyMaterials[m.name] ?? bodyMaterials["Plaster"] ?? wallMat;
+    m.castShadow = true;
+    m.receiveShadow = true;
+    return m;
+  });
 
+  const houses = world.buildings.filter((b) => b.kind !== "Windmill");
   const allOpenings = houses.filter((b) => b.kind === "House").map((b) => openings(b, height));
-  const shutterMat = new THREE.MeshStandardMaterial({ map: shutters(), roughness: 0.6 });
-  const windows = instanced(new THREE.BoxGeometry(0.85, 1.15, 0.07), shutterMat, allOpenings.flatMap((o) => o.windows));
-  const doors = instanced(new THREE.BoxGeometry(1.0, 2.1, 0.07), shutterMat, allOpenings.flatMap((o) => o.doors));
+  const propMaterials: Readonly<Record<string, THREE.Material>> = {
+    Trim: new THREE.MeshStandardMaterial({ color: 0xf3f1ea, roughness: 0.85 }),
+    Marble: new THREE.MeshStandardMaterial({ color: 0xe4e2dc, roughness: 0.45 }),
+    Reveal: new THREE.MeshStandardMaterial({ color: 0x1c1b1a, roughness: 0.9 }),
+    Shutter: new THREE.MeshStandardMaterial({ map: shutters(), roughness: 0.6 }),
+  };
+  const propMaterial = (name: string): THREE.Material =>
+    propMaterials[name.startsWith("Shutter") ? "Shutter" : name] ?? propMaterials["Trim"] ?? wallMat;
+  const windows = instancedParts(models.window, propMaterial, allOpenings.flatMap((o) => o.windows));
+  const doors = instancedParts(models.door, propMaterial, allOpenings.flatMap((o) => o.doors));
 
   const domes = world.buildings
     .filter((b) => b.kind === "Church")
@@ -308,7 +268,7 @@ export const buildTown = (world: WorldData): Town => {
     return [m];
   });
 
-  group.add(ground, vegetation(world.terrain, cells, height, world.trees), streets(world.paths, height), shore(world.terrain, cells, height, world.piers, world.seawalls), seafront(world.paths, height), businesses(world.places, height), ...solids, windows, doors, ...domes, ...piers, ...mills.map((m) => m.object));
+  group.add(ground, vegetation(world.terrain, cells, height, world.trees), streets(world.paths, height), shore(world.terrain, cells, height, world.piers, world.seawalls), seafront(world.paths, height), businesses(world.places, height), ...solids, ...windows, ...doors, ...domes, ...piers, ...mills.map((m) => m.object));
 
   return {
     group,

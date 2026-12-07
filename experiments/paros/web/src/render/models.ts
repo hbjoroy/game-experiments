@@ -1,0 +1,61 @@
+// Models built in Blender by assets/scripts/blender_town.py: the house bodies (rounded corners,
+// parapet lips, chimneys, baked ambient occlusion in the vertex colours) and one window and one
+// door, which the town instances at every slot. Loaded once, before the town is built.
+
+import * as THREE from "three";
+import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
+import townUrl from "../../../assets/export/models/town.glb?url";
+import propsUrl from "../../../assets/export/models/props.glb?url";
+
+/** A model's meshes by material name (glTF splits a mesh into one primitive per material). */
+export type Parts = ReadonlyMap<string, THREE.BufferGeometry>;
+
+export type Models = {
+  /** House bodies: meshes whose materials are named Plaster, PlasterBase, Roof or Stone. */
+  readonly houses: readonly THREE.Mesh[];
+  readonly window: Parts;
+  readonly door: Parts;
+};
+
+const meshesOf = (root: THREE.Object3D): THREE.Mesh[] => {
+  const out: THREE.Mesh[] = [];
+  root.traverse((o) => {
+    if (o instanceof THREE.Mesh) out.push(o);
+  });
+  return out;
+};
+
+const materialName = (m: THREE.Mesh): string => (Array.isArray(m.material) ? "" : m.material.name);
+
+/** A copy of the geometry with the transform applied. Positions arrive quantised (normalised
+ * 16-bit integers that the node's matrix scales back to metres), so they are widened to floats
+ * first; transforming them in place would clamp every vertex to the unit cube. */
+const placed = (geometry: THREE.BufferGeometry, matrix: THREE.Matrix4): THREE.BufferGeometry => {
+  const g = geometry.clone();
+  const p = g.getAttribute("position");
+  const floats = Float32Array.from({ length: p.count * p.itemSize }, (_, i) => p.getComponent(Math.floor(i / p.itemSize), i % p.itemSize));
+  g.setAttribute("position", new THREE.BufferAttribute(floats, p.itemSize));
+  return g.applyMatrix4(matrix);
+};
+
+/** Geometries of the named node's primitives, in the node's own frame. */
+const parts = (root: THREE.Object3D, name: string): Parts => {
+  const node = root.getObjectByName(name);
+  if (!node) throw new Error(`props.glb has no ${name}`);
+  node.updateMatrixWorld(true);
+  return new Map(meshesOf(node).map((m) => [materialName(m), placed(m.geometry, m.matrixWorld)] as const));
+};
+
+export const loadModels = async (): Promise<Models> => {
+  const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+  const [town, props] = await Promise.all([loader.loadAsync(townUrl), loader.loadAsync(propsUrl)]);
+  town.scene.updateMatrixWorld(true);
+  const houses = meshesOf(town.scene).map((m) => {
+    // Bake each primitive's node transform into its geometry so the mesh can live at the origin.
+    const mesh = new THREE.Mesh(placed(m.geometry, m.matrixWorld), m.material);
+    mesh.name = materialName(m);
+    return mesh;
+  });
+  return { houses, window: parts(props.scene, "Window"), door: parts(props.scene, "Door") };
+};

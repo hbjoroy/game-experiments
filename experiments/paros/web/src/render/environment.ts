@@ -69,7 +69,9 @@ export const buildEnvironment = (renderer: THREE.WebGLRenderer, scene: THREE.Sce
   cam.far = 400;
   cam.updateProjectionMatrix();
   scene.add(sun, sun.target);
-  scene.add(new THREE.HemisphereLight(0xbfd8ff, 0xc8b490, 0.6));
+  // Fill: sky from above, and from below the warm light that sunlit whitewash and paving throw
+  // back into the shade, which is why shaded walls in the Cyclades read cream-grey, not blue.
+  scene.add(new THREE.HemisphereLight(0xd6e4f5, 0xe6d2b0, 0.85));
 
   const water = new Water(new THREE.PlaneGeometry(12000, 12000), {
     textureWidth: 1024,

@@ -43,6 +43,15 @@ To rebuild them (downloads the source scans into an ignored cache; needs Pillow)
 python3 assets/scripts/make_textures.py
 ```
 
+The house models (`assets/export/models/town.glb`, `props.glb`) are committed. Rebuild them after
+regenerating `world.json` (needs Blender 4.2 LTS on PATH and npx; about 20 s):
+
+```bash
+./assets/scripts/build_models.sh
+```
+
+Add `?lite` to the URL to turn off post-processing (corner shading and colour grade) on slow devices.
+
 The elevation tiles are committed in `assets/source/dem/`. To fetch them again (or more tiles after widening the bbox):
 
 ```bash
@@ -59,6 +68,9 @@ curl -o assets/source/dem/terrarium-15-18673-12744.png https://s3.amazonaws.com/
 - `assets/source/dem/` — Terrain Tiles elevation (Terrarium PNGs, zoom 15) covering the bbox
 - `assets/source/story.json` — hand-written places, people and their lines, in real lat/lon
 - `assets/scripts/make_textures.py` — CC0 scans → `assets/export/textures/` (lane flags with lime joints, asphalt, concrete)
+- `assets/scripts/blender_town.py` — world.json → house bodies with bevelled corners, parapet lips, chimneys
+  and baked ambient occlusion (`town.glb`), plus one window and one door model (`props.glb`);
+  `build_models.sh` runs it and compresses the result
 - `assets/scripts/osm_to_world.py` — OSM + story → `assets/export/world.json` (local metres, x east / y north)
 - `crates/core` — pure rules, no I/O:
   - `world.rs` — loads `world.json`: terrain raster (sea / pier / land by cover: paved, scrub, grass, sand, wood), elevation grid (`land_height`), buildings with a spatial index
@@ -67,7 +79,8 @@ curl -o assets/source/dem/terrarium-15-18673-12744.png https://s3.amazonaws.com/
   - `social.rs` — conversations, familiarity (`Stranger → Acquainted → Friend`), discovering places
   - `rules.rs` — `update(&World, State, Event) -> (State, Vec<Effect>)`; `view.rs` — HUD prompt
 - `crates/web` — wasm-bindgen `Game` (owns `World` + `State`, fixed 60 Hz step, render interpolation)
-- `web/src` — three.js client: `render/town.ts` (meshes from world.json), `render/ground.ts` (land
+- `web/src` — three.js client: `render/town.ts` (meshes from world.json and the Blender models),
+  `render/models.ts` (loads the .glb files), `render/post.ts` (GTAO and colour grade), `render/ground.ts` (land
   surface with cover blending), `render/vegetation.ts` (bushes, stones, pines, olives, palms, tamarisks), `render/businesses.ts`
   (storefronts of real businesses), `render/streets.ts` (paving, kerbs, markings,
   stairs), `render/shore.ts` (seafront boulders, quay walls), `render/seafront.ts` (promenade bollards and lamps), `render/scans.ts` (photo-scan textures), `render/environment.ts`
@@ -173,6 +186,22 @@ curl -o assets/source/dem/terrarium-15-18673-12744.png https://s3.amazonaws.com/
   square with the fountain at the top of V. Gravari, facing it (`faces` in story.json picks the wall), with its
   real look: teal chairs, black tables, a brown glazed door in a turquoise frame, no awning (`furniture`).
 
+- 2026-12-07 — **Blender for the houses, post-processing in the browser** (step 1 of making it look less
+  synthetic; a Godot desktop trial is the possible step 2). `assets/scripts/blender_town.py` runs Blender 4.2
+  headless on world.json: house bodies get 7 cm bevelled corners shaded smooth, a plinth band, a parapet lip
+  round flat roofs, chimneys, and ambient occlusion baked by Cycles into vertex colours (against the terrain,
+  so wall feet darken; stored as linear floats and softened, since vertices only sit at corners and edges).
+  Windows and doors are one Blender model each with frame, sill, reveal and shutter leaves, instanced at the
+  same slots as before; only shutters take the house colour. Bodies are grouped per 128 m tile; the client
+  keeps its own textured materials and picks them by the glTF material names. Size: 17 MB raw →
+  4.5 MB with glTF-Transform `meshopt` (quantised, meshopt-compressed; three's `MeshoptDecoder`). Not
+  `optimize`: it merged the look-alike materials and dropped the UVs. Blender and glTF-Transform run only at
+  build time; no new runtime dependency (`GLTFLoader`, `MeshoptDecoder` and the passes ship with three).
+  The browser adds GTAO (screen-space ambient occlusion), a display-space grade (slight saturation, soft
+  S-curve, warm light and neutral shade, vignette) and a warmer hemisphere fill, because shaded whitewash in
+  the Cyclades is lit by light bounced off sunlit walls and reads cream-grey, not blue. About +40% frame
+  cost in software rendering; `?lite` turns it off.
+
 ## Businesses
 
 Real Parikia businesses the game shows, with where their position comes from (checked 2026-12-07; shops move
@@ -233,6 +262,7 @@ given anyway.
 
 ## Ideas / next steps
 
+- Trees and bushes from Blender too (palms with frond cards, olives, pines, tamarisks), loaded like the houses.
 - Bake textures offline (or in a worker): they take about 2 s on the main thread at startup.
 - Parked cars, quads and buggies along the seafront; the kiosk with red umbrellas by Agios Nikolaos; grey
   (not lime) joints for the promenade flags; the whitewashed base
