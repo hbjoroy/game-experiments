@@ -4,8 +4,10 @@
 // stones are scenery you walk through: hashed from the cell index here, the same every visit.
 
 import * as THREE from "three";
-import { mergeGeometries, mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { CELL, type Terrain, type Tree } from "../types";
+import { foliage } from "./foliage";
+import type { Models, Parts } from "./models";
 import type { HeightField } from "./terrain";
 
 type Plant = {
@@ -48,70 +50,6 @@ const blob = (seed: number, detail: number, roughness = 0.4): THREE.BufferGeomet
   return g;
 };
 
-/** A tree: a leaning trunk and a few crown blobs. Returned as (trunk, crown) geometries. */
-/** `trunkRadius` matches core's collision circle per unit of tree size (see the converter). */
-const tree = (crowns: readonly (readonly [number, number, number, number])[], trunkHeight: number, trunkRadius: number, lean: number) => {
-  const trunk = new THREE.CylinderGeometry(trunkRadius * 0.55, trunkRadius, trunkHeight, 7, 1);
-  trunk.translate(0, trunkHeight / 2, 0);
-  trunk.applyMatrix4(new THREE.Matrix4().makeShear(0, 0, lean, 0, 0, 0));
-  const crown = mergeGeometries(
-    crowns.map(([x, y, z, r], i) => blob(i * 13, 2, 0.35).scale(r, r * 0.55, r).translate(x + y * lean, y, z)),
-  );
-  return { trunk, crown: crown ?? new THREE.BufferGeometry() };
-};
-
-/** A palm: a slightly curving, tapering trunk and a head of arching fronds. Trunk radius 1 at
- * the ground per `trunkRadius`, like the other trees. */
-const palm = (height: number, trunkRadius: number) => {
-  const bend = 0.6;
-  const trunk = new THREE.CylinderGeometry(trunkRadius * 0.75, trunkRadius, height, 8, 8);
-  trunk.translate(0, height / 2, 0);
-  const tp = trunk.attributes["position"];
-  if (tp) {
-    for (let i = 0; i < tp.count; i++) {
-      const f = tp.getY(i) / height;
-      // Gentle curve plus the swollen base and the knobbly leaf-scar rings of a date palm.
-      const ring = 1 + 0.06 * Math.sin(tp.getY(i) * 9);
-      tp.setXYZ(i, tp.getX(i) * ring + bend * f * f, tp.getY(i), tp.getZ(i) * ring);
-    }
-  }
-  trunk.computeVertexNormals();
-  const top = new THREE.Vector3(bend, height, 0);
-  const fronds = Array.from({ length: 14 }, (_, i) => {
-    const angle = (i / 14) * Math.PI * 2 + hash(i, 4) * 0.4;
-    const length = 2.6 + hash(i, 5) * 0.9;
-    // Upper fronds rise, lower ones droop: alternate a little.
-    const rise = 0.5 + (i % 3) * 0.25 - hash(i, 6) * 0.2;
-    const along = new THREE.Vector3(Math.cos(angle), 0, Math.sin(angle));
-    const across = new THREE.Vector3(-Math.sin(angle), 0, Math.cos(angle));
-    const steps = 6;
-    const spine = Array.from({ length: steps + 1 }, (_, k) => {
-      const s = (k / steps) * length;
-      return top.clone().addScaledVector(along, s * 0.92).add(new THREE.Vector3(0, s * rise - 0.32 * s * s / length * 1.6, 0));
-    });
-    // Each frond: a strip with a raised midrib (three vertices across), widest a third along.
-    const positions = spine.flatMap((p, k) => {
-      const w = 0.42 * Math.sin(Math.PI * Math.min(1, (k / steps) * 1.15)) + 0.04;
-      const l = p.clone().addScaledVector(across, w).add(new THREE.Vector3(0, -0.12, 0));
-      const r = p.clone().addScaledVector(across, -w).add(new THREE.Vector3(0, -0.12, 0));
-      return [l.x, l.y, l.z, p.x, p.y, p.z, r.x, r.y, r.z];
-    });
-    const index = Array.from({ length: steps }, (_, k) => {
-      const a = k * 3;
-      const b = a + 3;
-      return [a, b, a + 1, a + 1, b, b + 1, a + 1, b + 1, a + 2, a + 2, b + 1, b + 2];
-    }).flat();
-    const g = new THREE.BufferGeometry();
-    g.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
-    g.setIndex(index);
-    return g;
-  });
-  const head = blob(3, 1, 0.3).scale(0.45, 0.5, 0.45).translate(top.x, top.y, top.z);
-  const crown = mergeGeometries([...fronds, head.deleteAttribute("normal")]) ?? new THREE.BufferGeometry();
-  crown.computeVertexNormals();
-  return { trunk, crown };
-};
-
 const tint = (base: number, spread: number, k: number): THREE.Color => {
   const c = new THREE.Color(base);
   const hsl = { h: 0, s: 0, l: 0 };
@@ -143,12 +81,14 @@ const plantsOf = (t: Terrain, cells: Uint8Array, height: HeightField, kind: Kind
   return out;
 };
 
+/** Foliage tints; they multiply the leaf textures (mid-grey), so they run about twice as bright
+ * as the colour seen. */
 const CROWN: Readonly<Record<Tree["kind"], number>> = {
-  Pine: 0x3d5a2c,
-  Olive: 0x7d8a66,
-  Palm: 0x5f7a32,
+  Pine: 0x6f9a4e,
+  Olive: 0xa9b693,
+  Palm: 0x98b058,
   // Tamarisk foliage is fine, scale-like and grey-green: paler than the pines.
-  Tamarisk: 0x84957a,
+  Tamarisk: 0x93a482,
 };
 
 /** A tree from world.json as a plant instance; the trunk geometry has radius 1 at the ground. */
@@ -200,80 +140,48 @@ const detail = (objects: readonly THREE.Object3D[]): THREE.Object3D[] =>
     return o;
   });
 
-export const vegetation = (t: Terrain, cells: Uint8Array, height: HeightField, trees: readonly Tree[]): THREE.Group => {
+export const vegetation = (t: Terrain, cells: Uint8Array, height: HeightField, trees: readonly Tree[], models: Models["trees"]): THREE.Group => {
   const group = new THREE.Group();
   const leaves = new THREE.MeshStandardMaterial({ roughness: 0.95 });
   const rock = new THREE.MeshStandardMaterial({ roughness: 1, flatShading: true });
-  const bark = new THREE.MeshStandardMaterial({ color: 0x5a4636, roughness: 1 });
 
-  // Aleppo pine: a tall bare trunk and a broad, uneven umbrella crown.
-  const pine = tree(
-    [
-      [0, 6.2, 0, 2.6],
-      [1.4, 5.6, 0.6, 1.8],
-      [-1.2, 5.8, -0.8, 1.9],
-      [0.3, 7.0, -0.4, 1.6],
-    ],
-    6.4,
-    0.22,
-    0.12,
-  );
-  // Olive: short gnarled trunk, wide silvery crown.
-  const olive = tree(
-    [
-      [0, 2.7, 0, 1.9],
-      [0.9, 2.4, 0.5, 1.3],
-      [-0.8, 2.5, -0.4, 1.4],
-    ],
-    2.2,
-    0.26,
-    0.25,
-  );
-
-  // Tamarisk: two or three low, leaning stems under a loose, drooping crown of small feathery
-  // clumps, the lowest hanging almost to the sand.
-  const tamariskTree = tree(
-    Array.from({ length: 11 }, (_, i): readonly [number, number, number, number] => {
-      const a = i * 2.4;
-      const reach = i === 0 ? 0 : 0.6 + hash(i, 21) * 1.4;
-      return [Math.cos(a) * reach, 3.0 - reach * 1.05 + hash(i, 22) * 0.4, Math.sin(a) * reach, 0.7 + hash(i, 23) * 0.35];
-    }),
-    2.1,
-    0.2,
-    0.45,
-  );
-  const stems = [0.9, -1.1].map((turn) =>
-    new THREE.CylinderGeometry(0.06, 0.11, 1.9, 6, 1)
-      .translate(0, 0.95, 0)
-      .applyMatrix4(new THREE.Matrix4().makeShear(0, 0, 0.55, 0, 0, 0))
-      .rotateY(turn),
-  );
-  const tamarisk = {
-    trunk: mergeGeometries([tamariskTree.trunk.toNonIndexed(), ...stems.map((g) => g.toNonIndexed())]) ?? tamariskTree.trunk,
-    crown: tamariskTree.crown,
+  // Blender trees (blender_trees.py): bark tubes and leaf cards cut out by the foliage textures.
+  // Vertex colours darken the inside of each crown; instance colours tint each tree.
+  const shaded = { vertexColors: true } as const;
+  const bark = new THREE.MeshStandardMaterial({ ...shaded, color: 0x6a5644, roughness: 1 });
+  const palmBark = new THREE.MeshStandardMaterial({ ...shaded, color: 0x9a8a70, roughness: 1 });
+  const textures = foliage();
+  const card = (map: THREE.Texture): THREE.Material =>
+    new THREE.MeshStandardMaterial({ ...shaded, map, alphaTest: 0.45, side: THREE.DoubleSide, roughness: 0.85 });
+  const cards: Readonly<Record<Tree["kind"], THREE.Material>> = {
+    Pine: card(textures.Pine),
+    Olive: card(textures.Olive),
+    Palm: card(textures.Palm),
+    Tamarisk: card(textures.Tamarisk),
   };
-  const date = palm(6.8, 0.24);
-  const fronds = new THREE.MeshStandardMaterial({ roughness: 0.8, side: THREE.DoubleSide });
-  const palmBark = new THREE.MeshStandardMaterial({ color: 0x8a7a62, roughness: 1 });
+  const material = (kind: Tree["kind"], part: string): THREE.Material =>
+    part === "Bark" ? bark : part === "PalmBark" ? palmBark : cards[kind];
 
   const plant = treePlant(height);
-  const ofKind = (kind: Tree["kind"]) => trees.filter((tr) => tr.kind === kind).map(plant);
-  const pines = ofKind("Pine");
-  const olives = ofKind("Olive");
-  const palms = ofKind("Palm");
-  const tamarisks = ofKind("Tamarisk");
-  const trunks = (plants: readonly Plant[]) => plants.map((p) => ({ ...p, colour: new THREE.Color(1, 1, 1) }));
+  const white = new THREE.Color(1, 1, 1);
+  const forest = (["Pine", "Olive", "Palm", "Tamarisk"] as const).flatMap((kind) => {
+    const variants: readonly Parts[] = models[kind];
+    const plants = trees.map((tr, k) => ({ tr, k })).filter(({ tr }) => tr.kind === kind);
+    return variants.flatMap((parts, v) => {
+      const mine = plants.filter(({ k }) => Math.floor(hash(k, 61) * variants.length) === v).map(({ tr, k }) => plant(tr, k));
+      return mine.length === 0
+        ? []
+        : [...parts].flatMap(([part, geometry]) => {
+            const foliagePart = part === "Leaves" || part === "Frond";
+            const placed = foliagePart ? mine : mine.map((p) => ({ ...p, colour: white }));
+            return instancedTiles(placed, geometry, material(kind, part), true, 0);
+          });
+    });
+  });
   group.add(
     ...detail(instancedTiles(plantsOf(t, cells, height, "bush"), blob(5, 1, 0.3), leaves, false, 0.25)),
     ...detail(instancedTiles(plantsOf(t, cells, height, "stone"), blob(9, 0, 0.5), rock, false, 0.4)),
-    ...instancedTiles(trunks(pines), pine.trunk, bark, true, 0),
-    ...instancedTiles(pines, pine.crown, leaves, true, 0),
-    ...instancedTiles(trunks(olives), olive.trunk, bark, true, 0),
-    ...instancedTiles(olives, olive.crown, leaves, true, 0),
-    ...instancedTiles(trunks(palms), date.trunk, palmBark, true, 0),
-    ...instancedTiles(palms, date.crown, fronds, true, 0),
-    ...instancedTiles(trunks(tamarisks), tamarisk.trunk, bark, true, 0),
-    ...instancedTiles(tamarisks, tamarisk.crown, leaves, true, 0),
+    ...forest,
   );
   return group;
 };

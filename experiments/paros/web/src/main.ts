@@ -7,6 +7,8 @@ import { createHud } from "./hud";
 import { createInput } from "./input";
 import { createCharacter, type Character, type Pose } from "./render/character";
 import { buildEnvironment } from "./render/environment";
+import { loadModels } from "./render/models";
+import { createPost, qualityFrom } from "./render/post";
 import { buildTown, toThree } from "./render/town";
 import type { Effect, Explore, GameEvent, Look, Player, View, WorldData } from "./types";
 import init, { Game } from "./wasm/game";
@@ -60,7 +62,6 @@ const main = async (): Promise<void> => {
     renderer.setSize(w, h);
     rig.resize(w / Math.max(h, 1));
   };
-  window.addEventListener("resize", resize);
   resize();
 
   // Building the town takes a moment: show something first.
@@ -70,7 +71,8 @@ const main = async (): Promise<void> => {
 
   const scene = new THREE.Scene();
   const env = buildEnvironment(renderer, scene);
-  const town = buildTown(world);
+  const models = await loadModels();
+  const town = buildTown(world, models);
   scene.add(town.group);
 
   const player = createCharacter(PLAYER_LOOK);
@@ -82,6 +84,14 @@ const main = async (): Promise<void> => {
     scene.add(c.object);
     return c;
   });
+
+  const post = createPost(renderer, scene, rig.camera, qualityFrom(window.location.search));
+  const resizeAll = (): void => {
+    resize();
+    post.resize(container.clientWidth, container.clientHeight);
+  };
+  window.addEventListener("resize", resizeAll);
+  resizeAll();
 
   // Compile every shader before the first frame instead of stalling inside it.
   await renderer.compileAsync(scene, rig.camera);
@@ -174,7 +184,7 @@ const main = async (): Promise<void> => {
     town.animate(clock);
     env.animate(clock);
     hud.render(view, yaw);
-    renderer.render(scene, rig.camera);
+    post.render();
     requestAnimationFrame(frame);
   };
 
