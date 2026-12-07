@@ -8,12 +8,12 @@ use crate::level::{Level, LevelDef, Theme, parse};
 use crate::levels::LEVELS;
 use crate::model::{
     Button, CRUMBLE_LIFE, Cavern, Controls, DYING_TICKS, Drift, EXTRA_LIFE_EVERY, Effect, Event,
-    JUMP_ARC, JUMP_HEIGHT, Look, Motion, PLAYER_H, PLAYER_W, Phase, Player, Point, Run,
+    JUMP_ARC, JUMP_HEIGHT, Look, Motion, PLAYER_H, PLAYER_W, Patrol, Phase, Player, Point, Run,
     START_LIVES, State, TILE, Tile,
 };
 use crate::physics::{
     Outcome, Rect, guardian_rect, hits_guardian, is_supported, player_rect, step_guardian,
-    step_player, touches_hazard, wear_floor,
+    step_player, tile_at, touches_hazard, wear_floor,
 };
 use crate::rules::{enter, exit_rect, init, update, update_all};
 
@@ -247,6 +247,49 @@ fn every_level_is_completable() {
 }
 
 // ── Movement ────────────────────────────────────────────────────────────────
+
+/// The completability search ignores guardians, so check them separately: somewhere along its
+/// patrol, a walker must leave room overhead to jump over it. Otherwise it can trap the player on its ledge (Belt Junction's
+/// drillbot once guarded a top-corner crystal under a two-tile ceiling, so the crystal could be
+/// taken but never escaped with).
+#[test]
+fn walkers_can_be_jumped_over() {
+    let headroom = PLAYER_H + JUMP_HEIGHT;
+    let problems: Vec<String> = LEVELS
+        .iter()
+        .map(|def| parse(def).unwrap())
+        .flat_map(|level| {
+            level
+                .guardians
+                .iter()
+                .filter_map(|g| match g.patrol {
+                    Patrol::Horizontal { y, min, max } => {
+                        let (w, h) = g.look.size();
+                        let floor = y + h;
+                        // Clear columns (no wall within jump height above the floor) along the patrol.
+                        let clear: Vec<bool> = (min / TILE..=(max + w - 1) / TILE)
+                            .map(|col| {
+                                ((floor - headroom) / TILE..floor / TILE)
+                                    .all(|row| tile_at(&level.tiles, col, row) != Tile::Wall)
+                            })
+                            .collect();
+                        // A jump spans about four tiles; three clear in a row leaves room to clear it.
+                        let blocked = !clear.windows(3).any(|run| run.iter().all(|&c| c));
+                        blocked.then(|| {
+                            format!("{}: {:?} patrolling x {min}..{max}", level.name, g.look)
+                        })
+                    }
+                    Patrol::Vertical { .. } => None,
+                })
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    assert!(
+        problems.is_empty(),
+        "no room to jump over:\n{}",
+        problems.join("\n")
+    );
+}
 
 #[test]
 fn walking_moves_one_pixel_per_tick_and_walls_block() {

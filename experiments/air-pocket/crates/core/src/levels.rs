@@ -61,7 +61,7 @@ pub const LEVELS: [LevelDef; 3] = [
         ],
         guardians: &[
             walker(Look::Rockling, 14, (3, 12), 2),
-            from_end(walker(Look::Drillbot, 2, (25, 29), 2)),
+            from_end(walker(Look::Drillbot, 11, (21, 26), 2)),
             flyer(Look::Lampmoth, 29, (4, 11), 2),
         ],
     },

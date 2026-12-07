@@ -1,0 +1,23 @@
+# Image built by .github/workflows/publish-games.yml: oci.bjoroy.me/games/<site>:<short sha>
+image:
+  repository: oci.bjoroy.me/games/portal
+  tag: ""
+  # Optional immutable digest (sha256:...); wins over tag when set.
+  digest: ""
+  pullPolicy: IfNotPresent
+
+# The registry permits anonymous pulls; name a pull secret here if that changes.
+imagePullSecrets: []
+
+replicaCount: 1
+
+service:
+  port: 80
+
+resources:
+  requests:
+    cpu: 5m
+    memory: 16Mi
+  limits:
+    cpu: 200m
+    memory: 64Mi

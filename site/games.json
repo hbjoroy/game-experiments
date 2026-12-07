@@ -1,0 +1,18 @@
+{
+  "host": "games.bjoroy.me",
+  "registry": "oci.bjoroy.me/games",
+  "games": [
+    {
+      "name": "air-pocket",
+      "title": "Air Pocket",
+      "blurb": "Grab every crystal in the cavern, then reach the lift before your air runs out. Three caverns.",
+      "controls": "←/→ move · Space jump · M sound · N music"
+    },
+    {
+      "name": "paros",
+      "title": "Paros",
+      "blurb": "A third-person stroll through Parikia, built from real map data: free-run over whitewashed rooftops and get to know the locals.",
+      "controls": "WASD move · mouse look · Shift free-run · Space jump · E talk · J journal"
+    }
+  ]
+}

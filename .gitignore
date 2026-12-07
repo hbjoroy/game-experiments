@@ -27,5 +27,8 @@ Thumbs.db
 # Claude local settings
 .claude/settings.local.json
 
+# Published site staging
+site/out/
+
 # Python
 __pycache__/
