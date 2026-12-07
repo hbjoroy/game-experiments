@@ -90,6 +90,10 @@ pub enum TreeKind {
     Pine,
     /// Olive: short gnarled trunk, wide crown.
     Olive,
+    /// Palm (Phoenix/Washingtonia) along the seafront road: a tall bare trunk, fronds on top.
+    Palm,
+    /// Tamarisk behind the beaches: a low leaning trunk under a feathery crown.
+    Tamarisk,
 }
 
 /// A tree you bump into: its trunk is a solid circle up to `TRUNK_HEIGHT` above the ground.
@@ -108,6 +112,8 @@ impl Tree {
         match self.kind {
             TreeKind::Pine => 4.5,
             TreeKind::Olive => 1.8,
+            TreeKind::Palm => 6.0,
+            TreeKind::Tamarisk => 1.5,
         }
     }
 }

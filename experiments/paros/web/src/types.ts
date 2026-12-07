@@ -92,6 +92,8 @@ export type Path = {
   readonly sidewalk: Sidewalk;
   /** Painted edge and centre lines on through roads. */
   readonly markings: "None" | "Lines";
+  /** The side facing the sea, if any: drawn as the seafront promenade instead of a pavement. */
+  readonly promenade: "None" | "Left" | "Right";
   readonly points: readonly Vec2[];
   readonly name?: string;
 };
@@ -104,7 +106,7 @@ export type Pier = { readonly id: number; readonly kind: "Pier" | "Breakwater"; 
 
 /** Trees are solid in core: the renderer draws exactly these. Mirrors core's `Tree`. */
 export type Tree = {
-  readonly kind: "Pine" | "Olive";
+  readonly kind: "Pine" | "Olive" | "Palm" | "Tamarisk";
   readonly pos: Vec2;
   /** Trunk radius at the ground, metres (the collision circle). */
   readonly trunk: number;
@@ -137,6 +139,33 @@ export type Elevation = {
   readonly data: string;
 };
 
+/** What a real Parikia business sells: decides its storefront props. */
+export type BusinessKind = "Restaurant" | "Cafe" | "Bar" | "IceCream" | "WineShop" | "Shop" | "CarRental" | "TravelAgency";
+
+/** Where its position comes from: an OSM node, or a spot marked by someone who knows the town. */
+export type Located = "Exact" | "Reported";
+
+/** Colours seen in photos of the place (CSS); missing ones fall back to the sign colour or white. */
+export type Furniture = {
+  readonly chairs?: string;
+  readonly tables?: string;
+  readonly door?: string;
+  readonly trim?: string;
+  /** Overrides the kind's default: Mikro Cafe has a bare front with a hanging sign. */
+  readonly awning?: "None" | "Striped";
+};
+
+export type Business = {
+  readonly kind: BusinessKind;
+  readonly located: Located;
+  /** Sign colour, CSS. */
+  readonly colour: string;
+  /** Where the storefront is: a point on a building wall, the wall's outward heading (CCW from
+   * east, radians) and how much of the wall it may use (metres). */
+  readonly front: { readonly pos: Vec2; readonly facing: number; readonly width: number };
+  readonly furniture?: Furniture;
+};
+
 export type Place = {
   readonly id: string;
   readonly name: string;
@@ -144,6 +173,8 @@ export type Place = {
   readonly pos: Vec2;
   readonly radius: number;
   readonly blurb: string;
+  /** Present for shops, bars and cafés (renderer only; core treats them as places to discover). */
+  readonly business?: Business;
 };
 
 export type Build = "Slight" | "Lean" | "Stocky";
@@ -176,6 +207,8 @@ export type WorldData = {
   readonly trees: readonly Tree[];
   readonly paths: readonly Path[];
   readonly piers: readonly Pier[];
+  /** Coastline stretches that are a quay wall (round the harbour), as polylines. */
+  readonly seawalls: readonly (readonly Vec2[])[];
   readonly places: readonly Place[];
   readonly people: readonly Person[];
   readonly spawn: { readonly name: string; readonly pos: Vec2; readonly facing: number };

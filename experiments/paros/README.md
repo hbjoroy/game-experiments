@@ -68,8 +68,9 @@ curl -o assets/source/dem/terrarium-15-18673-12744.png https://s3.amazonaws.com/
   - `rules.rs` — `update(&World, State, Event) -> (State, Vec<Effect>)`; `view.rs` — HUD prompt
 - `crates/web` — wasm-bindgen `Game` (owns `World` + `State`, fixed 60 Hz step, render interpolation)
 - `web/src` — three.js client: `render/town.ts` (meshes from world.json), `render/ground.ts` (land
-  surface with cover blending), `render/vegetation.ts` (bushes, stones, pines, olives), `render/streets.ts` (paving, kerbs, markings,
-  stairs), `render/shore.ts` (seafront boulders), `render/scans.ts` (photo-scan textures), `render/environment.ts`
+  surface with cover blending), `render/vegetation.ts` (bushes, stones, pines, olives, palms, tamarisks), `render/businesses.ts`
+  (storefronts of real businesses), `render/streets.ts` (paving, kerbs, markings,
+  stairs), `render/shore.ts` (seafront boulders, quay walls), `render/seafront.ts` (promenade bollards and lamps), `render/scans.ts` (photo-scan textures), `render/environment.ts`
   (sky, sun, sea), `render/character.ts` (procedural people), `render/textures.ts` (procedural
   textures), `camera.ts`, `input.ts`, `hud.ts`, `main.ts`
 
@@ -148,6 +149,50 @@ curl -o assets/source/dem/terrarium-15-18673-12744.png https://s3.amazonaws.com/
 - 2026-12-06 — The locals (Despina, Stelios, Eleni, Manolis, Sofia) are fictional and not tied to real businesses.
 - 2026-12-06 — **Published on https://games.bjoroy.me/paros/** (listed in `site/games.json`): merging to `main`
   rebuilds and deploys it. Keep asset URLs relative (Vite imports, `base: "./"`), since it is served under `/paros/`.
+- 2026-12-07 — **Seafront trees:** palms and tamarisks are new `TreeKind`s in core (solid like the others:
+  a palm trunk blocks you up to 6 m, a tamarisk's up to 1.5 m). The converter plants a palm every 9 m on the
+  sea side of each road that runs along the water, beyond the kerb, as in photos of Akti Poseidonos and the
+  port square; a tamarisk instead where beach sand is within 6 m, and tamarisks along the back of the beaches.
+- 2026-12-07 — **Real businesses** (sources below) are places in core, so you discover them and they go in the
+  journal; the renderer reads an extra `business` field (kind, sign colour, storefront) that core ignores.
+  The converter puts each storefront on the building wall nearest its public position. Props (tables,
+  barrels, rental cars, racks) are visual only. Where only the street is public (Micro Cafe, Polos Shop) the
+  shop stands along that street's OSM way. OSM has no buildings round Zoodochou Pigis square yet, so the
+  converter adds one plain two-storey house on its edge for Cava Tassos (superseded the same day, below).
+
+- 2026-12-07 — **Harbour front from photos** (supplied by the project owner, not committed; taken north of the
+  ferry quay by the little church of Agios Nikolaos). Palms stand on the *town* side of the seafront road, not
+  the sea side. The sea side is a promenade: kerb, tactile strip and a band of sawn marble slabs (`seafront` in
+  the converter gives each path a `promenade` side), white marble bollards every 3.2 m and black cast-iron
+  lamps every 16 m (`render/seafront.ts`, visual only). Flags run out to a low stone quay wall with a marble
+  cap: the converter paves scrub/grass between promenade and sea and emits `seawalls`, the coastline
+  stretches beside a promenade within 220 m of a pier. Boulders stay on the rest of the shore.
+- 2026-12-07 — **Business positions corrected** from the same person's map marks: Cava Tassos's shop is on the
+  harbour road (Christou Konstantopoulou) beside Zoumis, not on Zoodochou Pigis square (that is its office),
+  so the generated building is gone; Polos Shop is on Market Street by Dodoni; Mikro Cafe is on the little
+  square with the fountain at the top of V. Gravari, facing it (`faces` in story.json picks the wall), with its
+  real look: teal chairs, black tables, a brown glazed door in a turquoise frame, no awning (`furniture`).
+
+## Businesses
+
+Real Parikia businesses the game shows, with where their position comes from (checked 2026-12-07; shops move
+and close, so re-check before relying on any of it). Names are shown as on their signs; the descriptions and
+sign colours are the game's own, not the businesses' branding.
+
+| Business | Kind | Position from | Accuracy |
+|---|---|---|---|
+| Little Green Rocket | restaurant | OSM node 5064390126 (Nominatim) | map node |
+| Cava Tassos | wine & spirits | marked on the map by someone who knows the town: harbour road beside Zoumis (the directories' Zoodochou Pigis square address is the office) | reported |
+| Acropolis Car Rental | car rental | OSM node 9720608717 ("Akropolis") | map node |
+| Nemobar | bar | OSM node 4309097169 | map node |
+| Hops & Colors | craft-beer bar | OSM node 8871388265 | map node |
+| Mikro Cafe | café | marked on the map and photographed by someone who knows the town: the fountain square at the top of V. Gravari (HappyCow: moved from Market Street) | reported |
+| Polos Shop | shop | marked on the map by someone who knows the town: Market Street by Dodoni (Polos Group's own site: "the heart of Parikia Market street") | reported |
+| Polos Tours | travel agency | OSM node 6044579027 | map node |
+| Vanilla | ice cream | OSM node 6813097685 | map node |
+
+To add one, append it to `businesses` in `assets/source/story.json` (lat/lon of its door, optional `faces` lat/lon
+to pick the wall facing a square, optional `furniture` colours) and re-run the converter.
 
 ## Street reference
 
@@ -161,8 +206,9 @@ Akti Poseidonos), `20230506_Paros315.jpg` (paved terrace). What they show, and w
 - Old-town lanes 2–4 m wide: irregular grey-blue slate/marble flags, 40–80 cm, with 5–10 cm lime joints → `lane` texture.
 - External stairs and steps: whitewashed treads and nosings → stair geometry with lime nosings.
 - Port road and squares: asphalt beside flag pavements; Agios Nikolaos square is flags with white joints.
-- Seafront: pale asphalt road, parking strip, palms and a bank of white boulders above the water → `shore.ts`
-  (palms are still missing).
+- Seafront: pale asphalt road, parking strip, palms and a bank of white boulders above the water → `shore.ts`,
+  seafront palms and beach tamarisks. North of the ferry quay (owner's photos): palms on the town side, a marble
+  promenade with bollards and lamps on the sea side, and a stone quay wall → `seafront.ts`, `seawalls`.
 - Side streets: patched concrete → `concrete` texture.
 
 Textures: CC0 from [Poly Haven](https://polyhaven.com) — Stone Tiles 02 (Charlotte Baglioni), Asphalt 04
@@ -188,10 +234,13 @@ given anyway.
 ## Ideas / next steps
 
 - Bake textures offline (or in a worker): they take about 2 s on the main thread at startup.
-- Seafront palms and tamarisks along Akti Poseidonos; parked cars and scooters; the whitewashed base
+- Parked cars, quads and buggies along the seafront; the kiosk with red umbrellas by Agios Nikolaos; grey
+  (not lime) joints for the promenade flags; the whitewashed base
   strip on house walls; drainage channels down the middle of some lanes.
 - Pavements and kerbs in core (stand on them, step up) once the rules know about paths.
-- Fishing boats (caïques) in the marina, café tables on the square, trees and bougainvillea, cats.
+- Fishing boats (caïques) in the marina, bougainvillea, cats.
+- Businesses: opening hours from OSM (`opening_hours`) once time is an input; people working in them; more
+  shops from OSM `shop=*`/`amenity=*` nodes (there are ~290 in the extract) with the same storefront code.
 - Day/night cycle and time as an input to core: shops open and close, people move between places on schedules.
 - People who remember what you talked about; small favours and errands as the first "quests".
 - Save/load (serialise `Explore`; `World` is regenerated from `world.json`).
