@@ -494,7 +494,7 @@ def seaward_sidewalks(path: dict, terrain: dict) -> dict:
 # renderer read the same list. Chance per 2 m cell, by cover:
 TREE_CHANCE = {WOOD: {"Pine": 0.11}, GRASS: {"Olive": 0.02}, SCRUB: {"Olive": 0.003}}
 TREE_CLEARANCE = 2.0  # from building bounds, people and the spawn point
-TRUNK_RADIUS = {"Pine": 0.22, "Olive": 0.26}
+TRUNK_RADIUS = {"Pine": 0.22, "Olive": 0.26, "Palm": 0.24, "Tamarisk": 0.2}
 
 
 def plant_trees(terrain: dict, buildings: list, keep_clear: list) -> list:
@@ -536,6 +536,206 @@ def plant_trees(terrain: dict, buildings: list, keep_clear: list) -> list:
                     }
                 )
     return trees
+
+
+# --- seafront trees ----------------------------------------------------------------------------
+#
+# Photos of the waterfront (Akti Poseidonos, the port square, the road to Livadia) show a row of
+# palms on the land side of the seafront road, and salt-tolerant tamarisks shading the beaches.
+# Walk every road that has the sea on one side and plant one at regular steps on that side,
+# beyond the kerb: a tamarisk where sand is near, a palm elsewhere.
+SEAFRONT_STEP = 9.0
+SEAFRONT_REACH = 14.0  # sea within this far of the road edge makes it a seafront
+SEAFRONT_KINDS = ("Road", "Street")
+
+
+def plant_seafront(terrain: dict, paths: list, buildings: list, keep_clear: list) -> list:
+    grid, cell, (ox, oy) = terrain["_grid"], terrain["cell"], terrain["origin"]
+    rows, cols = len(grid), len(grid[0])
+
+    def at(x, y) -> int:
+        c, r = int((x - ox) / cell), int((y - oy) / cell)
+        return grid[r][c] if 0 <= r < rows and 0 <= c < cols else SEA
+
+    def near(x, y, value, radius) -> bool:
+        steps = int(radius / cell)
+        return any(
+            at(x + i * cell, y + j * cell) == value for i in range(-steps, steps + 1) for j in range(-steps, steps + 1)
+        )
+
+    boxes = [
+        (
+            min(p[0] for p in b["footprint"]) - 1.0,
+            min(p[1] for p in b["footprint"]) - 1.0,
+            max(p[0] for p in b["footprint"]) + 1.0,
+            max(p[1] for p in b["footprint"]) + 1.0,
+        )
+        for b in buildings
+    ]
+
+    def off_paths(x, y) -> bool:
+        return all(
+            point_segment_distance((x, y), a, b) > p["width"] / 2 + 0.9
+            for p in paths
+            for a, b in zip(p["points"], p["points"][1:])
+        )
+
+    def clear(x, y, planted) -> bool:
+        return (
+            2 * cell <= x - ox < (cols - 2) * cell
+            and 2 * cell <= y - oy < (rows - 2) * cell
+            and at(x, y) not in (SEA, PIER)
+            and not any(x0 <= x <= x1 and y0 <= y <= y1 for x0, y0, x1, y1 in boxes)
+            and all(math.hypot(x - px, y - py) > TREE_CLEARANCE + 1.0 for px, py in keep_clear)
+            and all(math.hypot(x - t["pos"][0], y - t["pos"][1]) > SEAFRONT_STEP * 0.6 for t in planted)
+            and off_paths(x, y)
+        )
+
+    def candidates(path):
+        # Points every SEAFRONT_STEP metres along the road, on whichever side faces the sea.
+        pts, half = path["points"], path["width"] / 2
+        carried = 0.0
+        for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
+            dx, dy = x1 - x0, y1 - y0
+            n = math.hypot(dx, dy)
+            if n < 1e-6:
+                continue
+            nx, ny = -dy / n, dx / n
+            d = SEAFRONT_STEP - carried
+            while d <= n:
+                x, y = x0 + dx * d / n, y0 + dy * d / n
+                for sign in (1.0, -1.0):
+                    sx, sy = nx * sign, ny * sign
+                    reach = half + SEAFRONT_REACH
+                    if at(x + sx * reach, y + sy * reach) == SEA or at(x + sx * reach / 2, y + sy * reach / 2) == SEA:
+                        offset = half + (SIDEWALK_WIDTH if path["sidewalk"] != "None" else 0.0) + 1.8
+                        yield f"{path['id']}:{x:.0f}:{y:.0f}", x + sx * offset, y + sy * offset
+                d += SEAFRONT_STEP
+            carried = (carried + n) % SEAFRONT_STEP
+
+    planted: list = []
+    # Tamarisks along the back of the beaches: sand cells that border other land.
+    # (Not in the outermost cells: the map edge cuts through a beach there.)
+    for r in range(2, rows - 2):
+        for c in range(2, cols - 2):
+            if grid[r][c] != SAND:
+                continue
+            around = (grid[r + 1][c], grid[r - 1][c], grid[r][c + 1], grid[r][c - 1])
+            if not any(v not in (SEA, PIER, SAND) for v in around):
+                continue
+            key = f"beach:{r}:{c}"
+            if stable_unit(key) >= 0.35:
+                continue
+            x, y = ox + (c + 0.5) * cell, oy + (r + 0.5) * cell
+            if clear(x, y, planted):
+                planted.append(seafront_tree("Tamarisk", x, y, key))
+    for path in paths:
+        if path["kind"] not in SEAFRONT_KINDS:
+            continue
+        for key, x, y in candidates(path):
+            if not clear(x, y, planted):
+                continue
+            planted.append(seafront_tree("Tamarisk" if near(x, y, SAND, 6.0) else "Palm", x, y, key))
+    return planted
+
+
+def seafront_tree(kind: str, x: float, y: float, key: str) -> dict:
+    size = 0.85 + stable_unit(key + ":size") * 0.3
+    return {
+        "kind": kind,
+        "pos": [round(x, 2), round(y, 2)],
+        "size": round(size, 3),
+        "trunk": round(TRUNK_RADIUS[kind] * size, 3),
+        "turn": round(stable_unit(key + ":turn") * math.tau, 3),
+    }
+
+
+def point_segment_distance(p, a, b) -> float:
+    (px, py), (ax, ay), (bx, by) = p, a, b
+    dx, dy = bx - ax, by - ay
+    t = max(0.0, min(1.0, ((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy or 1.0)))
+    return math.hypot(px - ax - t * dx, py - ay - t * dy)
+
+
+# --- businesses --------------------------------------------------------------------------------
+#
+# Real shops, bars and cafés (story.json `businesses`, with sources in the README). Each gets a
+# storefront on the wall of the building nearest its map position: the point on that wall and the
+# direction it faces. The renderer hangs a sign, awning and door there and sets tables outside.
+FRONT_SEARCH = 30.0
+# What the sign over the door would say in Greek; shown beside the name when you discover it.
+KIND_EL = {
+    "Restaurant": "Εστιατόριο",
+    "Cafe": "Καφέ",
+    "Bar": "Μπαρ",
+    "IceCream": "Παγωτό",
+    "WineShop": "Κάβα",
+    "Shop": "Κατάστημα",
+    "CarRental": "Ενοικιάσεις αυτοκινήτων",
+    "TravelAgency": "Ταξιδιωτικό γραφείο",
+}
+
+
+def along_way(pts: list, t: float) -> tuple[float, float]:
+    """The point a fraction `t` of the way along a polyline."""
+    segs = list(zip(pts, pts[1:]))
+    total = sum(math.dist(a, b) for a, b in segs)
+    goal = total * t
+    for a, b in segs:
+        n = math.dist(a, b)
+        if goal <= n and n > 0:
+            return (a[0] + (b[0] - a[0]) * goal / n, a[1] + (b[1] - a[1]) * goal / n)
+        goal -= n
+    return pts[-1]
+
+
+def square_shop(bz: dict, square: list, buildings: list) -> dict | None:
+    """A plain two-storey house on the edge of a square, for a business OSM places on a square
+    whose surrounding buildings are not mapped yet. Its back sits on the square's longest edge, its
+    front faces in. None when mapped buildings are already close enough to hold the storefront."""
+    poly = ccw(dedupe(square))
+    centre = centroid(poly)
+    if storefront(centre, buildings) is not None:
+        return None
+    a, b = max(zip(poly, poly[1:] + poly[:1]), key=lambda e: math.dist(*e))
+    (ax, ay), (bx, by) = a, b
+    n = math.dist(a, b)
+    ux, uy = (bx - ax) / n, (by - ay) / n
+    ox_, oy_ = uy, -ux  # outward from the CCW square
+    mx, my = (ax + bx) / 2, (ay + by) / 2
+    w, d = min(9.0, n * 0.6), 7.0
+    corners = [(-w / 2, 0.0), (w / 2, 0.0), (w / 2, d), (-w / 2, d)]
+    foot = ccw([(round(mx + ux * s_ + ox_ * t, 2), round(my + uy * s_ + oy_ * t, 2)) for s_, t in corners])
+    return {"id": -int(bz["square_way"]), "kind": "House", "height": round(2 * LEVEL_HEIGHT + PARAPET, 2), "footprint": foot}
+
+
+def storefront(pos, buildings: list) -> dict | None:
+    """The wall nearest `pos`: where on it, and its outward heading (CCW footprints: outward is
+    to the right of each edge)."""
+    best = min(
+        (
+            (point_segment_distance(pos, a, b), a, b)
+            for bld in buildings
+            if bld["kind"] != "Church"
+            for poly in [bld["footprint"]]
+            for a, b in zip(poly, poly[1:] + poly[:1])
+            if math.dist(a, b) >= 2.5
+        ),
+        key=lambda e: e[0],
+        default=None,
+    )
+    if best is None or best[0] > FRONT_SEARCH:
+        return None
+    _, (ax, ay), (bx, by) = best
+    dx, dy = bx - ax, by - ay
+    n = math.hypot(dx, dy)
+    px, py = pos
+    t = max(1.2 / n, min(1 - 1.2 / n, ((px - ax) * dx + (py - ay) * dy) / (n * n)))
+    return {
+        "pos": [round(ax + dx * t, 2), round(ay + dy * t, 2)],
+        "facing": round(math.atan2(-dx, dy), 4),
+        "width": round(min(n - 0.6, 4.2), 2),
+    }
 
 
 # --- elevation ------------------------------------------------------------------------------
@@ -713,6 +913,14 @@ def convert(osm_path: Path, story_path: Path, dem_dir: Path) -> dict:
             b["name"] = name
         buildings.append(b)
 
+    buildings += [
+        b
+        for bz in story["businesses"]
+        if "square_way" in bz
+        for b in [square_shop(bz, [to_local(*p) for p in way_by_id[str(bz["square_way"])][1]], buildings)]
+        if b is not None
+    ]
+
     paths = []
     for wid, tags, pts in ways:
         hw = tags.get("highway")
@@ -798,7 +1006,38 @@ def convert(osm_path: Path, story_path: Path, dem_dir: Path) -> dict:
         for pp in story["people"]
     ]
     home = story["home"]
-    trees = plant_trees(terrain, buildings, [p["pos"] for p in people] + [to_local(home["lat"], home["lon"])])
+
+    def business_pos(bz) -> tuple[float, float]:
+        if "street_way" in bz:
+            _, pts = way_by_id[str(bz["street_way"])]
+            return along_way([to_local(*p) for p in pts], bz["along"])
+        return to_local(bz["lat"], bz["lon"])
+
+    businesses = []
+    for bz in story["businesses"]:
+        front = storefront(business_pos(bz), buildings)
+        if front is None:
+            print(f"warning: no building near {bz['name']}; left out")
+            continue
+        # The place to discover is just outside the door.
+        fx, fy = front["pos"]
+        out = (fx + math.cos(front["facing"]) * 2.0, fy + math.sin(front["facing"]) * 2.0)
+        businesses.append(
+            {
+                "id": bz["id"],
+                "name": bz["name"],
+                "nameEl": KIND_EL[bz["kind"]],
+                "pos": [round(out[0], 2), round(out[1], 2)],
+                "radius": 6,
+                "blurb": bz["blurb"],
+                "business": {"kind": bz["kind"], "located": bz["located"], "colour": bz["colour"], "front": front},
+            }
+        )
+    places += businesses
+
+    keep_clear = [p["pos"] for p in people] + [to_local(home["lat"], home["lon"])] + [b["pos"] for b in businesses]
+    trees = plant_trees(terrain, buildings, keep_clear)
+    trees += plant_seafront(terrain, paths, buildings, keep_clear)
 
     return {
         "attribution": "Map data © OpenStreetMap contributors, ODbL 1.0 · Elevation: Terrain Tiles (Mapzen, AWS), SRTM, EU-DEM © Copernicus",

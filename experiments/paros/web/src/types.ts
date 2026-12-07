@@ -104,7 +104,7 @@ export type Pier = { readonly id: number; readonly kind: "Pier" | "Breakwater"; 
 
 /** Trees are solid in core: the renderer draws exactly these. Mirrors core's `Tree`. */
 export type Tree = {
-  readonly kind: "Pine" | "Olive";
+  readonly kind: "Pine" | "Olive" | "Palm" | "Tamarisk";
   readonly pos: Vec2;
   /** Trunk radius at the ground, metres (the collision circle). */
   readonly trunk: number;
@@ -137,6 +137,22 @@ export type Elevation = {
   readonly data: string;
 };
 
+/** What a real Parikia business sells: decides its storefront props. */
+export type BusinessKind = "Restaurant" | "Cafe" | "Bar" | "IceCream" | "WineShop" | "Shop" | "CarRental" | "TravelAgency";
+
+/** How exactly the public sources place it: an OSM node, a square, or only its street. */
+export type Located = "Exact" | "Square" | "Street";
+
+export type Business = {
+  readonly kind: BusinessKind;
+  readonly located: Located;
+  /** Sign colour, CSS. */
+  readonly colour: string;
+  /** Where the storefront is: a point on a building wall, the wall's outward heading (CCW from
+   * east, radians) and how much of the wall it may use (metres). */
+  readonly front: { readonly pos: Vec2; readonly facing: number; readonly width: number };
+};
+
 export type Place = {
   readonly id: string;
   readonly name: string;
@@ -144,6 +160,8 @@ export type Place = {
   readonly pos: Vec2;
   readonly radius: number;
   readonly blurb: string;
+  /** Present for shops, bars and cafés (renderer only; core treats them as places to discover). */
+  readonly business?: Business;
 };
 
 export type Build = "Slight" | "Lean" | "Stocky";

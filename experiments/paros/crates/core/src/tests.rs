@@ -6,7 +6,7 @@ use proptest::prelude::*;
 use crate::movement::{RADIUS, STEP_UP, SWIM_Z};
 use crate::{
     Activity, Cover, Effect, Event, Explore, Familiarity, Ground, Motion, Pace, PersonId, Phase,
-    PlaceId, State, World, init, start, update, update_all,
+    PlaceId, State, TreeKind, World, init, start, update, update_all,
 };
 
 const DT: f32 = 1.0 / 60.0;
@@ -48,7 +48,9 @@ fn test_world() -> World {
         ],
         "trees": [
           {{ "kind": "Pine", "pos": [-15, 8], "trunk": 0.25 }},
-          {{ "kind": "Olive", "pos": [-30, 8], "trunk": 0.3 }}
+          {{ "kind": "Olive", "pos": [-30, 8], "trunk": 0.3 }},
+          {{ "kind": "Palm", "pos": [-40, 8], "trunk": 0.24 }},
+          {{ "kind": "Tamarisk", "pos": [-40, 20], "trunk": 0.2 }}
         ],
         "places": [ {{ "id": "plaza", "name": "Plaza", "pos": [-20, -20], "radius": 5 }} ],
         "people": [ {{ "id": "ana", "name": "Ana", "pos": [-10, 0], "facing": 0,
@@ -313,6 +315,28 @@ fn you_can_jump_over_an_olive_trunk_but_not_a_pine() {
 }
 
 #[test]
+fn palms_are_tall_and_tamarisks_low() {
+    let world = test_world();
+    let palm = world.trees[2];
+    let tamarisk = world.trees[3];
+    assert_eq!(
+        (palm.kind, tamarisk.kind),
+        (TreeKind::Palm, TreeKind::Tamarisk)
+    );
+    let blocked = |tree: crate::Tree, z: f32| {
+        let state = exploring_at(&world, tree.pos.x, tree.pos.y + 0.1, z);
+        let (state, _) = update(&world, state, Event::Tick { dt: DT });
+        explore(&state).player.pos.xy().distance(tree.pos) > 0.2
+    };
+    assert!(blocked(palm, 4.0), "a palm trunk is a tall bare pole");
+    assert!(blocked(tamarisk, 0.0), "tamarisk trunk at the ground");
+    assert!(
+        !blocked(tamarisk, 2.0),
+        "above the tamarisk trunk, in its feathery crown"
+    );
+}
+
+#[test]
 fn land_cover_is_decoded() {
     let world = test_world();
     let at = |x, y| world.ground_at(Vec2::new(x, y));
@@ -494,6 +518,35 @@ fn parikia_loads_and_everyone_stands_somewhere_sensible() {
             p.name
         );
     });
+    let kinds = |k: TreeKind| world.trees.iter().filter(|t| t.kind == k).count();
+    assert!(kinds(TreeKind::Palm) > 30, "palms along the seafront");
+    assert!(
+        kinds(TreeKind::Tamarisk) > 10,
+        "tamarisks behind the beaches"
+    );
+    let misplaced = [
+        "little-green-rocket",
+        "cava-tassos",
+        "akropolis-rental",
+        "nemobar",
+        "hops-colors",
+        "mikro-cafe",
+        "polos-shop",
+        "polos-tours",
+        "vanilla",
+    ]
+    .into_iter()
+    .filter(|id| {
+        !world
+            .places
+            .iter()
+            .any(|p| p.id == *id && open_ground(p.pos))
+    })
+    .collect::<Vec<_>>();
+    assert!(
+        misplaced.is_empty(),
+        "not outside their doors: {misplaced:?}"
+    );
 }
 
 #[test]

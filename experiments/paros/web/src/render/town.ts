@@ -5,6 +5,7 @@ import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { PIER_TOP, type Building, type Path, type Pier, type Terrain, type Vec2, type WorldData } from "../types";
 import { groundMesh } from "./ground";
+import { businesses } from "./businesses";
 import { shore } from "./shore";
 import { streets } from "./streets";
 import { vegetation } from "./vegetation";
@@ -306,7 +307,7 @@ export const buildTown = (world: WorldData): Town => {
     return [m];
   });
 
-  group.add(ground, vegetation(world.terrain, cells, height, world.trees), streets(world.paths, height), shore(world.terrain, cells, height, world.piers), ...solids, windows, doors, ...domes, ...piers, ...mills.map((m) => m.object));
+  group.add(ground, vegetation(world.terrain, cells, height, world.trees), streets(world.paths, height), shore(world.terrain, cells, height, world.piers), businesses(world.places, height), ...solids, windows, doors, ...domes, ...piers, ...mills.map((m) => m.object));
 
   return {
     group,
