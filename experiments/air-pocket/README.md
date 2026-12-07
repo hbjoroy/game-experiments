@@ -107,6 +107,10 @@ To see what is reachable:
 - 2026-12-06 — **Floors stay one-way**: the original's head-bump only checks walls, so solid floors
   would move us further from it, not closer.
 - 2026-12-06 — Practice warp (1–3 on title) added as an `Event::Warp`, useful for play-testing too.
+- 2026-12-07 — **Belt Junction's drillbot moved to the middle platform** (cols 21–26, row 12). Play-testing
+  found the top-right crystal was a trap: the robot patrolled that ledge under a two-tile ceiling, where
+  you can't jump, so you could take the crystal but never get off the ledge. New test
+  `walkers_can_be_jumped_over`: every walker needs three clear columns of jump headroom on its patrol.
 
 ## Ideas / next steps
 
