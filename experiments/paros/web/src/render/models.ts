@@ -53,13 +53,30 @@ const parts = (root: THREE.Object3D, name: string): Parts => {
   return new Map(meshesOf(node).map((m) => [materialName(m), placed(m.geometry, m.matrixWorld)] as const));
 };
 
+/** Texture coordinates for a house body, 3 m to a tile: roofs are mapped from above, walls along
+ * whichever horizontal axis they face across. Computed here rather than shipped in the .glb, which
+ * keeps the file a third smaller. */
+const wallUvs = (g: THREE.BufferGeometry): THREE.BufferGeometry => {
+  const p = g.getAttribute("position");
+  const n = g.getAttribute("normal");
+  const uv = Float32Array.from({ length: p.count * 2 }, (_, k) => {
+    const i = k >> 1;
+    const [nx, ny, nz] = [Math.abs(n.getX(i)), Math.abs(n.getY(i)), Math.abs(n.getZ(i))];
+    const along = ny > 0.6 ? p.getX(i) : nx > nz ? p.getZ(i) : p.getX(i);
+    const up = ny > 0.6 ? p.getZ(i) : p.getY(i);
+    return (k & 1 ? up : along) / 3;
+  });
+  g.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
+  return g;
+};
+
 export const loadModels = async (): Promise<Models> => {
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
   const [town, props, trees] = await Promise.all([loader.loadAsync(townUrl), loader.loadAsync(propsUrl), loader.loadAsync(treesUrl)]);
   town.scene.updateMatrixWorld(true);
   const houses = meshesOf(town.scene).map((m) => {
     // Bake each primitive's node transform into its geometry so the mesh can live at the origin.
-    const mesh = new THREE.Mesh(placed(m.geometry, m.matrixWorld), m.material);
+    const mesh = new THREE.Mesh(wallUvs(placed(m.geometry, m.matrixWorld)), m.material);
     mesh.name = materialName(m);
     return mesh;
   });
