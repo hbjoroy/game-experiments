@@ -27,6 +27,11 @@ Controls: **WASD** move (camera-relative) · **mouse** look (click to capture) �
 **X** let go of a wall · **E** talk / continue · **C** walk ↔ jog · **J** journal. Gamepad: left stick,
 right stick, A jump, X talk, B let go, RT sprint.
 
+Touch (phone or tablet, landscape): **left thumb** anywhere on the left half is a joystick (a little =
+stroll, full = jog, past the ring = free-run, the ring glows) · **right thumb** drag to look, pinch to
+zoom · **Jump** · **Free-run** toggle (stays on until you let go of the stick) · **Talk/Next** and **Let go**
+appear when they apply · **Journal** under the map. Phones get `?lite` rendering unless `?full` is given.
+
 Development URL parameters: `?play` skips the title, and `?at=kastro` (any place id from
 `assets/source/story.json`) or `?at=-80,10` (metres east, north of the origin) starts you somewhere else.
 
@@ -256,6 +261,15 @@ ML Building Footprints inside the bbox, cut from the Greece file for quadkey 122
     green, turquoise or grey; domes are blue, white on about one small church in eight and one big one in three.
   - The town model is 4.5 MB again with 2.7× the houses: house UVs are computed in the client from position
     and facing instead of shipped, the bevel has one segment, and walls have fewer AO rings.
+- 2026-12-09 — **Touch controls** (`web/src/touch.ts`), the usual mobile layout: a floating joystick on the
+  left half (it appears under the thumb, so no aiming at a fixed spot), drag-to-look and pinch-zoom on the
+  right half, action buttons at the right edge. Shift has no thumb to spare, so free-run is reached two
+  ways, as in mobile action games: push the stick past its ring while moving (the ring glows), or tap the
+  Free-run toggle, which stays on until the stick is released. Talk/Next and Let go only show when the
+  game state allows them, keeping the screen clear. Input only: the core is unchanged and gets the same
+  `Move { pace }` as from a keyboard. Phones default to the lite renderer and a 1.5× pixel ratio; the
+  first tap asks for fullscreen and a landscape lock (Android), and portrait shows a "turn sideways" hint
+  (iPhone Safari allows neither).
 
 ## Businesses
 

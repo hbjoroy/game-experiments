@@ -1,6 +1,6 @@
 // Post-processing: soft shading where surfaces meet (ground-truth ambient occlusion, GTAO) and a
 // gentle colour grade, warm in the light and cool in the shade, with a slight vignette. `?lite`
-// in the URL turns it off for slow devices; the scene is then drawn straight to the screen.
+// in the URL turns it off for slow devices (the default on phones); the scene is then drawn straight to the screen.
 
 import * as THREE from "three";
 import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
@@ -16,7 +16,12 @@ export type Post = {
   readonly resize: (width: number, height: number) => void;
 };
 
-export const qualityFrom = (search: string): Quality => (new URLSearchParams(search).has("lite") ? "Lite" : "Full");
+/** `?lite` or `?full` choose; otherwise phones and tablets (coarse pointer) get Lite, since the
+ * ambient-occlusion pass costs more than most mobile GPUs can spare. */
+export const qualityFrom = (search: string, coarse: boolean): Quality => {
+  const params = new URLSearchParams(search);
+  return params.has("lite") ? "Lite" : params.has("full") ? "Full" : coarse ? "Lite" : "Full";
+};
 
 /** Runs on the display-referred image after tone mapping, so the numbers read like a photo
  * editor's: a touch more saturation, a soft S-curve, split toning and a vignette. */

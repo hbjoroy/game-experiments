@@ -50,7 +50,9 @@ const main = async (): Promise<void> => {
 
   const container = element("app");
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  const coarse = window.matchMedia("(pointer: coarse)").matches;
+  // Phone screens are dense enough that 1.5× looks sharp, at about half the pixels of 2× or 3×.
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, coarse ? 1.5 : 2));
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 0.7;
   renderer.shadowMap.enabled = true;
@@ -85,7 +87,7 @@ const main = async (): Promise<void> => {
     return c;
   });
 
-  const post = createPost(renderer, scene, rig.camera, qualityFrom(window.location.search));
+  const post = createPost(renderer, scene, rig.camera, qualityFrom(window.location.search, coarse));
   const resizeAll = (): void => {
     resize();
     post.resize(container.clientWidth, container.clientHeight);
@@ -184,6 +186,7 @@ const main = async (): Promise<void> => {
     town.animate(clock);
     env.animate(clock);
     hud.render(view, yaw);
+    input.context(view);
     post.render();
     requestAnimationFrame(frame);
   };
