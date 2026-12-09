@@ -192,7 +192,7 @@ const panel = (ctx: CanvasRenderingContext2D, lines: readonly (readonly [string,
   lines.forEach(([text, color], i) => drawText(ctx, text, SCREEN_W / 2, y + 6 + i * 9, color, { align: "center" }));
 };
 
-const drawTitle = (ctx: CanvasRenderingContext2D, levels: readonly string[], now: number): void => {
+const drawTitle = (ctx: CanvasRenderingContext2D, levels: readonly string[], now: number, touch: boolean): void => {
   rect(ctx, "#0b0d14", 0, 0, SCREEN_W, SCREEN_H);
   drawText(ctx, "AIR POCKET", SCREEN_W / 2, 18, "#ffd23f", { scale: 3, align: "center" });
   drawText(ctx, "A SHIFT IN THREE CAVERNS", SCREEN_W / 2, 40, DIM, { align: "center" });
@@ -203,10 +203,11 @@ const drawTitle = (ctx: CanvasRenderingContext2D, levels: readonly string[], now
   drawText(ctx, "RIDE THE LIFT OUT", SCREEN_W / 2, 68, WHITE, { align: "center" });
   drawText(ctx, "BEFORE YOUR AIR RUNS OUT.", SCREEN_W / 2, 76, WHITE, { align: "center" });
   levels.forEach((name, i) => drawText(ctx, `${i + 1}. ${name}`, SCREEN_W / 2, 96 + i * 9, "#9effa0", { align: "center" }));
-  drawText(ctx, "ARROWS / A D: MOVE    SPACE / UP: JUMP", SCREEN_W / 2, 136, DIM, { align: "center" });
-  drawText(ctx, "TOUCH: LEFT / JUMP / RIGHT THIRDS", SCREEN_W / 2, 145, DIM, { align: "center" });
-  drawText(ctx, "PRACTICE: 1-3    M: SOUND    N: MUSIC", SCREEN_W / 2, 154, DIM, { align: "center" });
-  if (Math.floor(now / 500) % 2 === 0) drawText(ctx, "PRESS SPACE TO START", SCREEN_W / 2, 172, WHITE, { align: "center" });
+  const help = touch
+    ? ["LEFT THUMB: MOVE    RIGHT THUMB: JUMP", "HOLD A DIRECTION AND TAP JUMP", "TO JUMP SIDEWAYS", "TAP TO START"]
+    : ["ARROWS / A D: MOVE    SPACE / UP: JUMP", "PRACTICE: 1-3    M: SOUND    N: MUSIC", "", "PRESS SPACE TO START"];
+  help.slice(0, 3).forEach((line, i) => drawText(ctx, line, SCREEN_W / 2, 136 + i * 9, DIM, { align: "center" }));
+  if (Math.floor(now / 500) % 2 === 0) drawText(ctx, help[3] ?? "", SCREEN_W / 2, 172, WHITE, { align: "center" });
 };
 
 export type RenderContext = {
@@ -214,23 +215,25 @@ export type RenderContext = {
   readonly hiScore: number;
   readonly muted: boolean;
   readonly music: boolean;
+  /** Touch layout: hints name taps and on-screen buttons instead of keys. */
+  readonly touch: boolean;
 };
 
-const soundLabel = ({ muted, music }: RenderContext): string =>
-  `M: SOUND ${muted ? "OFF" : "ON"}  N: MUSIC ${music && !muted ? "ON" : "OFF"}`;
+const soundLabel = ({ muted, music, touch }: RenderContext): string =>
+  `${touch ? "" : "M: "}SOUND ${muted ? "OFF" : "ON"}  ${touch ? "" : "N: "}MUSIC ${music && !muted ? "ON" : "OFF"}`;
 
 export const render = (ctx: CanvasRenderingContext2D, view: View, rc: RenderContext): void => {
   const { now, hiScore } = rc;
   switch (view.kind) {
     case "Title":
-      drawTitle(ctx, view.levels, now);
+      drawTitle(ctx, view.levels, now, rc.touch);
       return;
     case "GameOver":
       rect(ctx, "#000", 0, 0, SCREEN_W, SCREEN_H);
       drawText(ctx, "GAME OVER", SCREEN_W / 2, 60, "#ff5a5a", { scale: 3, align: "center" });
       drawText(ctx, `SCORE ${view.score}`, SCREEN_W / 2, 96, WHITE, { align: "center" });
       drawText(ctx, `HI ${Math.max(hiScore, view.score)}`, SCREEN_W / 2, 106, DIM, { align: "center" });
-      if (Math.floor(now / 500) % 2 === 0) drawText(ctx, "PRESS SPACE", SCREEN_W / 2, 140, WHITE, { align: "center" });
+      if (Math.floor(now / 500) % 2 === 0) drawText(ctx, rc.touch ? "TAP" : "PRESS SPACE", SCREEN_W / 2, 140, WHITE, { align: "center" });
       return;
     case "Playing":
     case "Dying":
@@ -241,7 +244,7 @@ export const render = (ctx: CanvasRenderingContext2D, view: View, rc: RenderCont
       if (view.kind === "Dying" && Math.floor(now / 80) % 2 === 0) rect(ctx, "rgba(255,40,40,0.45)", 0, 0, SCREEN_W, PLAY_H);
       if (view.kind === "Completing") panel(ctx, [["LIFT ACTIVATED", WHITE], ["COUNTING AIR...", DIM]], 44);
       if (view.kind === "Victory")
-        panel(ctx, [["ALL CAVERNS CLEARED!", "#ffd23f"], [`SCORE ${view.score}`, WHITE], ["SPACE: ANOTHER SHIFT", DIM]], 40);
+        panel(ctx, [["ALL CAVERNS CLEARED!", "#ffd23f"], [`SCORE ${view.score}`, WHITE], [rc.touch ? "TAP: ANOTHER SHIFT" : "SPACE: ANOTHER SHIFT", DIM]], 40);
       return;
     }
     default:
