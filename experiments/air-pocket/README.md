@@ -26,7 +26,9 @@ a minute or two.
 Controls: **←/→** or **A/D** move · **Space/↑/W** jump · **Space/Enter** start ·
 **1–3** on the title screen start a practice game at that cavern · **M** sound on/off ·
 **N** music on/off.
-Touch: left third / middle / right third = left / jump / right.
+Touch (phones, tablets): on-screen buttons appear: **◀ ▶** for the left thumb and **JUMP** for the right.
+The whole screen counts, not only the buttons. Hold a direction and tap JUMP to jump sideways. SOUND and
+MUSIC buttons replace M/N.
 
 ## Mechanics (inspired by the original, re-tuned for 60 Hz)
 
@@ -111,11 +113,17 @@ To see what is reachable:
   found the top-right crystal was a trap: the robot patrolled that ledge under a two-tile ceiling, where
   you can't jump, so you could take the crystal but never get off the ledge. New test
   `walkers_can_be_jumped_over`: every walker needs three clear columns of jump headroom on its patrol.
+- 2026-12-09 — **Touch controls for phones**: the whole screen is the controller (strips under ◀, ▶ and
+  JUMP, split halfway between the buttons), so fingers never have to cover the game. Multi-touch gives
+  direction and jump at once, so sideways jumps work. Portrait puts the buttons below the game; landscape
+  puts them in the side margins. Below 2× the game scales by fractions instead of being stuck at 1×,
+  and buttons and hints appear only after a touch or on a coarse pointer.
 
 ## Ideas / next steps
 
 - Sound in the native shell (`macroquad::audio`); more tunes per cavern.
 - More tile types: switches that open walls, keys that move, a light-beam that drains air.
+- Touch: optional swipe-up-to-jump, vibration on death (`navigator.vibrate`), fullscreen button.
 - Pause (`Phase::Paused(Run)`), level timer stats, cavern select once cleared.
 - Pixel-perfect guardian collision from sprite masks; sprites shared between web and native.
 - More caverns, then a level editor writing the text-map format.
