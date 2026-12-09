@@ -115,7 +115,7 @@ export type Tree = {
 };
 
 /** Terrain cell values, mirroring core's `Ground` / `Cover`. */
-export const CELL = { Sea: 0, Paved: 1, Pier: 2, Scrub: 3, Grass: 4, Sand: 5, Wood: 6 } as const;
+export const CELL = { Sea: 0, Paved: 1, Pier: 2, Scrub: 3, Grass: 4, Sand: 5, Wood: 6, Rock: 7 } as const;
 export type Cell = (typeof CELL)[keyof typeof CELL];
 export type Cover = Exclude<keyof typeof CELL, "Sea" | "Pier">;
 export const isLand = (v: number): boolean => v !== CELL.Sea && v !== CELL.Pier;

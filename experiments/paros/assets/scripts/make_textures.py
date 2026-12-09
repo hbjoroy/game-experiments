@@ -9,6 +9,8 @@ Downloads the source scans into assets/source/polyhaven/ (a cache, not committed
               in its height map, widening them and painting them with lime.
   asphalt_*   sun-bleached town asphalt (`asphalt_04`)
   concrete_*  brushed concrete of side streets, kerbs and stair treads (`brushed_concrete_03`)
+  rock_*      the grey-brown rock of the cliffs and the armour stone along the seafront
+              (`rock_face_03`, its colour taken 40% towards grey)
 
 Each set has _diff (colour), _nor (OpenGL normal) and _rough. Needs Pillow.
 
@@ -33,6 +35,7 @@ SOURCES = {
     "stone_tiles_02": ("diff", "nor_gl", "rough", "disp"),
     "asphalt_04": ("diff", "nor_gl", "rough"),
     "brushed_concrete_03": ("diff", "nor_gl", "rough"),
+    "rock_face_03": ("diff", "nor_gl", "rough"),
 }
 
 # Colours sampled from Commons photos of Parikia's lanes (see README): lime joints are a warm
@@ -129,6 +132,13 @@ def cycladic_lane() -> None:
     save(Image.composite(Image.new("L", rough.size, 235), rough, joints).convert("RGB"), "lane_rough")
 
 
+def paros_rock() -> None:
+    diff = fetch("rock_face_03", "diff").convert("RGB")
+    save(Image.blend(diff, ImageOps.grayscale(diff).convert("RGB"), 0.4), "rock_diff")
+    save(fetch("rock_face_03", "nor_gl").convert("RGB"), "rock_nor")
+    save(fetch("rock_face_03", "rough").convert("RGB"), "rock_rough")
+
+
 def main() -> None:
     for asset, kinds in SOURCES.items():
         for kind in kinds:
@@ -136,6 +146,7 @@ def main() -> None:
     cycladic_lane()
     passthrough("asphalt_04", "asphalt")
     passthrough("brushed_concrete_03", "concrete")
+    paros_rock()
     print(f"wrote {len(list(OUT.glob('*.jpg')))} textures to {OUT}")
 
 

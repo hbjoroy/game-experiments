@@ -565,6 +565,7 @@ fn parikia_has_every_kind_of_ground() {
         Cover::Grass,
         Cover::Sand,
         Cover::Wood,
+        Cover::Rock,
     ]
     .into_iter()
     .filter(|&c| share(Ground::Land(c)) < 0.001)

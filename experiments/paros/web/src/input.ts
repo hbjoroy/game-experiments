@@ -1,7 +1,8 @@
-// Keyboard, mouse and gamepad → intents. Device state is inherently mutable; it stays in this
+// Keyboard, mouse, gamepad and touch (see touch.ts) → intents. Device state is inherently mutable; it stays in this
 // closure and the rest of the client only sees pure reads and discrete actions.
 
-import type { Pace } from "./types";
+import { createTouch } from "./touch";
+import type { Pace, View } from "./types";
 
 export type Action = "Jump" | "Interact" | "Drop" | "Journal" | "Start";
 
@@ -15,6 +16,8 @@ export type Input = {
   readonly look: () => Stick;
   readonly zoom: () => number;
   readonly onAction: (handler: (action: Action) => void) => void;
+  /** Lets the touch overlay show only the buttons that apply right now. */
+  readonly context: (view: View) => void;
 };
 
 const KEY_ACTIONS: Readonly<Record<string, Action>> = {
@@ -51,6 +54,7 @@ export const createInput = (target: Window, canvas: HTMLElement): Input => {
   let dragging = false;
   let lastPad = 0;
   let padPressed: readonly boolean[] = [];
+  const touch = createTouch(fire);
 
   target.addEventListener("keydown", (e) => {
     held.add(e.code);
@@ -106,6 +110,10 @@ export const createInput = (target: Window, canvas: HTMLElement): Input => {
   return {
     move: () => {
       const g = pad();
+      if (touch.active()) {
+        const t = touch.move();
+        if (t.x !== 0 || t.y !== 0) return t;
+      }
       const kx = axis(["KeyA", "ArrowLeft"], ["KeyD", "ArrowRight"]);
       const ky = axis(["KeyS", "ArrowDown"], ["KeyW", "ArrowUp"]);
       const x = kx !== 0 ? kx : dead(g?.axes[0] ?? 0);
@@ -115,21 +123,23 @@ export const createInput = (target: Window, canvas: HTMLElement): Input => {
     },
     pace: () => {
       const g = pad();
-      const sprint = held.has("ShiftLeft") || held.has("ShiftRight") || (g?.buttons[7]?.value ?? 0) > 0.4 || (g?.buttons[5]?.pressed ?? false);
+      const sprint = held.has("ShiftLeft") || held.has("ShiftRight") || (g?.buttons[7]?.value ?? 0) > 0.4 || (g?.buttons[5]?.pressed ?? false) || touch.sprint();
       return sprint ? "Sprint" : walkToggle ? "Walk" : "Run";
     },
     look: () => {
       pollPad();
-      const out = { x: lookX, y: lookY };
+      const t = touch.look();
+      const out = { x: lookX + t.x, y: lookY + t.y };
       lookX = 0;
       lookY = 0;
       return out;
     },
     zoom: () => {
-      const z = wheel;
+      const z = wheel + touch.zoom();
       wheel = 0;
       return z;
     },
     onAction: (handler) => void handlers.push(handler),
+    context: touch.context,
   };
 };

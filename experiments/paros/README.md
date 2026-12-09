@@ -27,6 +27,11 @@ Controls: **WASD** move (camera-relative) · **mouse** look (click to capture) �
 **X** let go of a wall · **E** talk / continue · **C** walk ↔ jog · **J** journal. Gamepad: left stick,
 right stick, A jump, X talk, B let go, RT sprint.
 
+Touch (phone or tablet, landscape): **left thumb** anywhere on the left half is a joystick (a little =
+stroll, full = jog, past the ring = free-run, the ring glows) · **right thumb** drag to look, pinch to
+zoom · **Jump** · **Free-run** toggle (stays on until you let go of the stick) · **Talk/Next** and **Let go**
+appear when they apply · **Journal** under the map. Phones get `?lite` rendering unless `?full` is given.
+
 Development URL parameters: `?play` skips the title, and `?at=kastro` (any place id from
 `assets/source/story.json`) or `?at=-80,10` (metres east, north of the origin) starts you somewhere else.
 
@@ -62,9 +67,22 @@ curl -o assets/source/dem/terrarium-15-18672-12744.png https://s3.amazonaws.com/
 curl -o assets/source/dem/terrarium-15-18673-12744.png https://s3.amazonaws.com/elevation-tiles-prod/terrarium/15/18673/12744.png
 ```
 
+```bash
+curl -o assets/source/dem/terrarium-15-18672-12745.png https://s3.amazonaws.com/elevation-tiles-prod/terrarium/15/18672/12745.png
+```
+
+```bash
+curl -o assets/source/dem/terrarium-15-18673-12745.png https://s3.amazonaws.com/elevation-tiles-prod/terrarium/15/18673/12745.png
+```
+
+The extra building footprints (`assets/source/ms-buildings.geojsonl.gz`) are the features of Microsoft's Global
+ML Building Footprints inside the bbox, cut from the Greece file for quadkey 122100233 (listed in
+`https://minedbuildings.z5.web.core.windows.net/global-buildings/dataset-links.csv`).
+
 ## Structure
 
 - `assets/source/parikia.osm.gz` — raw OpenStreetMap extract of central Parikia (bbox in the script)
+- `assets/source/ms-buildings.geojsonl.gz` — Microsoft ML building footprints in the bbox (ODbL)
 - `assets/source/dem/` — Terrain Tiles elevation (Terrarium PNGs, zoom 15) covering the bbox
 - `assets/source/story.json` — hand-written places, people and their lines, in real lat/lon
 - `assets/scripts/make_textures.py` — CC0 scans → `assets/export/textures/` (lane flags with lime joints, asphalt, concrete)
@@ -213,6 +231,45 @@ curl -o assets/source/dem/terrarium-15-18673-12744.png https://s3.amazonaws.com/
   Card normals point away from the crown centre, so a crown is lit as one soft volume; a vertex colour darkens
   its inside and underside (computed in the script, no bake). Trees keep their world.json position, size and
   turn; the variant comes from a hash of the tree's index. 576 KB, ~5k faces for all 12 models.
+
+- 2026-12-07 — **Feedback from someone who knows the town: buildings, the coast, roads, colours.**
+  - *More buildings.* OSM maps ~450 buildings in the area; aerial imagery shows well over twice that. Added
+    Microsoft's Global ML Building Footprints (ODbL, like OSM; credited in the HUD): a footprint is used where
+    OSM has no building, no mapped path runs through it and it stands on land (that drops boats and the
+    ferry). 759 added. No open source gives heights here: the Hellenic Cadastre publishes orthophotos for
+    viewing only, its 5 m DEM is licensed, Copernicus building heights cover only big cities and GHSL is a
+    100 m average; so storeys stay the one-or-two heuristic. Overture's buildings are OSM plus these same
+    footprints. Aerial imagery (Esri World Imagery) was used only to check the result, never shipped.
+  - *Map extended south-west* (bbox 25.1395–25.1570 E, 37.0785–37.0895 N, fresh OSM extract, two more DEM
+    tiles) to take in the headland with the little harbour and the rocky coast beyond it.
+  - *Land and sea.* The coastline is now drawn as a wall on the raster and each segment votes which side is
+    sea (OSM keeps land on the left); the old closing of one clipped run round the map corners broke once the
+    line left and re-entered the bigger map. Quay walls are then a barrier, and sea cut off behind them is
+    paved: that removes the "canal" between the seafront road and the quay edge.
+  - *Rock armour.* OSM's breakwater areas that hug a road and carry no path (the west seafront, the bank
+    outside the eastern marina's road) are a new cover, `Cover::Rock` (cell 7): big armour stones piled
+    lower towards the water and a rock texture (Poly Haven `rock_face_03`, CC0, greyed), not a pier deck.
+    The seafront road above them is the road that is closed to traffic at night.
+  - *Cliffs.* The 30 m DEM blurs the rocky coast south of the town into a slope. Where no road runs along
+    the shore and there is no beach, rock armour or pier, land within 20 m of the sea is held at the highest ground just inland,
+    so it drops at the water's edge; the ground shader paints rock on anything steeper than ~50° (projected
+    from three sides), and the boulders sit at the cliff foot instead of floating at the top.
+  - *Roads level across.* Each elevation node near a road, street or lane takes the height of the nearest
+    point on its centreline, fading out 2.5 m past the edge (overlaps averaged); roads keep their slope
+    along their length, and steps keep theirs.
+  - *Colours.* Shutters and doors are mostly Cycladic blue (12 in 18), oxblood red (3), and now and then
+    green, turquoise or grey; domes are blue, white on about one small church in eight and one big one in three.
+  - The town model is 4.5 MB again with 2.7× the houses: house UVs are computed in the client from position
+    and facing instead of shipped, the bevel has one segment, and walls have fewer AO rings.
+- 2026-12-09 — **Touch controls** (`web/src/touch.ts`), the usual mobile layout: a floating joystick on the
+  left half (it appears under the thumb, so no aiming at a fixed spot), drag-to-look and pinch-zoom on the
+  right half, action buttons at the right edge. Shift has no thumb to spare, so free-run is reached two
+  ways, as in mobile action games: push the stick past its ring while moving (the ring glows), or tap the
+  Free-run toggle, which stays on until the stick is released. Talk/Next and Let go only show when the
+  game state allows them, keeping the screen clear. Input only: the core is unchanged and gets the same
+  `Move { pace }` as from a keyboard. Phones default to the lite renderer and a 1.5× pixel ratio; the
+  first tap asks for fullscreen and a landscape lock (Android), and portrait shows a "turn sideways" hint
+  (iPhone Safari allows neither).
 
 ## Businesses
 

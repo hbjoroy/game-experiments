@@ -27,7 +27,10 @@ const boulderGeometry = (): THREE.BufferGeometry => {
       p.setXYZ(i, p.getX(i) * k, p.getY(i) * k * 0.75, p.getZ(i) * k);
     }
   }
-  return g.toNonIndexed();
+  // Flat normals: the material shades flat anyway, but the GTAO normal pass reads them.
+  const flat = g.toNonIndexed();
+  flat.computeVertexNormals();
+  return flat;
 };
 
 const pierPoints = (piers: readonly Pier[]): Vec2[] =>
@@ -75,6 +78,9 @@ const quayWalls = (walls: readonly (readonly Vec2[])[], height: HeightField): TH
   ];
 };
 
+/** Land higher than this above the sea ends in a cliff face rather than a boulder slope. */
+const CLIFF = 3.5;
+
 export const shore = (t: Terrain, cells: Uint8Array, height: HeightField, piers: readonly Pier[], walls: readonly (readonly Vec2[])[]): THREE.Object3D => {
   const group = new THREE.Group();
   group.add(...quayWalls(walls, height));
@@ -89,27 +95,49 @@ export const shore = (t: Terrain, cells: Uint8Array, height: HeightField, piers:
   const e = new THREE.Euler();
   const transforms: THREE.Matrix4[] = [];
   const colours: THREE.Color[] = [];
+  const block = (k: number, j: number, x: number, y: number, z: number, size: number): void => {
+    e.set(hash(k, j + 10) * 0.8, hash(k, j + 11) * Math.PI * 2, hash(k, j + 12) * 0.8);
+    transforms.push(m.clone().compose(new THREE.Vector3(x, z, -y), q.setFromEuler(e), new THREE.Vector3(size, size * 0.8, size)));
+    // Grey-brown island stone, a little different block to block.
+    const shade = 0.75 + hash(k, j + 20) * 0.25;
+    colours.push(new THREE.Color(0.32 * shade, 0.3 * shade, 0.27 * shade));
+  };
   cells.forEach((v, k) => {
-    if (v !== CELL.Sea) return;
     const c = k % t.cols;
     const r = Math.floor(k / t.cols);
+    const x0 = t.origin[0] + (c + 0.5) * t.cell;
+    const y0 = t.origin[1] + (r + 0.5) * t.cell;
+    const jitter = (j: number): readonly [number, number] => [x0 + (hash(k, j * 3) - 0.5) * t.cell, y0 + (hash(k, j * 3 + 1) - 0.5) * t.cell];
+    if (v === CELL.Rock) {
+      // The armour-stone bank below the seafront road: big blocks lying on the ground, which the
+      // converter slopes down to the water.
+      [0, 1, 2].forEach((j) => {
+        const [x, y] = jitter(j);
+        const size = 0.9 + hash(k, j * 3 + 2) * 0.9;
+        block(k, j, x, y, height(x, y) - size * 0.3 - j * 0.15, size);
+      });
+      return;
+    }
+    if (v !== CELL.Sea) return;
     const land = [at(c + 1, r), at(c - 1, r), at(c, r + 1), at(c, r - 1)];
     const shoreline = land.some((n) => n !== CELL.Sea && n !== CELL.Pier && n !== CELL.Sand);
     if (!shoreline || land.includes(CELL.Sand)) return;
-    const x0 = t.origin[0] + (c + 0.5) * t.cell;
-    const y0 = t.origin[1] + (r + 0.5) * t.cell;
     if (nearQuay(x0, y0) || onQuay(x0, y0)) return;
     const top = height(x0, y0);
-    // Two blocks per cell, tumbling from the road edge down into the water.
+    if (top > CLIFF) {
+      // At the foot of a cliff: a few fallen blocks at the waterline.
+      if (hash(k, 40) < 0.5) {
+        const [x, y] = jitter(0);
+        const size = 0.7 + hash(k, 2) * 1.1;
+        block(k, 0, x, y, 0.1 - size * 0.3, size);
+      }
+      return;
+    }
+    // A low rocky shore: two blocks per cell, tumbling from the land's edge into the water.
     [0, 1].forEach((j) => {
-      const x = x0 + (hash(k, j * 3) - 0.5) * t.cell;
-      const y = y0 + (hash(k, j * 3 + 1) - 0.5) * t.cell;
+      const [x, y] = jitter(j);
       const size = 0.55 + hash(k, j * 3 + 2) * 0.7;
-      const z = top - 0.4 - j * 0.5 - size * 0.3;
-      e.set(hash(k, j + 10) * 0.8, hash(k, j + 11) * Math.PI * 2, hash(k, j + 12) * 0.8);
-      transforms.push(m.clone().compose(new THREE.Vector3(x, z, -y), q.setFromEuler(e), new THREE.Vector3(size, size, size)));
-      const shade = 0.82 + hash(k, j + 20) * 0.18;
-      colours.push(new THREE.Color(0.62 * shade, 0.6 * shade, 0.56 * shade));
+      block(k, j, x, y, top - 0.4 - j * 0.5 - size * 0.3, size);
     });
   });
   const material = new THREE.MeshStandardMaterial({ roughness: 0.95, flatShading: true });

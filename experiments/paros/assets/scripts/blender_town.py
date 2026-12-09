@@ -92,7 +92,7 @@ def height_field(e: dict):
 
 def densify(fp: list) -> list:
     """Footprint ring with extra points so no wall segment is longer than WALL_STEP. Each point
-    carries its distance along the ring (for UVs)."""
+    carries its distance along the ring."""
     out, along = [], 0.0
     for i, a in enumerate(fp):
         b = fp[(i + 1) % len(fp)]
@@ -125,14 +125,14 @@ def wall_frame(a, c, t: float, z: float, out: float) -> Matrix:
 # --- houses ----------------------------------------------------------------------------------
 
 
-def add_body(bm: bmesh.types.BMesh, uv, b: dict, height) -> None:
+def add_body(bm: bmesh.types.BMesh, b: dict, height) -> None:
     fp = [tuple(p) for p in b["footprint"]]
     ring = densify(fp)
     base, top = b["base"], b["top"]
     stone = b["kind"] == "Castle"
     ground = [min(max(height(*p), base), top - 1.2) for p, _ in ring]
     low = min(ground)
-    upper = max(1, math.ceil((top - (low + 1.0)) / 2.2))
+    upper = max(1, math.ceil((top - (low + 1.0)) / 3.5))
     has_lip = not stone and abs(signed_area(fp)) > 12.0
     roof_z = top + (LIP if has_lip else 0.0)
 
@@ -143,13 +143,9 @@ def add_body(bm: bmesh.types.BMesh, uv, b: dict, height) -> None:
     n = len(ring)
     for i in range(n):
         j = (i + 1) % n
-        u0 = ring[i][1] / 3.0
-        u1 = (ring[i][1] + math.dist(ring[i][0], ring[j][0])) / 3.0
         for k in range(len(columns[i]) - 1):
             f = bm.faces.new((columns[i][k], columns[j][k], columns[j][k + 1], columns[i][k + 1]))
             f.material_index = SLOT["Stone"] if stone else SLOT["PlasterBase"] if k == 0 else SLOT["Plaster"]
-            for loop, uu, vz in zip(f.loops, (u0, u1, u1, u0), (columns[i][k], columns[j][k], columns[j][k + 1], columns[i][k + 1])):
-                loop[uv].uv = (uu, vz.co.z / 3.0)
 
     top_face = bm.faces.new([col[-1] for col in columns])
     roof_faces = [top_face]
@@ -163,9 +159,6 @@ def add_body(bm: bmesh.types.BMesh, uv, b: dict, height) -> None:
             f.material_index = SLOT["Stone"] if stone else SLOT["Plaster"]
     for f in roof_faces:
         f.material_index = SLOT["Stone"] if stone else SLOT["Roof"]
-    for f in [top_face] + (ring_faces + inner if has_lip else []):
-        for loop in f.loops:
-            loop[uv].uv = (loop.vert.co.x / 3.0, loop.vert.co.y / 3.0)
 
     # Chimneys on some houses: a small boxy stack near a roof corner (Cycladic chimneys are plain
     # plastered boxes with a slab on top).
@@ -245,7 +238,7 @@ def finish(ob: bpy.types.Object, bevel: bool) -> None:
     if bevel:
         mod = ob.modifiers.new("bevel", "BEVEL")
         mod.width = BEVEL
-        mod.segments = 2
+        mod.segments = 1
         mod.limit_method = "ANGLE"
         mod.angle_limit = math.radians(35)
         mod.use_clamp_overlap = True
@@ -300,7 +293,7 @@ def bake_ao(objects: list) -> None:
         print(f"baked {ob.name}: {len(ob.data.vertices)} verts", flush=True)
 
 
-def export(path: Path, objects: list) -> None:
+def export(path: Path, objects: list, texcoords: bool) -> None:
     for o in bpy.context.scene.objects:
         o.select_set(o in objects)
     bpy.ops.export_scene.gltf(
@@ -311,7 +304,7 @@ def export(path: Path, objects: list) -> None:
         export_yup=True,
         export_vertex_color="ACTIVE",
         export_normals=True,
-        export_texcoords=True,
+        export_texcoords=texcoords,
         export_materials="EXPORT",
     )
     print(f"wrote {path}: {len(objects)} meshes, {sum(len(o.data.vertices) for o in objects)} vertices", flush=True)
@@ -337,9 +330,8 @@ def main() -> None:
     houses = []
     for (i, j), group in sorted(tiles.items()):
         bm = bmesh.new()
-        uv = bm.loops.layers.uv.new("UVMap")
         for b in group:
-            add_body(bm, uv, b, height)
+            add_body(bm, b, height)
         body = mesh_object(f"houses_{i}_{j}", bm, mats)
         finish(body, bevel=True)
         houses.append(body)
@@ -359,8 +351,8 @@ def main() -> None:
     # Windows and doors are small overlapping boxes: per-vertex AO would only blacken the faces
     # that touch; their dark reveal does the shading instead.
 
-    export(out / "town.glb", houses)
-    export(out / "props.glb", props)
+    export(out / "town.glb", houses, texcoords=False)
+    export(out / "props.glb", props, texcoords=True)
 
 
 if __name__ == "__main__":

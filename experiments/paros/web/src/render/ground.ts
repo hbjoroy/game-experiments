@@ -1,5 +1,6 @@
 // The land surface: one mesh over the elevation, its material blended per vertex between town
-// paving and the natural covers (scrub, grass, sand, pine needles) from the terrain raster.
+// paving and the natural covers (scrub, grass, sand, pine needles) from the terrain raster, with
+// bare rock on armour-stone cells and on faces too steep to hold soil (the cliffs).
 
 import * as THREE from "three";
 import { CELL, type Terrain } from "../types";
@@ -39,15 +40,29 @@ const splatMaterial = (): THREE.MeshStandardMaterial => {
     shader.uniforms["woodMap"] = { value: covers.wood.map };
     shader.uniforms["earthBump"] = { value: covers.scrub.bump };
     shader.uniforms["laneRough"] = { value: scanTexture(SCANS.lane.rough, false) };
+    shader.uniforms["rockMap"] = { value: scanTexture(SCANS.rock.diff, true) };
     shader.vertexShader = shader.vertexShader
-      .replace("#include <common>", "#include <common>\nattribute vec4 splat;\nvarying vec4 vSplat;")
-      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvSplat = splat;");
+      .replace(
+        "#include <common>",
+        "#include <common>\nattribute vec4 splat;\nattribute float rock;\nvarying vec4 vSplat;\nvarying float vRock;\nvarying vec3 vGround;\nvarying vec3 vGroundNormal;",
+      )
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvSplat = splat;\nvRock = rock;\nvGround = position;\nvGroundNormal = normal;");
     shader.fragmentShader = shader.fragmentShader
       .replace(
         "#include <common>",
         `#include <common>
 varying vec4 vSplat;
-uniform sampler2D scrubMap, grassMap, sandMap, woodMap, earthBump, laneRough;
+varying float vRock;
+varying vec3 vGround;
+varying vec3 vGroundNormal;
+uniform sampler2D scrubMap, grassMap, sandMap, woodMap, earthBump, laneRough, rockMap;
+// Rock is projected from three sides (cliff faces are near vertical), 6 m to a tile.
+vec4 rockColour() {
+  vec3 w = pow(abs(normalize(vGroundNormal)), vec3(4.0));
+  w /= w.x + w.y + w.z;
+  vec3 p = vGround / 6.0;
+  return texture2D(rockMap, p.zy) * w.x + texture2D(rockMap, p.xz) * w.y + texture2D(rockMap, p.xy) * w.z;
+}
 // The lane scan covers 5 m; the ground's UVs are in units of 4 m.
 const float PAVED_SCALE = 0.8;
 float pavedWeight() { return clamp(1.0 - vSplat.x - vSplat.y - vSplat.z - vSplat.w, 0.0, 1.0); }
@@ -71,6 +86,7 @@ vec4 twoScale(sampler2D t, vec2 uv) { return mix(texture2D(t, uv * 0.6), texture
   if (vSplat.y > 0.004) groundColour += twoScale(grassMap, vMapUv) * vSplat.y;
   if (vSplat.z > 0.004) groundColour += twoScale(sandMap, vMapUv) * vSplat.z;
   if (vSplat.w > 0.004) groundColour += twoScale(woodMap, vMapUv) * vSplat.w;
+  if (vRock > 0.004) groundColour = mix(groundColour, rockColour(), vRock);
   diffuseColor *= groundColour;
 #endif`,
       )
@@ -152,8 +168,23 @@ export const groundMesh = (t: Terrain, cells: Uint8Array, height: HeightField): 
       indices.push(a, b, d, a, d, c);
     }
   }
+  // Rock: armour-stone cells, and anything steeper than about 50 degrees (the cliffs, the face where
+  // a rocky shore drops to the seabed), except on beaches.
+  const heightAt = (i: number, j: number): number =>
+    positions[(Math.min(vrows - 1, Math.max(0, j)) * vcols + Math.min(vcols - 1, Math.max(0, i))) * 3 + 1] ?? 0;
+  const rock = Float32Array.from({ length: vcols * vrows }, (_, k) => {
+    const i = k % vcols;
+    const j = Math.floor(k / vcols);
+    const h = heightAt(i, j);
+    const grade = Math.max(...[heightAt(i + 1, j), heightAt(i - 1, j), heightAt(i, j + 1), heightAt(i, j - 1)].map((n) => Math.abs(n - h))) / t.cell;
+    const steep = THREE.MathUtils.smoothstep(grade, 0.9, 1.8);
+    const armour = around(i, j).filter((v) => v === CELL.Rock).length / 4;
+    const beach = splat[k * 4 + 2] ?? 0;
+    return Math.min(1, Math.max(armour, steep * (1 - beach)));
+  });
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+  geometry.setAttribute("rock", new THREE.BufferAttribute(rock, 1));
   geometry.setAttribute("uv", new THREE.BufferAttribute(uvs, 2));
   geometry.setAttribute("splat", new THREE.BufferAttribute(splat, 4));
   geometry.setIndex(indices);

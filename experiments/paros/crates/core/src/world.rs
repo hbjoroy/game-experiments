@@ -29,7 +29,7 @@ pub enum WorldError {
     },
     #[error("terrain has {got} rows, expected {expected}")]
     TerrainRows { got: usize, expected: usize },
-    #[error("terrain cell value {0} is not a known ground (0 to 6)")]
+    #[error("terrain cell value {0} is not a known ground (0 to 7)")]
     TerrainValue(u32),
     #[error("building {0} has fewer than three corners")]
     Footprint(i64),
@@ -63,6 +63,8 @@ pub enum Cover {
     Sand,
     /// Pine groves.
     Wood,
+    /// Armour stone below the seafront road and bare rock: rough, but you can clamber over it.
+    Rock,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -410,6 +412,7 @@ fn decode_terrain(t: &TerrainFile) -> Result<Terrain, WorldError> {
                         4 => Ok(Ground::Land(Cover::Grass)),
                         5 => Ok(Ground::Land(Cover::Sand)),
                         6 => Ok(Ground::Land(Cover::Wood)),
+                        7 => Ok(Ground::Land(Cover::Rock)),
                         other => Err(WorldError::TerrainValue(other)),
                     }?;
                     Ok(std::iter::repeat_n(ground, pair[1] as usize))

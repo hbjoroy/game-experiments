@@ -117,8 +117,11 @@ export const createHud = (root: HTMLElement, world: WorldData): Hud => {
   title.innerHTML = `
     <h1>Parikia</h1>
     <p class="sub">Paros · a summer morning</p>
-    <p class="start">Click or press Enter to step outside</p>
-    <div class="controls">
+    <p class="start"><span class="desk">Click or press Enter</span><span class="mob">Tap</span> to step outside</p>
+    <div class="controls touch-help">
+      <span><b>Left thumb</b> move · push past the ring to free-run</span><span><b>Right thumb</b> look · pinch to zoom</span>
+    </div>
+    <div class="controls desk-help">
       <span><b>WASD</b> move</span><span><b>Mouse</b> look</span><span><b>Shift</b> free-run: climb walls, leap roofs</span>
       <span><b>Space</b> jump / kick off wall</span><span><b>E</b> talk</span><span><b>X</b> let go</span>
       <span><b>C</b> walk / jog</span><span><b>J</b> journal</span>
@@ -180,7 +183,7 @@ export const createHud = (root: HTMLElement, world: WorldData): Hud => {
       case "Nothing":
         return "";
       case "Talk":
-        return `<b>E</b> talk to ${world.people[p.person]?.name ?? "them"}`;
+        return `<b class="key">E</b> talk to ${world.people[p.person]?.name ?? "them"}`;
       case "Continue":
         return "";
     }
@@ -270,7 +273,7 @@ export const createHud = (root: HTMLElement, world: WorldData): Hud => {
         const key = `${a.person}:${f}:${a.line}`;
         if (key === dialogueKey) break;
         dialogueKey = key;
-        dialogue.innerHTML = `<div class="who"></div><div class="role"></div><div class="line"></div><div class="next"><b>E</b> continue · move to leave</div>`;
+        dialogue.innerHTML = `<div class="who"></div><div class="role"></div><div class="line"></div><div class="next"><b class="key">E</b> continue · move to leave</div>`;
         const [who, role, text] = [".who", ".role", ".line"].map((s) => dialogue.querySelector(s));
         if (who) who.textContent = person?.name ?? "";
         if (role) role.textContent = person?.role ?? "";

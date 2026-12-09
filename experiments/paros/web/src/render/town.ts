@@ -27,7 +27,17 @@ export type Town = {
 };
 
 const LEVEL = 3.1;
-const SHUTTER_COLOURS = ["#1f5fa8", "#2c7a5b", "#3c9fb0", "#7c2f2a", "#4f6d8a", "#1d4f8f"] as const;
+/** Shutter and door paint, weighted as seen in Parikia: mostly Cycladic blues, a fair share of
+ * oxblood red, and now and then green, turquoise or grey. Repeats set the odds. */
+const SHUTTER_COLOURS = [
+  ...Array<string>(5).fill("#1f5fa8"),
+  ...Array<string>(4).fill("#1d4f8f"),
+  ...Array<string>(3).fill("#2a6fb8"),
+  ...Array<string>(3).fill("#7c2f2a"),
+  "#2c7a5b",
+  "#3c9fb0",
+  "#5f6f78",
+] as const;
 
 const hash = (n: number): number => {
   const h = Math.sin(n * 12.9898) * 43758.5453;
@@ -255,7 +265,8 @@ export const buildTown = (world: WorldData, models: Models): Town => {
 
   const domes = world.buildings
     .filter((b) => b.kind === "Church")
-    .map((b) => dome(b, area(b.footprint) < 150 ? domeBlue : domeWhite));
+    // Most domes are painted blue; about one in five is left white, more often on the big churches.
+    .map((b) => dome(b, hash(b.id * 7 + 3) < (area(b.footprint) < 150 ? 0.12 : 0.35) ? domeWhite : domeBlue));
 
   const mills = world.buildings.filter((b) => b.kind === "Windmill").map((b) => windmill(b, wallMat, height));
 

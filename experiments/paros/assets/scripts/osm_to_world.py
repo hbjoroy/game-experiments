@@ -6,18 +6,24 @@
 
 Inputs
     assets/source/parikia.osm.gz   raw OSM XML, fetched with
-        curl -o parikia.osm "https://api.openstreetmap.org/api/0.6/map?bbox=25.1440,37.0815,25.1570,37.0895"
+        curl -o parikia.osm "https://api.openstreetmap.org/api/0.6/map?bbox=25.1395,37.0785,25.1570,37.0895"
         gzip -9 parikia.osm
     assets/source/story.json       hand-authored places and people (real-world coordinates)
     assets/source/dem/terrarium-15-<x>-<y>.png
                                    elevation tiles ("Terrain Tiles" on AWS Open Data, Terrarium encoding):
         curl -o terrarium-15-18672-12744.png https://s3.amazonaws.com/elevation-tiles-prod/terrarium/15/18672/12744.png
         curl -o terrarium-15-18673-12744.png https://s3.amazonaws.com/elevation-tiles-prod/terrarium/15/18673/12744.png
+        (and the same for 18672/12745 and 18673/12745)
+    assets/source/ms-buildings.geojsonl.gz
+                                   Microsoft Global ML Building Footprints inside the bbox (one GeoJSON
+                                   feature per line), from the Greece file for quadkey 122100233 listed in
+                                   https://minedbuildings.z5.web.core.windows.net/global-buildings/dataset-links.csv
 
 Output
     assets/export/world.json       local metric coordinates: x = east, y = north, metres from ORIGIN.
 
-Map data (c) OpenStreetMap contributors, ODbL 1.0. Elevation: Terrain Tiles (Mapzen, AWS Open Data),
+Map data (c) OpenStreetMap contributors, ODbL 1.0. Extra building footprints: Microsoft Global ML
+Building Footprints, ODbL 1.0. Elevation: Terrain Tiles (Mapzen, AWS Open Data),
 built from SRTM, EU-DEM (Copernicus), GMTED2010 and ETOPO1. Only the standard library is required.
 """
 
@@ -37,7 +43,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ASSETS = HERE.parent
 
-BBOX = (25.1440, 37.0815, 25.1570, 37.0895)  # min lon, min lat, max lon, max lat
+BBOX = (25.1395, 37.0785, 25.1570, 37.0895)  # min lon, min lat, max lon, max lat
 ORIGIN = (37.0855, 25.1505)  # lat, lon — roughly between the windmill and Ekatontapiliani
 LEVEL_HEIGHT = 3.1
 PARAPET = 0.45
@@ -166,77 +172,121 @@ def building_kind(tags: dict[str, str]) -> str:
 # --- coastline → land polygon -------------------------------------------------------------
 
 
-def clip_segment(p, q, rect):
-    """Liang–Barsky: the part of segment p→q inside rect, or None."""
-    (x0, y0), (x1, y1) = p, q
-    xmin, ymin, xmax, ymax = rect
-    dx, dy = x1 - x0, y1 - y0
-    t0, t1 = 0.0, 1.0
-    for pk, qk in ((-dx, x0 - xmin), (dx, xmax - x0), (-dy, y0 - ymin), (dy, ymax - y0)):
-        if pk == 0:
-            if qk < 0:
-                return None
-        else:
-            t = qk / pk
-            if pk < 0:
-                t0 = max(t0, t)
-            else:
-                t1 = min(t1, t)
-    if t0 > t1:
-        return None
-    return (x0 + t0 * dx, y0 + t0 * dy), (x0 + t1 * dx, y0 + t1 * dy)
+def land_mask(coast: list[tuple[float, float]], rect, cell: float) -> list[list[bool]]:
+    """True where the coastline puts land, on a cell-sized raster over rect.
+
+    The coastline (all of it: it leaves and re-enters the map several times) is drawn as a wall of
+    cells, which splits the raster into regions. OSM keeps land on the left of the line, so every
+    segment votes: the region just to its right is sea, the one to its left land. A region is sea if
+    more votes say so; regions the line never touches stay land unless they reach a sea region's
+    vote, which they cannot by construction."""
+    cols = int(math.ceil((rect[2] - rect[0]) / cell))
+    rows = int(math.ceil((rect[3] - rect[1]) / cell))
+
+    def ij(x: float, y: float) -> tuple[int, int]:
+        return int(math.floor((x - rect[0]) / cell)), int(math.floor((y - rect[1]) / cell))
+
+    def ok(i: int, j: int) -> bool:
+        return 0 <= i < cols and 0 <= j < rows
+
+    segments = [(a, b) for a, b in zip(coast, coast[1:]) if math.dist(a, b) > 1e-6]
+    wall = {
+        ij(a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n)
+        for a, b in segments
+        for n in [max(1, int(math.dist(a, b) / (cell * 0.25)))]
+        for k in range(n + 1)
+    }
+    region = [[-1] * cols for _ in range(rows)]
+    count = 0
+    for j0 in range(rows):
+        for i0 in range(cols):
+            if region[j0][i0] >= 0 or (i0, j0) in wall:
+                continue
+            stack = [(i0, j0)]
+            while stack:
+                i, j = stack.pop()
+                if ok(i, j) and region[j][i] < 0 and (i, j) not in wall:
+                    region[j][i] = count
+                    stack += [(i + 1, j), (i - 1, j), (i, j + 1), (i, j - 1)]
+            count += 1
+    votes = [0] * count
+    for a, b in segments:
+        d = math.dist(a, b)
+        mx, my = (a[0] + b[0]) / 2, (a[1] + b[1]) / 2
+        rx, ry = (b[1] - a[1]) / d, -(b[0] - a[0]) / d  # right-hand normal: the sea side
+        for side, vote in ((1.0, 1), (-1.0, -1)):
+            i, j = ij(mx + rx * side * cell * 1.5, my + ry * side * cell * 1.5)
+            if ok(i, j) and region[j][i] >= 0:
+                votes[region[j][i]] += vote
+    return [[region[j][i] < 0 or votes[region[j][i]] <= 0 for i in range(cols)] for j in range(rows)]
 
 
-def boundary_param(p, rect) -> float:
-    """Position along the rect perimeter, counter-clockwise from the bottom-left corner."""
-    xmin, ymin, xmax, ymax = rect
-    w, h = xmax - xmin, ymax - ymin
-    x, y = p
-    eps = 1e-6
-    if abs(y - ymin) < eps:
-        return x - xmin
-    if abs(x - xmax) < eps:
-        return w + (y - ymin)
-    if abs(y - ymax) < eps:
-        return w + h + (xmax - x)
-    return 2 * w + h + (ymax - y)
+# --- buildings OSM does not have yet -----------------------------------------------------------
+#
+# OSM maps about 450 buildings here; aerial imagery shows more than twice as many, mostly in the newer
+# streets east and south of the old town. Microsoft's machine-learned footprints (traced from imagery)
+# fill the gaps: a footprint is used when OSM has no building under it, no mapped path runs through it
+# (the model often merges a row of houses across a narrow lane) and it stands on land (that drops the
+# boats and the ferry the model also took for roofs). Heights are not in the data: they come from the
+# same storey heuristic as untagged OSM buildings.
+
+ML_BUILDINGS = ASSETS / "source" / "ms-buildings.geojsonl.gz"
+ML_ID_BASE = 9_000_000_000_000  # well clear of OSM way ids
+ML_MIN_AREA = 12.0
+ML_MAX_OVERLAP = 0.2  # share of a footprint that may already lie under an OSM building
+ML_MIN_LAND = 0.7  # share that must be land in the terrain built from OSM alone
 
 
-def land_polygon(coast: list[tuple[float, float]], rect) -> list[tuple[float, float]]:
-    """Clip the coastline to rect and close it along the boundary. OSM puts land on the left."""
-    runs, current = [], []
-    for p, q in zip(coast, coast[1:]):
-        seg = clip_segment(p, q, rect)
-        if seg is None:
-            if current:
-                runs.append(current)
-                current = []
-            continue
-        a, b = seg
-        if not current:
-            current = [a]
-        elif current[-1] != a:
-            runs.append(current)
-            current = [a]
-        current.append(b)
-        if b != q:
-            runs.append(current)
-            current = []
-    if current:
-        runs.append(current)
-    run = max(runs, key=len)
-    xmin, ymin, xmax, ymax = rect
-    corners = [(xmin, ymin), (xmax, ymin), (xmax, ymax), (xmin, ymax)]
-    perimeter = 2 * ((xmax - xmin) + (ymax - ymin))
-    start, end = boundary_param(run[-1], rect), boundary_param(run[0], rect)
-    span = (end - start) % perimeter
-    # Walk counter-clockwise from the exit point back to the entry point (land stays on the left).
-    walk = sorted(
-        (c for c in corners if (boundary_param(c, rect) - start) % perimeter < span),
-        key=lambda c: (boundary_param(c, rect) - start) % perimeter,
-    )
-    poly = [(round(x, 2), round(y, 2)) for x, y in run + walk]
-    return ccw(dedupe(poly))
+def polygon_cells(poly: list, rect, res: float) -> list:
+    """Cells (i, j) of a res-metre raster over rect whose centres lie inside poly (even-odd scanline)."""
+    ys = [p[1] for p in poly]
+    j0 = max(0, math.floor((min(ys) - rect[1]) / res))
+    j1 = math.ceil((max(ys) - rect[1]) / res)
+    edges = list(zip(poly, poly[1:] + poly[:1]))
+
+    def row(j: int) -> list:
+        y = rect[1] + (j + 0.5) * res
+        xs = sorted(a[0] + (y - a[1]) * (b[0] - a[0]) / (b[1] - a[1]) for a, b in edges if (a[1] <= y) != (b[1] <= y))
+        return [
+            (i, j)
+            for x0, x1 in zip(xs[::2], xs[1::2])
+            for i in range(math.ceil((x0 - rect[0]) / res - 0.5), math.floor((x1 - rect[0]) / res - 0.5) + 1)
+        ]
+
+    return [c for j in range(j0, j1 + 1) for c in row(j)]
+
+
+def ml_buildings(path: Path, osm: list, paths: list, terrain: dict, rect, inside) -> list:
+    if not path.exists():
+        return []
+    taken = {c for b in osm for c in polygon_cells(b["footprint"], rect, 1.0)}
+    lanes = {(math.floor(p[0] - rect[0]), math.floor(p[1] - rect[1])) for pa in paths for p in densify_line(pa["points"], 0.5)}
+    grid, cell = terrain["_grid"], terrain["cell"]
+
+    def is_land(c) -> bool:
+        i, j = int((c[0] + 0.5) / cell), int((c[1] + 0.5) / cell)
+        return 0 <= j < len(grid) and 0 <= i < len(grid[0]) and grid[j][i] != SEA
+
+    def accept(k: int, ring: list) -> dict | None:
+        poly = ccw(dedupe([to_local(lat, lon) for lon, lat in ring]))
+        if len(poly) < 3 or not inside(centroid(poly)):
+            return None
+        area = signed_area(poly)
+        cells = polygon_cells(poly, rect, 1.0)
+        if area < ML_MIN_AREA or not cells:
+            return None
+        if sum(c in taken for c in cells) > ML_MAX_OVERLAP * len(cells):
+            return None
+        if sum(c in lanes for c in cells) >= 2:
+            return None
+        if sum(map(is_land, cells)) < ML_MIN_LAND * len(cells):
+            return None
+        bid = ML_ID_BASE + k
+        return {"id": bid, "kind": "House", "height": round(building_height(str(bid), {}, area), 2), "footprint": poly}
+
+    with gzip.open(path, "rt", encoding="utf-8") as f:
+        rings = [json.loads(line)["geometry"]["coordinates"][0] for line in f]
+    return [b for k, ring in enumerate(rings) if (b := accept(k, ring)) is not None]
 
 
 # --- terrain raster ----------------------------------------------------------------------
@@ -248,7 +298,7 @@ def land_polygon(coast: list[tuple[float, float]], rect) -> list[tuple[float, fl
 
 CELL = 2.0
 # Cell values. Land is split by what covers it; 1 stays "paved town ground" so older readers still work.
-SEA, PAVED, PIER, SCRUB, GRASS, SAND, WOOD = 0, 1, 2, 3, 4, 5, 6
+SEA, PAVED, PIER, SCRUB, GRASS, SAND, WOOD, ROCK = 0, 1, 2, 3, 4, 5, 6, 7
 LAND = PAVED
 # Untagged land this close to a building is town ground (yards, lanes, terraces); further out it is
 # the dry phrygana scrub that covers the hills around Parikia.
@@ -423,11 +473,11 @@ def rle(row) -> list:
     return runs + [value, count]
 
 
-def terrain_grid(rect, land, buildings, paths, piers, areas) -> dict:
+def terrain_grid(rect, land, buildings, paths, piers, areas, rocks=()) -> dict:
     cols = int(math.ceil((rect[2] - rect[0]) / CELL))
     rows = int(math.ceil((rect[3] - rect[1]) / CELL))
     grid = [[SEA] * cols for _ in range(rows)]
-    fill_polygon(grid, land, rect, LAND, cols, rows)
+    grid = [[LAND if land[j][i] else SEA for i in range(cols)] for j in range(rows)]
     for b in buildings:
         fill_polygon(grid, b["footprint"], rect, LAND, cols, rows)
         stamp_line(grid, b["footprint"] + b["footprint"][:1], 3.0, rect, LAND, cols, rows)
@@ -439,6 +489,8 @@ def terrain_grid(rect, land, buildings, paths, piers, areas) -> dict:
         grid = morph(grid, cols, rows, LAND, grow=False)
     grid = fill_enclosed_sea(grid, cols, rows)
     grid = apply_cover(grid, areas, buildings, paths, rect, cols, rows)
+    for poly in rocks:
+        fill_polygon(grid, poly, rect, ROCK, cols, rows)
     for pier in piers:
         s = pier["shape"]
         if s["kind"] == "Area":
@@ -478,10 +530,12 @@ def seafront(path: dict, terrain: dict) -> dict:
         for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
             dx, dy = x1 - x0, y1 - y0
             n = math.hypot(dx, dy) or 1.0
-            # Left normal is (-dy, dx); look a few metres beyond the pavement.
-            reach = path["width"] / 2 + SIDEWALK_WIDTH + 6.0
+            # Left normal is (-dy, dx); look beyond the pavement, out across a quay or a rock bank.
             mx, my = (x0 + x1) / 2, (y0 + y1) / 2
-            hits += sea(mx - dy / n * reach * sign, my + dx / n * reach * sign)
+            hits += any(
+                sea(mx - dy / n * reach * sign, my + dx / n * reach * sign)
+                for reach in (path["width"] / 2 + SIDEWALK_WIDTH + d for d in (6.0, 10.0, 14.0, 18.0))
+            )
         return hits * 3 >= max(1, len(pts) - 1)
 
     left_sea, right_sea = seaward(1.0), seaward(-1.0)
@@ -556,6 +610,35 @@ def seawalls(coast: list, paths: list, piers: list) -> list:
     if len(current) >= 3:
         runs.append(current)
     return runs
+
+
+REVETMENT_REACH = 25.0
+
+
+def point_in_polygon(p, poly) -> bool:
+    inside = False
+    for a, b in zip(poly, poly[1:] + poly[:1]):
+        if (a[1] > p[1]) != (b[1] > p[1]) and p[0] < a[0] + (p[1] - a[1]) * (b[0] - a[0]) / (b[1] - a[1]):
+            inside = not inside
+    return inside
+
+
+def close_quays(terrain: dict, walls: list) -> dict:
+    """The coarse coastline leaves strips and pockets of sea between the seafront road and the real
+    quay edge or rock bank (a "canal" along the promenade). With the quay walls drawn in as a barrier,
+    sea that no longer reaches open water is paved ground."""
+    grid = [row[:] for row in terrain["_grid"]]
+    cell, (ox, oy) = terrain["cell"], terrain["origin"]
+    rows, cols = len(grid), len(grid[0])
+    barrier = [row[:] for row in grid]
+    for wall in walls:
+        for x, y in densify_line(wall, cell * 0.25):
+            c, r = int((x - ox) / cell), int((y - oy) / cell)
+            if 0 <= r < rows and 0 <= c < cols:
+                barrier[r][c] = PAVED
+    closed = fill_enclosed_sea(barrier, cols, rows)
+    grid = [[PAVED if v == SEA and closed[r][c] != SEA else v for c, v in enumerate(row)] for r, row in enumerate(grid)]
+    return {**terrain, "runs": [rle(row) for row in grid], "_grid": grid}
 
 
 def densify_line(pts: list, step: float) -> list:
@@ -869,8 +952,145 @@ def to_latlon(x: float, y: float) -> tuple[float, float]:
     return ORIGIN[0] + y / M_PER_DEG_LAT, ORIGIN[1] + x / M_PER_DEG_LON
 
 
-def elevation_grid(rect, dem) -> dict:
-    """Heights at grid nodes every DEM_CELL metres, lightly smoothed and kept above LAND_MIN.
+CLIFF_REACH = 20.0  # metres inland over which a cliff top is held up to the water's edge
+CLIFF_ROAD_CLEAR = 25.0  # no cliffs where a seafront road (one with a promenade) runs along the shore
+ROAD_LEVEL_KINDS = ("Road", "Street", "Alley")
+ROAD_BLEND = 2.5  # metres beyond a road's edge over which levelling fades out
+
+
+def distance_field(grid, seeds, limit: int) -> list:
+    """Chessboard distance in cells from the nearest seed cell, capped at limit (BFS)."""
+    rows, cols = len(grid), len(grid[0])
+    dist = [[limit] * cols for _ in range(rows)]
+    frontier = [(r, c) for r, c in seeds if 0 <= r < rows and 0 <= c < cols]
+    for r, c in frontier:
+        dist[r][c] = 0
+    for d in range(1, limit):
+        nxt = []
+        for r, c in frontier:
+            for rr in (r - 1, r, r + 1):
+                for cc in (c - 1, c, c + 1):
+                    if 0 <= rr < rows and 0 <= cc < cols and dist[rr][cc] > d:
+                        dist[rr][cc] = d
+                        nxt.append((rr, cc))
+        frontier = nxt
+    return dist
+
+
+def hold_cliffs(heights, raw, rect, terrain: dict, paths: list) -> list:
+    """The 30 m DEM smooths the rocky coast south of the town into a slope down to the sea, but it
+    ends in a cliff (someone who knows the town; aerial imagery). Away from the seafront roads, beaches
+    rock armour and piers, land within CLIFF_REACH of the sea is held at the highest ground just inland,
+    so the drop happens at the water's edge, where the renderer and the rules already put a face."""
+    grid, cell, (ox, oy) = terrain["_grid"], terrain["cell"], terrain["origin"]
+    rows, cols = len(grid), len(grid[0])
+    reach = int(CLIFF_REACH / cell)
+    sea = distance_field(grid, [(r, c) for r in range(rows) for c in range(cols) if grid[r][c] == SEA], reach + 1)
+    road_cells = [
+        (int((y - oy) / cell), int((x - ox) / cell))
+        for p in paths
+        if p.get("promenade", "None") != "None"
+        for x, y in densify_line(p["points"], cell)
+    ]
+    road = distance_field(grid, road_cells, int(CLIFF_ROAD_CLEAR / cell) + 1)
+    beach = distance_field(grid, [(r, c) for r in range(rows) for c in range(cols) if grid[r][c] in (SAND, ROCK, PIER)], 4)
+    nodes = int(CLIFF_REACH / DEM_CELL)
+
+    def cell_of(i: int, j: int) -> tuple[int, int]:
+        x, y = rect[0] + i * DEM_CELL, rect[1] + j * DEM_CELL
+        return min(rows - 1, max(0, int((y - oy) / cell))), min(cols - 1, max(0, int((x - ox) / cell)))
+
+    def held(j: int, i: int) -> float:
+        r, c = cell_of(i, j)
+        if grid[r][c] == SEA or sea[r][c] > reach or road[r][c] <= int(CLIFF_ROAD_CLEAR / cell) or beach[r][c] < 4:
+            return heights[j][i]
+        inland = [
+            raw[jj][ii]
+            for jj in range(max(0, j - nodes), min(len(raw), j + nodes + 1))
+            for ii in range(max(0, i - nodes), min(len(raw[0]), i + nodes + 1))
+            if grid[cell_of(ii, jj)[0]][cell_of(ii, jj)[1]] != SEA
+        ]
+        return max([heights[j][i]] + inland)
+
+    return [[held(j, i) for i in range(len(heights[0]))] for j in range(len(heights))]
+
+
+ROCK_FOOT = 0.2  # armour stone meets the sea this high
+ROCK_GRADE = 0.5  # and rises this much per metre towards the road
+
+
+def slope_rocks(heights, rect, terrain: dict) -> list:
+    """An armour-stone bank falls from the road to the water: on rock cells the ground is no higher
+    than ROCK_FOOT plus ROCK_GRADE per metre from the sea."""
+    grid, cell, (ox, oy) = terrain["_grid"], terrain["cell"], terrain["origin"]
+    rows, cols = len(grid), len(grid[0])
+    sea = distance_field(grid, [(r, c) for r in range(rows) for c in range(cols) if grid[r][c] == SEA], 16)
+
+    def sloped(j: int, i: int) -> float:
+        x, y = rect[0] + i * DEM_CELL, rect[1] + j * DEM_CELL
+        r, c = min(rows - 1, max(0, int((y - oy) / cell))), min(cols - 1, max(0, int((x - ox) / cell)))
+        near = [grid[rr][cc] for rr in (r - 1, r, r + 1) for cc in (c - 1, c, c + 1) if 0 <= rr < rows and 0 <= cc < cols]
+        if ROCK not in near:
+            return heights[j][i]
+        return max(ROCK_FOOT, min(heights[j][i], ROCK_FOOT + ROCK_GRADE * sea[r][c] * cell))
+
+    return [[sloped(j, i) for i in range(len(heights[0]))] for j in range(len(heights))]
+
+
+def level_roads(heights, rect, paths: list) -> list:
+    """Roads are level across: each node near a road takes the height of the nearest point on its
+    centreline (so the road keeps its slope along its length), fading back to the ground beyond the
+    edge. Where roads overlap, their levels are averaged by weight. Steps keep their slope."""
+    rows, cols = len(heights), len(heights[0])
+
+    def sample(x: float, y: float) -> float:
+        fx = min(cols - 1.001, max(0.0, (x - rect[0]) / DEM_CELL))
+        fy = min(rows - 1.001, max(0.0, (y - rect[1]) / DEM_CELL))
+        i, j = int(fx), int(fy)
+        tx, ty = fx - i, fy - j
+        bottom = heights[j][i] * (1 - tx) + heights[j][i + 1] * tx
+        top = heights[j + 1][i] * (1 - tx) + heights[j + 1][i + 1] * tx
+        return bottom * (1 - ty) + top * ty
+
+    acc: dict = {}
+    for p in paths:
+        if p["kind"] not in ROAD_LEVEL_KINDS:
+            continue
+        half = p["width"] / 2
+        outer = half + ROAD_BLEND
+        for a, b in zip(p["points"], p["points"][1:]):
+            dx, dy = b[0] - a[0], b[1] - a[1]
+            length2 = dx * dx + dy * dy
+            if length2 < 1e-9:
+                continue
+            i0 = max(0, int((min(a[0], b[0]) - outer - rect[0]) / DEM_CELL))
+            i1 = min(cols - 1, int((max(a[0], b[0]) + outer - rect[0]) / DEM_CELL) + 1)
+            j0 = max(0, int((min(a[1], b[1]) - outer - rect[1]) / DEM_CELL))
+            j1 = min(rows - 1, int((max(a[1], b[1]) + outer - rect[1]) / DEM_CELL) + 1)
+            for j in range(j0, j1 + 1):
+                for i in range(i0, i1 + 1):
+                    x, y = rect[0] + i * DEM_CELL, rect[1] + j * DEM_CELL
+                    t = max(0.0, min(1.0, ((x - a[0]) * dx + (y - a[1]) * dy) / length2))
+                    cx, cy = a[0] + dx * t, a[1] + dy * t
+                    d = math.hypot(x - cx, y - cy)
+                    if d >= outer:
+                        continue
+                    w = 1.0 if d <= half else 1.0 - (d - half) / ROAD_BLEND
+                    sw, sh, best = acc.get((j, i), (0.0, 0.0, 0.0))
+                    acc[(j, i)] = (sw + w, sh + w * sample(cx, cy), max(best, w))
+
+    def levelled(j: int, i: int) -> float:
+        if (j, i) not in acc:
+            return heights[j][i]
+        sw, sh, w = acc[(j, i)]
+        return heights[j][i] * (1 - w) + (sh / sw) * w
+
+    return [[levelled(j, i) for i in range(cols)] for j in range(rows)]
+
+
+def elevation_grid(rect, dem, terrain: dict, paths: list) -> dict:
+    """Heights at grid nodes every DEM_CELL metres, lightly smoothed and kept above LAND_MIN, with
+    cliffs held up to the water (hold_cliffs) and roads levelled across (level_roads).
 
     The grid describes the land surface everywhere; whether a point is sea is the terrain raster's
     business. That keeps interpolated heights on the waterfront from dipping under the sea."""
@@ -882,7 +1102,8 @@ def elevation_grid(rect, dem) -> dict:
         vals = [raw[jj][ii] for jj in range(j - 1, j + 2) for ii in range(i - 1, i + 2) if 0 <= jj <= rows and 0 <= ii <= cols]
         return sum(vals) / len(vals)
 
-    heights = [[max(LAND_MIN, box(j, i)) for i in range(cols + 1)] for j in range(rows + 1)]
+    smooth = [[max(LAND_MIN, box(j, i)) for i in range(cols + 1)] for j in range(rows + 1)]
+    heights = level_roads(slope_rocks(hold_cliffs(smooth, raw, rect, terrain, paths), rect, terrain), rect, paths)
     packed = b"".join(
         struct.pack("<H", max(0, min(65535, round((h - HEIGHT_OFFSET) * 100)))) for row in heights for h in row
     )
@@ -1006,8 +1227,25 @@ def convert(osm_path: Path, story_path: Path, dem_dir: Path) -> dict:
             }
         )
 
+    # OSM tags the armour stone along the west seafront and out towards Livadia as breakwaters, like the
+    # harbour moles; but they are banks of rock below the seafront road, down to the water (photos and
+    # aerial imagery), not decks to walk out on. Tell them apart: a revetment hugs a road and has no
+    # path along its top (a mole does, like the one sheltering the eastern marina).
+    roads = [(a, b) for p in paths if p["kind"] in ("Road", "Street") for a, b in zip(p["points"], p["points"][1:])]
+
+    def revetment(pr: dict) -> bool:
+        poly = pr["shape"].get("polygon")
+        if pr["kind"] != "Breakwater" or poly is None:
+            return False
+        walked = any(sum(point_in_polygon(q, poly) for q in densify_line(p["points"], 1.0)) >= 3 for p in paths)
+        near = sum(1 for q in poly if any(point_segment_distance(q, a, b) < REVETMENT_REACH for a, b in roads))
+        return not walked and near >= 0.7 * len(poly)
+
+    rocks = [pr["shape"]["polygon"] for pr in piers if revetment(pr)]
+    piers = [pr for pr in piers if not revetment(pr)]
+
     coast = next(pts for _, tags, pts in ways if tags.get("natural") == "coastline")
-    land = land_polygon([to_local(*p) for p in coast], rect)
+    land = land_mask([to_local(*p) for p in coast], rect, CELL)
     areas = [
         (cover, poly)
         for _, tags, pts in ways
@@ -1015,10 +1253,15 @@ def convert(osm_path: Path, story_path: Path, dem_dir: Path) -> dict:
         for poly in [ccw(dedupe([to_local(*p) for p in pts]))]
         if len(poly) >= 3 and any(inside(p) for p in poly)
     ]
-    terrain = terrain_grid(rect, land, buildings, paths, piers, areas)
+    extra = ml_buildings(ML_BUILDINGS, buildings, paths, terrain_grid(rect, land, buildings, paths, piers, areas), rect, inside)
+    print(f"{len(extra)} buildings added from the ML footprints")
+    buildings = buildings + extra
+    terrain = terrain_grid(rect, land, buildings, paths, piers, areas, rocks)
     paths = [seafront(p, terrain) for p in paths]
     terrain = pave_promenades(terrain, paths)
-    elevation = elevation_grid(rect, dem_sampler(dem_dir))
+    walls = seawalls([to_local(*p) for p in coast], paths, piers)
+    terrain = close_quays(terrain, walls)
+    elevation = elevation_grid(rect, dem_sampler(dem_dir), terrain, paths)
     buildings = [seat_building(b, elevation) for b in buildings]
 
     def place_pos(place) -> tuple[float, float]:
@@ -1086,7 +1329,7 @@ def convert(osm_path: Path, story_path: Path, dem_dir: Path) -> dict:
     trees += plant_seafront(terrain, paths, buildings, keep_clear)
 
     return {
-        "attribution": "Map data © OpenStreetMap contributors, ODbL 1.0 · Elevation: Terrain Tiles (Mapzen, AWS), SRTM, EU-DEM © Copernicus",
+        "attribution": "Map data © OpenStreetMap contributors, ODbL 1.0 · Buildings: Microsoft, ODbL 1.0 · Elevation: Terrain Tiles (Mapzen, AWS), SRTM, EU-DEM © Copernicus",
         "origin": {"lat": ORIGIN[0], "lon": ORIGIN[1]},
         "bounds": {"min": [rect[0], rect[1]], "max": [rect[2], rect[3]]},
         "terrain": terrain,
@@ -1095,7 +1338,7 @@ def convert(osm_path: Path, story_path: Path, dem_dir: Path) -> dict:
         "trees": trees,
         "paths": paths,
         "piers": piers,
-        "seawalls": seawalls([to_local(*p) for p in coast], paths, piers),
+        "seawalls": walls,
         "places": places,
         "people": people,
         "spawn": {
