@@ -242,6 +242,10 @@ export const buildTown = (world: WorldData, models: Models): Town => {
     // the screen-space pass (post.ts) shades the parapet's foot instead.
     Roof: surfaceMaterial(whitewash, { roughness: 0.95, color: 0xecebe6 }),
     Stone: surfaceMaterial(masonry(), { ...ao, roughness: 0.9, bumpScale: 3 }),
+    // Solar water heaters on the roofs: dark glass panel, pale tank, painted frame.
+    Reveal: new THREE.MeshStandardMaterial({ color: 0x16222e, roughness: 0.25, metalness: 0.2 }),
+    Marble: new THREE.MeshStandardMaterial({ color: 0xd4d7d9, roughness: 0.45, metalness: 0.3 }),
+    Trim: new THREE.MeshStandardMaterial({ ...ao, color: 0xe9e7e0, roughness: 0.85 }),
   };
   const solids = models.houses.map((m) => {
     m.material = bodyMaterials[m.name] ?? bodyMaterials["Plaster"] ?? wallMat;

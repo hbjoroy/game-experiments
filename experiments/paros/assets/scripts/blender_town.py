@@ -170,6 +170,18 @@ def add_body(bm: bmesh.types.BMesh, b: dict, height) -> None:
         box(bm, m, (0.55, 0.45, 0.9), SLOT["Plaster"])
         box(bm, Matrix.Translation((px, py, top + 0.95)), (0.75, 0.65, 0.08), SLOT["Plaster"])
 
+    # Solar water heaters: aerial photos of the town show the dark panel and its tank on roof after
+    # roof. A panel tilted to the south on a low frame, the tank lying along its upper edge.
+    if b["kind"] == "House" and frac_hash(b["id"] * 7.3) < 0.4 and abs(signed_area(fp)) > 30.0:
+        cx, cy = centroid(fp)
+        corner = fp[int(frac_hash(b["id"] * 9.7) * len(fp)) % len(fp)]
+        px, py = cx + (corner[0] - cx) * 0.45, cy + (corner[1] - cy) * 0.45
+        if within(fp, (px, py), 1.3):
+            tilt = Matrix.Rotation(0.6, 4, "X")
+            box(bm, Matrix.Translation((px, py, top + 0.55)) @ tilt, (1.1, 1.9, 0.07), SLOT["Reveal"])
+            box(bm, Matrix.Translation((px, py + 0.95, top + 1.15)), (1.3, 0.42, 0.42), SLOT["Marble"])
+            box(bm, Matrix.Translation((px, py + 0.75, top + 0.5)), (1.0, 0.08, 0.95), SLOT["Trim"])
+
 
 def window_model(bm: bmesh.types.BMesh) -> None:
     """Centred on the opening, wall face at y = 0, outward -y."""
@@ -200,6 +212,16 @@ def door_model(bm: bmesh.types.BMesh) -> None:
 
 def signed_area(poly: list) -> float:
     return sum(p[0] * q[1] - q[0] * p[1] for p, q in zip(poly, poly[1:] + poly[:1])) / 2.0
+
+
+def within(poly: list, p: tuple, margin: float) -> bool:
+    """Whether p and the four points `margin` around it lie inside the footprint (even-odd rule)."""
+
+    def inside(q: tuple) -> bool:
+        edges = zip(poly, poly[1:] + poly[:1])
+        return sum(1 for a, c in edges if (a[1] <= q[1]) != (c[1] <= q[1]) and q[0] < a[0] + (q[1] - a[1]) * (c[0] - a[0]) / (c[1] - a[1])) % 2 == 1
+
+    return all(inside((p[0] + dx, p[1] + dy)) for dx, dy in ((0, 0), (margin, 0), (-margin, 0), (0, margin), (0, -margin)))
 
 
 def centroid(poly: list) -> tuple:

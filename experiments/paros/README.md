@@ -38,7 +38,7 @@ Development URL parameters: `?play` skips the title, and `?at=kastro` (any place
 Regenerate the world after changing the map extract or the story:
 
 ```bash
-python3 assets/scripts/osm_to_world.py --preview /tmp/parikia.png   # stdlib only; --preview needs Pillow
+python3 assets/scripts/osm_to_world.py --preview /tmp/parikia.png   # needs shapely (pip install -r assets/scripts/requirements.txt); --preview needs Pillow
 ```
 
 Street textures (CC0 photo scans, see "Street reference" below) are committed in `assets/export/textures/`.
@@ -270,6 +270,23 @@ ML Building Footprints inside the bbox, cut from the Greece file for quadkey 122
   `Move { pace }` as from a keyboard. Phones default to the lite renderer and a 1.5× pixel ratio; the
   first tap asks for fullscreen and a landscape lock (Android), and portrait shows a "turn sideways" hint
   (iPhone Safari allows neither).
+- 2026-12-10 — **Filling the gaps between houses** (aerial photos of the town supplied by the project owner
+  as reference, not committed; compared with the footprints over aerial imagery).
+  - *Why there were gaps.* Microsoft's model outlines whole blocks, across lanes and partly over houses OSM
+    already has; the importer took or left each outline whole, so about a third were thrown away. Now the
+    mapped lanes and the OSM buildings are cut out of each outline and every piece wide enough to be a house
+    (2.6 m) is kept. Pieces with open ground and no road between them and the water are dropped: they
+    turned out to be café terraces across the seafront road and a car park on the marina quay.
+  - *Blocks become houses.* The photos show no big flat blocks, only huddles of houses stepping up and down
+    a storey. Plain footprints over 170 m² (either source) are cut into units 7–12 m wide, two rows when
+    deeper than 17 m, each with its own height; named buildings, churches and anything with a mapped height
+    stay whole. 1206 → 2236 buildings.
+  - *Heights.* Two storeys is now the rule (photos), one for small footprints, a few large ones three.
+  - *Solar water heaters* on four roofs in ten (panel tilted south, tank, frame), as on the real roofs.
+  - *shapely* is a new dependency of the converter only (`assets/scripts/requirements.txt`): polygon
+    difference, buffering and intersection are not worth hand-rolling. Nothing changes at run time.
+  - The town model is 8.0 MB (was 4.5): walls between joined units are still built. Dropping the hidden
+    ones is the obvious saving if load time on phones becomes a problem.
 
 ## Businesses
 

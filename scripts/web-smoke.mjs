@@ -67,7 +67,8 @@ for (const step of steps) {
   }
 }
 
-await page.screenshot({ path: shotArg });
+// Software rendering (CI, cloud sessions) can take a while to present a frame of a big scene.
+await page.screenshot({ path: shotArg, timeout: 120_000 });
 await browser.close();
 server.close();
 

@@ -1,0 +1,1 @@
+shapely>=2.0  # polygon cutting in osm_to_world.py
