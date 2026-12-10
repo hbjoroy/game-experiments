@@ -1,8 +1,13 @@
 //! The static world of Parikia: terrain, buildings, places and people.
 //!
-//! Loaded once from `assets/export/world.json` (generated from OpenStreetMap by
-//! `assets/scripts/osm_to_world.py`) and never changed by the rules. Coordinates are metres:
-//! `x` east, `y` north, `z` up, origin near the harbour.
+//! Built from `assets/export/world.json` (generated from OpenStreetMap by
+//! `assets/scripts/osm_to_world.py`) or streamed: `base.json` first, then buildings and trees in
+//! 128 m chunks as the player nears them (see `docs/streaming.md`). The rules never change it;
+//! the shell swaps chunks in and out with [`World::with_chunk`] and [`World::without_chunk`].
+//! Coordinates are metres: `x` east, `y` north, `z` up, origin near the harbour.
+
+use std::collections::BTreeMap;
+use std::fmt;
 
 use glam::Vec2;
 use serde::{Deserialize, Serialize};
@@ -12,6 +17,8 @@ use crate::geom;
 
 /// Height of the sea surface. Heights are metres above sea level; the waterfront is a little above.
 pub const SEA_LEVEL: f32 = 0.0;
+/// Side of a streaming tile (metres).
+pub const TILE: f32 = 128.0;
 const INDEX_CELL: f32 = 16.0;
 /// Buildings are inserted into every index cell their bounds touch, grown by this margin, so a
 /// single-cell lookup finds every wall within reach of the player.
@@ -21,6 +28,11 @@ const INDEX_MARGIN: f32 = 1.5;
 pub enum WorldError {
     #[error("world.json is not valid: {0}")]
     Json(#[from] serde_json::Error),
+    #[error("chunk {id} is not valid: {source}")]
+    Chunk {
+        id: ChunkId,
+        source: serde_json::Error,
+    },
     #[error("terrain row {row} covers {got} cells, expected {expected}")]
     TerrainRow {
         row: usize,
@@ -185,19 +197,102 @@ struct Index {
     buckets: Vec<Vec<usize>>,
 }
 
+/// A streaming tile: `(floor(x / TILE), floor(y / TILE))`. Written `"<i>_<j>"` in file names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub struct ChunkId {
+    pub i: i32,
+    pub j: i32,
+}
+
+impl ChunkId {
+    /// The tile containing `p`.
+    pub fn of(p: Vec2) -> ChunkId {
+        let t = (p / TILE).floor();
+        ChunkId {
+            i: t.x as i32,
+            j: t.y as i32,
+        }
+    }
+
+    /// This tile and its eight neighbours: everything whose footprint can reach into it.
+    pub fn around(self) -> impl Iterator<Item = ChunkId> {
+        (-1..=1).flat_map(move |dj| {
+            (-1..=1).map(move |di| ChunkId {
+                i: self.i + di,
+                j: self.j + dj,
+            })
+        })
+    }
+}
+
+impl fmt::Display for ChunkId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}_{}", self.i, self.j)
+    }
+}
+
+/// The buildings and trees anchored in one tile, with their spatial indexes. Parse one with
+/// [`Chunk::from_json`]; [`World::with_chunk`] does both steps at once.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Chunk {
+    buildings: Vec<Building>,
+    trees: Vec<Tree>,
+    index: Index,
+    tree_index: Index,
+}
+
+/// An empty streamed world with no land: only a placeholder for `std::mem::take` in shells.
+impl Default for World {
+    fn default() -> World {
+        World {
+            min: Vec2::ZERO,
+            max: Vec2::ZERO,
+            places: Vec::new(),
+            people: Vec::new(),
+            spawn: Spawn {
+                pos: Vec2::ZERO,
+                facing: 0.0,
+            },
+            terrain: Terrain {
+                cell: 1.0,
+                origin: Vec2::ZERO,
+                cols: 0,
+                rows: 0,
+                cells: Vec::new(),
+            },
+            elevation: Elevation {
+                cell: 1.0,
+                origin: Vec2::ZERO,
+                cols: 2,
+                rows: 2,
+                heights: vec![0.0; 4],
+            },
+            chunks: BTreeMap::new(),
+            extent: Extent::Streamed,
+        }
+    }
+}
+
+/// Where the buildings and trees come from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Extent {
+    /// Everything came in one `world.json`: the world is always ready.
+    Whole,
+    /// Built from `base.json`; ready only where the shell has loaded the chunks around a point.
+    Streamed,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct World {
     pub min: Vec2,
     pub max: Vec2,
-    pub buildings: Vec<Building>,
     pub places: Vec<Place>,
     pub people: Vec<Person>,
     pub spawn: Spawn,
-    pub trees: Vec<Tree>,
     terrain: Terrain,
     elevation: Elevation,
-    index: Index,
-    tree_index: Index,
+    chunks: BTreeMap<ChunkId, Chunk>,
+    extent: Extent,
 }
 
 // --- file format (only the fields the rules need; the renderer reads the rest) -----------------
@@ -207,11 +302,21 @@ struct WorldFile {
     bounds: BoundsFile,
     terrain: TerrainFile,
     elevation: ElevationFile,
-    buildings: Vec<BuildingFile>,
-    trees: Vec<Tree>,
+    /// Absent from `base.json`: then the world is streamed.
+    buildings: Option<Vec<BuildingFile>>,
+    trees: Option<Vec<Tree>>,
     places: Vec<Place>,
     people: Vec<Person>,
     spawn: Spawn,
+}
+
+/// `c_<i>_<j>.json`; `{}` is an empty chunk.
+#[derive(Deserialize)]
+struct ChunkFile {
+    #[serde(default)]
+    buildings: Vec<BuildingFile>,
+    #[serde(default)]
+    trees: Vec<Tree>,
 }
 
 #[derive(Deserialize)]
@@ -251,26 +356,12 @@ struct BuildingFile {
 }
 
 impl World {
+    /// Build a world from a full `world.json` ("whole": every chunk counts as loaded) or from
+    /// `base.json` without `buildings` and `trees` ("streamed": load chunks with
+    /// [`World::with_chunk`]).
     pub fn from_json(json: &str) -> Result<World, WorldError> {
         let file: WorldFile = serde_json::from_str(json)?;
         let terrain = decode_terrain(&file.terrain)?;
-        let buildings = file
-            .buildings
-            .into_iter()
-            .map(|b| {
-                let (min, max) = geom::bounds(&b.footprint);
-                (b.footprint.len() >= 3)
-                    .then_some(Building {
-                        id: b.id,
-                        kind: b.kind,
-                        top: b.top,
-                        footprint: b.footprint,
-                        min,
-                        max,
-                    })
-                    .ok_or(WorldError::Footprint(b.id))
-            })
-            .collect::<Result<Vec<_>, _>>()?;
         let people = file
             .people
             .into_iter()
@@ -284,33 +375,84 @@ impl World {
             })
             .collect::<Result<Vec<_>, _>>()?;
         let elevation = decode_elevation(&file.elevation)?;
-        let index = build_index(
-            file.bounds.min,
-            file.bounds.max,
-            &buildings.iter().map(|b| (b.min, b.max)).collect::<Vec<_>>(),
-        );
-        let tree_index = build_index(
-            file.bounds.min,
-            file.bounds.max,
-            &file
-                .trees
-                .iter()
-                .map(|t| (t.pos - t.trunk, t.pos + t.trunk))
-                .collect::<Vec<_>>(),
-        );
+        let (extent, chunks) = match (file.buildings, file.trees) {
+            (None, None) => (Extent::Streamed, BTreeMap::new()),
+            (buildings, trees) => (
+                Extent::Whole,
+                distribute(
+                    decode_buildings(buildings.unwrap_or_default())?,
+                    trees.unwrap_or_default(),
+                ),
+            ),
+        };
         Ok(World {
             min: file.bounds.min,
             max: file.bounds.max,
-            buildings,
             places: file.places,
             people,
             spawn: file.spawn,
-            trees: file.trees,
             terrain,
             elevation,
-            index,
-            tree_index,
+            chunks,
+            extent,
         })
+    }
+
+    /// The world with chunk `id` loaded from the text of `c_<i>_<j>.json`, replacing any chunk
+    /// already loaded under that id.
+    pub fn with_chunk(self, id: ChunkId, json: &str) -> Result<World, WorldError> {
+        Ok(self.with_loaded_chunk(id, Chunk::from_json(id, json)?))
+    }
+
+    /// The world with an already parsed chunk loaded under `id`, replacing any chunk there.
+    /// Lets a shell parse first and keep its world when the text is broken.
+    #[must_use]
+    pub fn with_loaded_chunk(self, id: ChunkId, chunk: Chunk) -> World {
+        World {
+            chunks: self.chunks.into_iter().chain([(id, chunk)]).collect(),
+            ..self
+        }
+    }
+
+    /// The world without chunk `id` (unchanged if it was not loaded).
+    #[must_use]
+    pub fn without_chunk(self, id: ChunkId) -> World {
+        World {
+            chunks: self.chunks.into_iter().filter(|(k, _)| *k != id).collect(),
+            ..self
+        }
+    }
+
+    /// Whether everything that can reach `p` is loaded: the 3×3 tiles around it.
+    pub fn ready_at(&self, p: Vec2) -> bool {
+        match self.extent {
+            Extent::Whole => true,
+            Extent::Streamed => ChunkId::of(p)
+                .around()
+                .all(|id| self.chunks.contains_key(&id)),
+        }
+    }
+
+    /// Ids of the loaded chunks, in order.
+    pub fn chunk_ids(&self) -> impl Iterator<Item = ChunkId> + '_ {
+        self.chunks.keys().copied()
+    }
+
+    /// Every loaded building, chunk by chunk.
+    pub fn buildings(&self) -> impl Iterator<Item = &Building> {
+        self.chunks.values().flat_map(|c| c.buildings.iter())
+    }
+
+    /// Every loaded tree, chunk by chunk.
+    pub fn trees(&self) -> impl Iterator<Item = &Tree> {
+        self.chunks.values().flat_map(|c| c.trees.iter())
+    }
+
+    /// Loaded chunks in the 3×3 tiles around `p`.
+    fn chunks_around(&self, p: Vec2) -> impl Iterator<Item = &Chunk> {
+        ChunkId::of(p)
+            .around()
+            .filter_map(|id| self.chunks.get(&id))
     }
 
     /// Ground type at a point; outside the map is open sea.
@@ -332,20 +474,24 @@ impl World {
 
     /// Buildings whose walls could be within reach of `p`.
     pub fn buildings_near(&self, p: Vec2) -> impl Iterator<Item = &Building> {
-        self.index
-            .bucket(p)
-            .into_iter()
-            .flatten()
-            .filter_map(|&i| self.buildings.get(i))
+        self.chunks_around(p).flat_map(move |c| {
+            c.index
+                .bucket(p)
+                .into_iter()
+                .flatten()
+                .filter_map(|&i| c.buildings.get(i))
+        })
     }
 
     /// Trees whose trunks could be within reach of `p`.
     pub fn trees_near(&self, p: Vec2) -> impl Iterator<Item = &Tree> {
-        self.tree_index
-            .bucket(p)
-            .into_iter()
-            .flatten()
-            .filter_map(|&i| self.trees.get(i))
+        self.chunks_around(p).flat_map(move |c| {
+            c.tree_index
+                .bucket(p)
+                .into_iter()
+                .flatten()
+                .filter_map(|&i| c.trees.get(i))
+        })
     }
 
     /// The highest roof under `p` whose top is at most `max_z`.
@@ -384,6 +530,94 @@ impl World {
 
     pub fn place(&self, id: PlaceId) -> Option<&Place> {
         self.places.get(usize::from(id.0))
+    }
+}
+
+fn decode_buildings(files: Vec<BuildingFile>) -> Result<Vec<Building>, WorldError> {
+    files
+        .into_iter()
+        .map(|b| {
+            let (min, max) = geom::bounds(&b.footprint);
+            (b.footprint.len() >= 3)
+                .then_some(Building {
+                    id: b.id,
+                    kind: b.kind,
+                    top: b.top,
+                    footprint: b.footprint,
+                    min,
+                    max,
+                })
+                .ok_or(WorldError::Footprint(b.id))
+        })
+        .collect()
+}
+
+impl Building {
+    /// The point that decides its tile: the mean of its footprint vertices.
+    pub fn anchor(&self) -> Vec2 {
+        self.footprint.iter().copied().sum::<Vec2>() / self.footprint.len().max(1) as f32
+    }
+}
+
+/// Sort a whole world's buildings and trees into the tiles of their anchors, keeping their order.
+fn distribute(buildings: Vec<Building>, trees: Vec<Tree>) -> BTreeMap<ChunkId, Chunk> {
+    type Parts = (Vec<Building>, Vec<Tree>);
+    let by_tile = buildings
+        .into_iter()
+        .fold(BTreeMap::<ChunkId, Parts>::new(), |tiles, b| {
+            let id = ChunkId::of(b.anchor());
+            insert_with(tiles, id, |(bs, ts)| {
+                (bs.into_iter().chain([b]).collect(), ts)
+            })
+        });
+    trees
+        .into_iter()
+        .fold(by_tile, |tiles, t| {
+            insert_with(tiles, ChunkId::of(t.pos), |(bs, ts)| {
+                (bs, ts.into_iter().chain([t]).collect())
+            })
+        })
+        .into_iter()
+        .map(|(id, (bs, ts))| (id, Chunk::new(bs, ts)))
+        .collect()
+}
+
+/// `map` with the entry at `key` (default if absent) replaced by `f` of it.
+fn insert_with<K: Ord, V: Default>(
+    map: BTreeMap<K, V>,
+    key: K,
+    f: impl FnOnce(V) -> V,
+) -> BTreeMap<K, V> {
+    // A local accumulator: the fold above owns the map, so updating one entry in place is the
+    // clearest way to express "replace this value".
+    let mut map = map;
+    let value = f(map.remove(&key).unwrap_or_default());
+    map.insert(key, value);
+    map
+}
+
+impl Chunk {
+    /// Parse the text of `c_<i>_<j>.json`; `{}` is an empty chunk. `id` only labels errors.
+    pub fn from_json(id: ChunkId, json: &str) -> Result<Chunk, WorldError> {
+        let file: ChunkFile =
+            serde_json::from_str(json).map_err(|source| WorldError::Chunk { id, source })?;
+        Ok(Chunk::new(decode_buildings(file.buildings)?, file.trees))
+    }
+
+    fn new(buildings: Vec<Building>, trees: Vec<Tree>) -> Chunk {
+        let index = build_index(&buildings.iter().map(|b| (b.min, b.max)).collect::<Vec<_>>());
+        let tree_index = build_index(
+            &trees
+                .iter()
+                .map(|t| (t.pos - t.trunk, t.pos + t.trunk))
+                .collect::<Vec<_>>(),
+        );
+        Chunk {
+            buildings,
+            trees,
+            index,
+            tree_index,
+        }
     }
 }
 
@@ -531,7 +765,13 @@ impl Index {
 }
 
 /// Spatial index over bounding boxes: each cell lists every box it touches, grown by a margin.
-fn build_index(min: Vec2, max: Vec2, boxes: &[(Vec2, Vec2)]) -> Index {
+/// The grid covers exactly the grown boxes; outside it nothing is near.
+fn build_index(boxes: &[(Vec2, Vec2)]) -> Index {
+    let (min, max) = boxes
+        .iter()
+        .map(|&(lo, hi)| (lo - INDEX_MARGIN, hi + INDEX_MARGIN))
+        .reduce(|(a0, a1), (b0, b1)| (a0.min(b0), a1.max(b1)))
+        .unwrap_or((Vec2::ZERO, Vec2::ZERO));
     let cols = ((max.x - min.x) / INDEX_CELL).ceil().max(1.0) as usize;
     let rows = ((max.y - min.y) / INDEX_CELL).ceil().max(1.0) as usize;
     let cell_of = |p: Vec2| {

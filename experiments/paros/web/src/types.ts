@@ -63,7 +63,7 @@ export type Effect =
   | { readonly kind: "ConversationStarted"; readonly person: number }
   | { readonly kind: "ConversationEnded"; readonly person: number; readonly familiarity: Familiarity };
 
-// --- world.json (assets/scripts/osm_to_world.py) --------------------------------------------
+// --- world data (assets/scripts/osm_to_world.py, chunk_world.py) ---------------------------
 
 export type BuildingKind = "House" | "Church" | "Windmill" | "Castle";
 
@@ -198,13 +198,12 @@ export type Person = {
   readonly lines: { readonly stranger: readonly string[]; readonly acquainted: readonly string[]; readonly friend: readonly string[] };
 };
 
-export type WorldData = {
+/** `base.json`: everything about the town that every device holds (docs/streaming.md). */
+export type BaseData = {
   readonly attribution: string;
   readonly bounds: { readonly min: Vec2; readonly max: Vec2 };
   readonly terrain: Terrain;
   readonly elevation: Elevation;
-  readonly buildings: readonly Building[];
-  readonly trees: readonly Tree[];
   readonly paths: readonly Path[];
   readonly piers: readonly Pier[];
   /** Coastline stretches that are a quay wall (round the harbour), as polylines. */
@@ -213,6 +212,27 @@ export type WorldData = {
   readonly people: readonly Person[];
   readonly spawn: { readonly name: string; readonly pos: Vec2; readonly facing: number };
 };
+
+/** `c_<i>_<j>.json`: the buildings and trees anchored in one tile. Both keys may be missing
+ * (a tile absent from the manifest is loaded as `{}`). */
+export type ChunkData = {
+  readonly buildings?: readonly Building[];
+  readonly trees?: readonly Tree[];
+};
+
+/** `manifest.json`: content hashes of every streamed file; `model` is null for a tile with no
+ * modelled building. */
+export type Manifest = {
+  readonly tile: number;
+  readonly base: string;
+  readonly map: string;
+  readonly far: string;
+  readonly tiles: Readonly<Record<string, { readonly data: string; readonly model: string | null }>>;
+};
+
+/** A tile of the streaming grid (docs/streaming.md), `(floor(x / tile), floor(y / tile))`. */
+export type TileId = { readonly i: number; readonly j: number };
+export const tileKey = (t: TileId): string => `${t.i}_${t.j}`;
 
 export const SEA_LEVEL = 0;
 /** Quays and piers: never lower than this (matches LAND_MIN in osm_to_world.py). */

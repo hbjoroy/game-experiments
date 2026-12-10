@@ -1,6 +1,6 @@
 // DOM overlay: title card, interaction prompt, dialogue, discovery toasts, journal and minimap.
 
-import type { Effect, Explore, Familiarity, Prompt, View, WorldData } from "./types";
+import type { BaseData, Effect, Explore, Familiarity, Prompt, View } from "./types";
 import { CELL, assertNever } from "./types";
 import { heightField } from "./render/terrain";
 import { decodeTerrain } from "./render/town";
@@ -16,7 +16,8 @@ const MAP_COLOURS: Readonly<Record<number, readonly [number, number, number]>> =
 };
 
 export type Hud = {
-  readonly render: (view: View, cameraYaw: number) => void;
+  /** `ready`: whether the world around the player has arrived (the game waits until it has). */
+  readonly render: (view: View, cameraYaw: number, ready: boolean) => void;
   readonly effect: (effect: Effect) => void;
   readonly toggleJournal: () => void;
 };
@@ -34,7 +35,7 @@ const FAMILIARITY_LABEL: Record<Familiarity, string> = {
   Friend: "a friend",
 };
 
-const linesFor = (world: WorldData, person: number, f: Familiarity): readonly string[] => {
+const linesFor = (world: BaseData, person: number, f: Familiarity): readonly string[] => {
   const lines = world.people[person]?.lines;
   if (!lines) return [];
   switch (f) {
@@ -50,7 +51,8 @@ const linesFor = (world: WorldData, person: number, f: Familiarity): readonly st
 const MAP_SCALE = 1; // pixels per metre in the pre-rendered map
 const MINIMAP = 200;
 
-const renderMap = (world: WorldData): HTMLCanvasElement => {
+/** The whole town at MAP_SCALE: terrain with hillshade, paths, then the buildings layer. */
+const renderMap = (world: BaseData, buildings: CanvasImageSource): HTMLCanvasElement => {
   const { min, max } = world.bounds;
   const w = Math.ceil((max[0] - min[0]) * MAP_SCALE);
   const h = Math.ceil((max[1] - min[1]) * MAP_SCALE);
@@ -95,24 +97,14 @@ const renderMap = (world: WorldData): HTMLCanvasElement => {
     });
     ctx.stroke();
   });
-  world.buildings.forEach((b) => {
-    ctx.fillStyle = b.kind === "Church" ? "#9fb7dc" : b.kind === "Castle" ? "#b49a78" : "#fbfaf6";
-    ctx.strokeStyle = "#9c9688";
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    b.footprint.forEach(([x, y], i) => {
-      const [a, c] = px(x, y);
-      if (i === 0) ctx.moveTo(a, c);
-      else ctx.lineTo(a, c);
-    });
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-  });
+  // Buildings come pre-drawn at the same scale and origin (map.png, docs/streaming.md): the
+  // client holds only the buildings near the player, but the map shows the whole town.
+  ctx.drawImage(buildings, 0, 0, w, h);
   return canvas;
 };
 
-export const createHud = (root: HTMLElement, world: WorldData): Hud => {
+/** `buildings`: the minimap layer from the world server (map.png). */
+export const createHud = (root: HTMLElement, world: BaseData, buildings: CanvasImageSource): Hud => {
   const title = el("div", "title", root);
   title.innerHTML = `
     <h1>Parikia</h1>
@@ -134,9 +126,12 @@ export const createHud = (root: HTMLElement, world: WorldData): Hud => {
   const mini = el("canvas", "", mapBox);
   mini.width = MINIMAP;
   mini.height = MINIMAP;
+  // Unobtrusive: a walk into a tile that has not arrived yet pauses the player for a moment.
+  const streaming = el("div", "streaming hidden", root);
+  streaming.textContent = "loading…";
   const attribution = el("div", "attribution", root);
   attribution.textContent = world.attribution;
-  const fullMap = renderMap(world);
+  const fullMap = renderMap(world, buildings);
   let journalOpen = false;
   let last: Explore | null = null;
   let journalKey = "";
@@ -248,8 +243,9 @@ export const createHud = (root: HTMLElement, world: WorldData): Hud => {
     ctx.stroke();
   };
 
-  const render = (view: View, yaw: number): void => {
+  const render = (view: View, yaw: number, ready: boolean): void => {
     const { phase } = view;
+    streaming.classList.toggle("hidden", phase.kind !== "Exploring" || ready);
     switch (phase.kind) {
       case "Title":
         prompt.innerHTML = "";

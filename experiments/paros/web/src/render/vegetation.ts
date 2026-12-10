@@ -1,11 +1,12 @@
 // Plants over the land cover. Trees (Aleppo pines in the grove, olives in parks and on the hills,
 // palms along the seafront road and tamarisks behind the beaches) are solid, so the converter
-// places them and they come from world.json. Phrygana bushes and
-// stones are scenery you walk through: hashed from the cell index here, the same every visit.
+// places them and they arrive with the tile they stand in (docs/streaming.md). Phrygana bushes and
+// stones are scenery you walk through: hashed from the cell index here, the same every visit, and
+// built once for the whole town since they come from the terrain every device holds.
 
 import * as THREE from "three";
 import { mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import { CELL, type Terrain, type Tree } from "../types";
+import { CELL, type Terrain, type Tree, type Vec2 } from "../types";
 import { foliage } from "./foliage";
 import type { Models, Parts } from "./models";
 import type { HeightField } from "./terrain";
@@ -91,8 +92,13 @@ const CROWN: Readonly<Record<Tree["kind"], number>> = {
   Tamarisk: 0x93a482,
 };
 
-/** A tree from world.json as a plant instance; the trunk geometry has radius 1 at the ground. */
-const treePlant = (height: HeightField) => (tree: Tree, k: number): Plant => {
+/** A number from a tree's position, to hash its variant and tint by. Its index in the chunk would
+ * do as well within one load, but the position stays the same however often the tile reloads (and
+ * whichever tile layout the server uses), so a tree always looks the same. */
+const spot = ([x, y]: Vec2): number => (Math.round(x * 10) * 7919 + Math.round(y * 10)) % 1_000_003;
+
+/** A tree as a plant instance; the trunk geometry has radius 1 at the ground. */
+const treePlant = (height: HeightField) => (tree: Tree): Plant => {
   const [x, y] = tree.pos;
   const tall = tree.kind === "Pine" || tree.kind === "Palm" ? 0.85 + tree.size * 0.3 : tree.size;
   return {
@@ -101,11 +107,11 @@ const treePlant = (height: HeightField) => (tree: Tree, k: number): Plant => {
     z: height(x, y),
     scale: new THREE.Vector3(tree.size, tall, tree.size),
     turn: tree.turn,
-    colour: tint(CROWN[tree.kind], tree.kind === "Pine" ? 0.6 : 0.4, k),
+    colour: tint(CROWN[tree.kind], tree.kind === "Pine" ? 0.6 : 0.4, spot(tree.pos)),
   };
 };
 
-const instancedTiles = (plants: readonly Plant[], geometry: THREE.BufferGeometry, material: THREE.Material, shadows: boolean, sink: number): THREE.Object3D[] => {
+const instancedTiles = (plants: readonly Plant[], geometry: THREE.BufferGeometry, material: THREE.Material, shadows: boolean, sink: number): THREE.InstancedMesh[] => {
   const tiles = new Map<string, Plant[]>();
   plants.forEach((p) => {
     const key = `${Math.floor(p.x / TILE)},${Math.floor(p.y / TILE)}`;
@@ -140,11 +146,24 @@ const detail = (objects: readonly THREE.Object3D[]): THREE.Object3D[] =>
     return o;
   });
 
-export const vegetation = (t: Terrain, cells: Uint8Array, height: HeightField, trees: readonly Tree[], models: Models["trees"]): THREE.Group => {
+/** Bushes and stones over the whole town's land cover. */
+export const scenery = (t: Terrain, cells: Uint8Array, height: HeightField): THREE.Group => {
   const group = new THREE.Group();
   const leaves = new THREE.MeshStandardMaterial({ roughness: 0.95 });
   const rock = new THREE.MeshStandardMaterial({ roughness: 1, flatShading: true });
+  group.add(
+    ...detail(instancedTiles(plantsOf(t, cells, height, "bush"), blob(5, 1, 0.3), leaves, false, 0.25)),
+    ...detail(instancedTiles(plantsOf(t, cells, height, "stone"), blob(9, 0, 0.5), rock, false, 0.4)),
+  );
+  return group;
+};
 
+/** Plants one tile's trees. The meshes share the tree geometries and materials, so releasing a
+ * tile only has to free its instance buffers (`InstancedMesh.dispose`). */
+export type Planter = (trees: readonly Tree[]) => readonly THREE.InstancedMesh[];
+
+/** Creates the tree materials once; the returned planter is called per tile. */
+export const planter = (models: Models["trees"], height: HeightField): Planter => {
   // Blender trees (blender_trees.py): bark tubes and leaf cards cut out by the foliage textures.
   // Vertex colours darken the inside of each crown; instance colours tint each tree.
   const shaded = { vertexColors: true } as const;
@@ -161,27 +180,22 @@ export const vegetation = (t: Terrain, cells: Uint8Array, height: HeightField, t
   };
   const material = (kind: Tree["kind"], part: string): THREE.Material =>
     part === "Bark" ? bark : part === "PalmBark" ? palmBark : cards[kind];
-
   const plant = treePlant(height);
   const white = new THREE.Color(1, 1, 1);
-  const forest = (["Pine", "Olive", "Palm", "Tamarisk"] as const).flatMap((kind) => {
-    const variants: readonly Parts[] = models[kind];
-    const plants = trees.map((tr, k) => ({ tr, k })).filter(({ tr }) => tr.kind === kind);
-    return variants.flatMap((parts, v) => {
-      const mine = plants.filter(({ k }) => Math.floor(hash(k, 61) * variants.length) === v).map(({ tr, k }) => plant(tr, k));
-      return mine.length === 0
-        ? []
-        : [...parts].flatMap(([part, geometry]) => {
-            const foliagePart = part === "Leaves" || part === "Frond";
-            const placed = foliagePart ? mine : mine.map((p) => ({ ...p, colour: white }));
-            return instancedTiles(placed, geometry, material(kind, part), true, 0);
-          });
+
+  return (trees) =>
+    (["Pine", "Olive", "Palm", "Tamarisk"] as const).flatMap((kind) => {
+      const variants: readonly Parts[] = models[kind];
+      const plants = trees.filter((tr) => tr.kind === kind);
+      return variants.flatMap((parts, v) => {
+        const mine = plants.filter((tr) => Math.floor(hash(spot(tr.pos), 61) * variants.length) === v).map(plant);
+        return mine.length === 0
+          ? []
+          : [...parts].flatMap(([part, geometry]) => {
+              const foliagePart = part === "Leaves" || part === "Frond";
+              const placed = foliagePart ? mine : mine.map((p) => ({ ...p, colour: white }));
+              return instancedTiles(placed, geometry, material(kind, part), true, 0);
+            });
+      });
     });
-  });
-  group.add(
-    ...detail(instancedTiles(plantsOf(t, cells, height, "bush"), blob(5, 1, 0.3), leaves, false, 0.25)),
-    ...detail(instancedTiles(plantsOf(t, cells, height, "stone"), blob(9, 0, 0.5), rock, false, 0.4)),
-    ...forest,
-  );
-  return group;
 };

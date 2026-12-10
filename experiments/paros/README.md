@@ -34,6 +34,12 @@ appear when they apply · **Journal** under the map. Phones get `?lite` renderin
 
 Development URL parameters: `?play` skips the title, and `?at=kastro` (any place id from
 `assets/source/story.json`) or `?at=-80,10` (metres east, north of the origin) starts you somewhere else.
+`?stats` publishes what the device holds as `window.__stream` (detailed tiles, GPU geometries and
+textures, triangles held and drawn per frame; always on under `vite dev`), and `?near=7` makes the
+detailed town reach 7 tiles instead of 2 (about the whole town), for comparing memory.
+
+The client streams the town (`docs/streaming.md`): `npm run dev` and `npm run build` first copy
+`assets/export/stream/` to `web/public/world/` (ignored by git), which is served at `world/` beside the page.
 
 Regenerate the world after changing the map extract or the story:
 
@@ -48,8 +54,10 @@ To rebuild them (downloads the source scans into an ignored cache; needs Pillow)
 python3 assets/scripts/make_textures.py
 ```
 
-The house and tree models (`assets/export/models/town.glb`, `props.glb`, `trees.glb`) are committed. Rebuild them after
-regenerating `world.json` (needs Blender 4.2 LTS on PATH and npx; about 20 s):
+The streamed town (`assets/export/stream/`: one data file and one house model per 128 m tile, a low-detail
+far model, the minimap image and a manifest; see `docs/streaming.md`) and the shared models
+(`assets/export/models/props.glb`, `trees.glb`) are committed. Rebuild them after regenerating `world.json`
+(needs Blender 4.2 LTS on PATH, Pillow and npx; about 3 min):
 
 ```bash
 ./assets/scripts/build_models.sh
@@ -86,9 +94,10 @@ ML Building Footprints inside the bbox, cut from the Greece file for quadkey 122
 - `assets/source/dem/` — Terrain Tiles elevation (Terrarium PNGs, zoom 15) covering the bbox
 - `assets/source/story.json` — hand-written places, people and their lines, in real lat/lon
 - `assets/scripts/make_textures.py` — CC0 scans → `assets/export/textures/` (lane flags with lime joints, asphalt, concrete)
-- `assets/scripts/blender_town.py` — world.json → house bodies with bevelled corners, parapet lips, chimneys
-  and baked ambient occlusion (`town.glb`), plus one window and one door model (`props.glb`);
-  `build_models.sh` runs it and compresses the result
+- `assets/scripts/chunk_world.py` — world.json → `assets/export/stream/` (base file, per-tile data, minimap, manifest)
+- `assets/scripts/blender_town.py` — tile data → per-tile house bodies with bevelled corners, parapet lips,
+  chimneys and baked ambient occlusion (hidden walls between joined houses left out), the low-detail far
+  model, plus one window and one door model (`props.glb`); `build_models.sh` runs it all and compresses the result
 - `assets/scripts/blender_trees.py` — pines, olives, date palms and tamarisks, three variants each (`trees.glb`)
 - `assets/scripts/osm_to_world.py` — OSM + story → `assets/export/world.json` (local metres, x east / y north)
 - `crates/core` — pure rules, no I/O:
@@ -98,7 +107,9 @@ ML Building Footprints inside the bbox, cut from the Greece file for quadkey 122
   - `social.rs` — conversations, familiarity (`Stranger → Acquainted → Friend`), discovering places
   - `rules.rs` — `update(&World, State, Event) -> (State, Vec<Effect>)`; `view.rs` — HUD prompt
 - `crates/web` — wasm-bindgen `Game` (owns `World` + `State`, fixed 60 Hz step, render interpolation)
-- `web/src` — three.js client: `render/town.ts` (meshes from world.json and the Blender models),
+- `web/src` — three.js client: `world.ts` (fetches the manifest, base and tiles from `world/`), `streaming.ts`
+  (which tiles are detailed: fetch, build, release, memory budget), `render/town.ts` (the base scene built once,
+  and each tile's houses, openings, domes, windmills and trees as it arrives),
   `render/models.ts` (loads the .glb files), `render/post.ts` (GTAO and colour grade), `render/foliage.ts`
   (leaf-card textures), `render/ground.ts` (land
   surface with cover blending), `render/vegetation.ts` (bushes, stones, pines, olives, palms, tamarisks), `render/businesses.ts`
@@ -287,6 +298,25 @@ ML Building Footprints inside the bbox, cut from the Greece file for quadkey 122
     difference, buffering and intersection are not worth hand-rolling. Nothing changes at run time.
   - The town model is 8.0 MB (was 4.5): walls between joined units are still built. Dropping the hidden
     ones is the obvious saving if load time on phones becomes a problem.
+- 2026-12-10 — **The client streams the town** (`docs/streaming.md`). The 8.0 MB town model and the 0.9 MB
+  world.json no longer load up front: the client fetches the manifest, base.json, the low-detail town
+  (far.glb, 0.5 MB) and the minimap layer (map.png), then the 128 m tiles near the player, and frees tiles
+  as the player walks away.
+  - *Near window.* 2 tiles in every direction (5×5, 640 m) are detailed; tiles are released beyond 3
+    (hysteresis, so walking along a tile edge does not refetch). A budget of 36 detailed tiles (loaded or in
+    flight; least recently wanted goes first) bounds memory. 3 tiles are fetched at once, nearest first, and
+    an arriving tile starts the next fetch at once rather than on the next frame (slow devices).
+  - *What is per tile.* House bodies (that tile's .glb), instanced windows and doors, church domes,
+    windmills and trees; materials, textures and the window, door, dome and tree geometries are created
+    once and shared, so releasing a tile frees only its own geometries and instance buffers and never
+    compiles a shader. Trees pick their variant and tint from their position, so they look the same
+    whenever their tile reloads.
+  - *Far town.* A tile shows either its detailed scene or its far mesh, with the detailed houses' whitewash
+    and roof materials (no AO: plain footprints). It casts and receives shadows: far tiles are outside the
+    player-centred shadow camera whenever they are shown, so this costs next to nothing.
+  - *Start-up.* The title waits for the 3×3 tiles under the fly-by; the 3×3 at the arrival point (spawn
+    or `?at=`) streams in behind the title card. While exploring, the core waits (`ready()`) for missing
+    tiles around the player and the HUD shows a small "loading…".
 
 ## Businesses
 

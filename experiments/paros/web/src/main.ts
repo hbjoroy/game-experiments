@@ -1,7 +1,6 @@
 // Wiring: wasm core + three.js scene + DOM HUD, driven by requestAnimationFrame.
 
 import * as THREE from "three";
-import worldText from "../../assets/export/world.json?raw";
 import { createCameraRig } from "./camera";
 import { createHud } from "./hud";
 import { createInput } from "./input";
@@ -10,8 +9,19 @@ import { buildEnvironment } from "./render/environment";
 import { loadModels } from "./render/models";
 import { createPost, qualityFrom } from "./render/post";
 import { buildTown, toThree } from "./render/town";
-import type { Effect, Explore, GameEvent, Look, Player, View, WorldData } from "./types";
+import { createStreaming, DEFAULT_OPTIONS, type StreamStats, type StreamingOptions } from "./streaming";
+import type { Effect, Explore, GameEvent, Look, Player, Vec2, View } from "./types";
 import init, { Game } from "./wasm/game";
+import { fetchBase, fetchManifest } from "./world";
+
+declare global {
+  interface Window {
+    /** Development readout (`?stats`, or always under `vite dev`): what the device holds. */
+    __stream?: StreamStats & { readonly geometries: number; readonly textures: number; readonly drawn: number };
+    /** Development aid with `?stats`: send the core an event, e.g. `{ kind: "Teleport", x, y }`. */
+    __send?: (event: GameEvent) => readonly Effect[];
+  }
+}
 
 const PLAYER_LOOK: Look = { skin: "#e2bfa3", hair: "#6b4a2f", top: "#f1ece0", bottom: "#8a7d68", build: "Lean", height: 1.8 };
 
@@ -43,10 +53,30 @@ const poseOf = (player: Player, prevZ: number, dt: number, talking: boolean): Po
 /** Core heading (CCW from east) → three.js rotation about y for a model facing +z. */
 const yawOf = (heading: number): number => heading + Math.PI / 2;
 
+/** What the title fly-by circles (core x, y). */
+const TOWN_CENTRE: Vec2 = [-40, -20];
+
+/** `?near=<tiles>` (development) overrides how far the detailed town reaches, e.g. `?near=7` to
+ * hold every tile and compare memory; the budget grows with it. */
+const streamingOptions = (params: URLSearchParams): StreamingOptions => {
+  const near = Number(params.get("near"));
+  return params.has("near") && Number.isInteger(near) && near >= 1
+    ? { ...DEFAULT_OPTIONS, near, budget: (2 * near + 3) ** 2 }
+    : DEFAULT_OPTIONS;
+};
+
+const sleep = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
+
 const main = async (): Promise<void> => {
-  await init();
-  const world = JSON.parse(worldText) as WorldData;
-  const game = new Game(worldText, Date.now() >>> 0);
+  // The base world, the low-detail town and the shared models come first; the detailed town
+  // streams in tile by tile (streaming.ts).
+  const manifest = await fetchManifest();
+  const basePromise = fetchBase(manifest);
+  const [, base, models] = await Promise.all([init(), basePromise, loadModels(basePromise.then((b) => b.far))]);
+  const world = base.data;
+  const game = new Game(base.text, Date.now() >>> 0);
+  const params = new URLSearchParams(window.location.search);
+  const stats = import.meta.env.DEV || params.has("stats");
 
   const container = element("app");
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
@@ -57,6 +87,9 @@ const main = async (): Promise<void> => {
   renderer.toneMappingExposure = 0.7;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
+  // The readout counts triangles over every pass of a frame (shadows, reflection, AO), so the
+  // frame resets the counters itself.
+  renderer.info.autoReset = !stats;
   container.appendChild(renderer.domElement);
   const rig = createCameraRig(world.spawn.facing);
   const resize = (): void => {
@@ -73,9 +106,9 @@ const main = async (): Promise<void> => {
 
   const scene = new THREE.Scene();
   const env = buildEnvironment(renderer, scene);
-  const models = await loadModels();
   const town = buildTown(world, models);
   scene.add(town.group);
+  const streaming = createStreaming(manifest, town, game, streamingOptions(params));
 
   const player = createCharacter(PLAYER_LOOK);
   scene.add(player.object);
@@ -95,14 +128,7 @@ const main = async (): Promise<void> => {
   window.addEventListener("resize", resizeAll);
   resizeAll();
 
-  // Compile every shader before the first frame instead of stalling inside it.
-  await renderer.compileAsync(scene, rig.camera);
-  hudRoot.innerHTML = "";
-  const hud = createHud(hudRoot, world);
-  const input = createInput(window, renderer.domElement);
-
   // Development aid: ?at=<place id> or ?at=x,y starts there instead of at home; ?play skips the title.
-  const params = new URLSearchParams(window.location.search);
   const at = params.get("at");
   const atPlace = world.places.find((p) => p.id === at)?.pos;
   const atCoords = at?.split(",").map(Number);
@@ -112,11 +138,32 @@ const main = async (): Promise<void> => {
       ? { kind: "Teleport", x: atCoords[0] ?? 0, y: atCoords[1] ?? 0 }
       : null;
 
+  // Where the player will appear once the title card goes: its 3×3 tiles are held from the start
+  // and stream in behind the title card, so play normally begins in a world that has arrived (and
+  // the core waits for it if not).
+  const arrival: Vec2 = teleport?.kind === "Teleport" ? [teleport.x, teleport.y] : world.spawn.pos;
+  const play = params.has("play");
+
+  // Wait for the tiles the first frame shows: under the fly-by, or (skipping the title) at the
+  // arrival point. The rest of the near window keeps streaming in afterwards.
+  const first: Vec2 = play ? arrival : TOWN_CENTRE;
+  while (!streaming.holds(first)) {
+    streaming.update(first, play ? [] : [arrival], performance.now());
+    await sleep(50);
+  }
+  // Compile every shader before the first frame instead of stalling inside it (the loaded tiles
+  // use every material a tile can).
+  await renderer.compileAsync(scene, rig.camera);
+  hudRoot.innerHTML = "";
+  const hud = createHud(hudRoot, world, base.map);
+  const input = createInput(window, renderer.domElement);
+
   const send = (event: GameEvent): readonly Effect[] => {
     const effects = game.send(event) as Effect[];
     const started = effects.some((e) => e.kind === "Started");
     return started && teleport ? [...effects, ...(game.send(teleport) as Effect[])] : effects;
   };
+  if (stats) window.__send = send;
   input.onAction((action) => {
     switch (action) {
       case "Journal":
@@ -134,7 +181,7 @@ const main = async (): Promise<void> => {
   });
   renderer.domElement.addEventListener("click", () => send({ kind: "Start" }).forEach(hud.effect));
 
-  const townCentre = toThree(-40, -20, 0);
+  const townCentre = toThree(TOWN_CENTRE[0], TOWN_CENTRE[1], 0);
   const shown = new THREE.Vector3();
   let prevZ = 0;
   let last = performance.now();
@@ -144,6 +191,7 @@ const main = async (): Promise<void> => {
     const dt = Math.min((now - last) / 1000, 0.25);
     last = now;
     clock += dt;
+    if (stats) renderer.info.reset();
 
     const look = input.look();
     rig.look(look.x, look.y);
@@ -160,6 +208,7 @@ const main = async (): Promise<void> => {
     const phase = view.phase;
     switch (phase.kind) {
       case "Title":
+        streaming.update(TOWN_CENTRE, [arrival], now);
         player.object.visible = false;
         rig.flyby(townCentre, clock);
         env.follow(townCentre);
@@ -167,6 +216,7 @@ const main = async (): Promise<void> => {
       case "Exploring": {
         player.object.visible = true;
         const p = phase.player;
+        streaming.update([p.pos[0], p.pos[1]], [], now);
         const prev = game.previous();
         const a = game.alpha();
         const lerp = (i: number): number => (prev[i] ?? 0) + ((p.pos[i] ?? 0) - (prev[i] ?? 0)) * a;
@@ -177,17 +227,21 @@ const main = async (): Promise<void> => {
         player.update(poseOf(p, prevZ, dt, talkingTo >= 0), dt);
         prevZ = p.pos[2];
         animateLocals(phase, talkingTo, dt);
-        rig.follow(shown, dt, town.solids, town.ground);
+        rig.follow(shown, dt, streaming.solids(), town.ground);
         env.follow(shown);
         break;
       }
     }
     if (phase.kind === "Title") locals.forEach((c) => c.update({ kind: "Idle" }, dt));
-    town.animate(clock);
+    streaming.animate(clock);
     env.animate(clock);
-    hud.render(view, yaw);
+    hud.render(view, yaw, game.ready());
     input.context(view);
     post.render();
+    if (stats) {
+      const { memory, render } = renderer.info;
+      window.__stream = { ...streaming.stats(), geometries: memory.geometries, textures: memory.textures, drawn: render.triangles };
+    }
     requestAnimationFrame(frame);
   };
 
@@ -205,7 +259,9 @@ const main = async (): Promise<void> => {
     });
   };
 
-  if (params.has("play")) send({ kind: "Start" }).forEach(hud.effect);
+  if (play) send({ kind: "Start" }).forEach(hud.effect);
+  // For measuring start-up (what was downloaded before the first frame: resource timings up to it).
+  performance.mark("paros:first-frame");
   requestAnimationFrame(frame);
 };
 

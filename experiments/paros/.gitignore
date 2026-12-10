@@ -1,2 +1,5 @@
 # Downloaded CC0 source scans; regenerate with assets/scripts/make_textures.py
 assets/source/polyhaven/
+
+# Streamed world, copied from assets/export/stream by `npm run world` (part of dev and build)
+web/public/world/

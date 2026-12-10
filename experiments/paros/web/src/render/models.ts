@@ -1,11 +1,11 @@
-// Models built in Blender by assets/scripts/blender_town.py: the house bodies (rounded corners,
-// parapet lips, chimneys, baked ambient occlusion in the vertex colours) and one window and one
-// door, which the town instances at every slot. Loaded once, before the town is built.
+// Models built in Blender by assets/scripts/blender_town.py. Loaded once, before the town is built:
+// one window and one door (instanced at every slot), the tree variants, and the low-detail town
+// (far.glb, one node per tile). Parsed per tile as it streams in: that tile's house bodies (rounded
+// corners, parapet lips, chimneys, baked ambient occlusion in the vertex colours).
 
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
-import townUrl from "../../../assets/export/models/town.glb?url";
 import propsUrl from "../../../assets/export/models/props.glb?url";
 import treesUrl from "../../../assets/export/models/trees.glb?url";
 import type { Tree } from "../types";
@@ -14,12 +14,12 @@ import type { Tree } from "../types";
 export type Parts = ReadonlyMap<string, THREE.BufferGeometry>;
 
 export type Models = {
-  /** House bodies: meshes whose materials are named Plaster, PlasterBase, Roof or Stone. */
-  readonly houses: readonly THREE.Mesh[];
   readonly window: Parts;
   readonly door: Parts;
   /** Variants of each tree species (blender_trees.py): parts Bark, Leaves, PalmBark, Frond. */
   readonly trees: Readonly<Record<Tree["kind"], readonly Parts[]>>;
+  /** The low-detail town by tile key ("<i>_<j>"): parts Plaster and Roof, in world coordinates. */
+  readonly far: ReadonlyMap<string, Parts>;
 };
 
 const VARIANTS = 3;
@@ -70,21 +70,34 @@ const wallUvs = (g: THREE.BufferGeometry): THREE.BufferGeometry => {
   return g;
 };
 
-export const loadModels = async (): Promise<Models> => {
-  const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
-  const [town, props, trees] = await Promise.all([loader.loadAsync(townUrl), loader.loadAsync(propsUrl), loader.loadAsync(treesUrl)]);
-  town.scene.updateMatrixWorld(true);
-  const houses = meshesOf(town.scene).map((m) => {
-    // Bake each primitive's node transform into its geometry so the mesh can live at the origin.
-    const mesh = new THREE.Mesh(wallUvs(placed(m.geometry, m.matrixWorld)), m.material);
-    mesh.name = materialName(m);
-    return mesh;
-  });
+// One loader for everything: it holds no per-file state, and the meshopt decoder it carries is
+// worth setting up only once.
+const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+
+/** Each primitive under `root`, by material name, with its node transform baked in (so the mesh
+ * can live at the origin) and wall texture coordinates. */
+const bodies = (root: THREE.Object3D): Parts => {
+  root.updateMatrixWorld(true);
+  return new Map(meshesOf(root).map((m) => [materialName(m), wallUvs(placed(m.geometry, m.matrixWorld))] as const));
+};
+
+/** A tile's house bodies from its `c_<i>_<j>.glb`: geometries by material name (Plaster,
+ * PlasterBase, Roof, Stone, Trim, Marble, Reveal) in world coordinates. The caller owns them. */
+export const parseBodies = async (glb: ArrayBuffer): Promise<Parts> => bodies((await loader.parseAsync(glb, "")).scene);
+
+/** `far` is the content of far.glb, fetched from the world server with the rest of the base
+ * (a promise, so the bundled models load meanwhile). */
+export const loadModels = async (far: Promise<ArrayBuffer>): Promise<Models> => {
+  const [props, trees, town] = await Promise.all([loader.loadAsync(propsUrl), loader.loadAsync(treesUrl), far.then((b) => loader.parseAsync(b, ""))]);
   const variants = (kind: Tree["kind"]): Parts[] => Array.from({ length: VARIANTS }, (_, v) => parts(trees.scene, `${kind}${v}`));
+  const farTiles = town.scene.children.flatMap((node) => {
+    const key = /^far_(-?\d+_-?\d+)$/.exec(node.name)?.[1];
+    return key ? [[key, bodies(node)] as const] : [];
+  });
   return {
-    houses,
     window: parts(props.scene, "Window"),
     door: parts(props.scene, "Door"),
     trees: { Pine: variants("Pine"), Olive: variants("Olive"), Palm: variants("Palm"), Tamarisk: variants("Tamarisk") },
+    far: new Map(farTiles),
   };
 };

@@ -1,17 +1,30 @@
 #!/usr/bin/env bash
-# Rebuilds assets/export/models/{town,props}.glb from world.json: Blender (headless) models the
-# houses and bakes their ambient occlusion and models the trees, then glTF-Transform quantises and meshopt-compresses
-# the town (17 MB -> ~4.5 MB). Needs `blender` (4.2 LTS) on PATH and npx.
+# Rebuilds the streamed town (docs/streaming.md) and the shared models from world.json:
+#   1. chunk_world.py split: base.json, c_<i>_<j>.json per tile and map.png in assets/export/stream;
+#   2. Blender (headless) models each tile's houses from those tile files and bakes their ambient
+#      occlusion, plus the low-detail far.glb and the window/door props;
+#   3. glTF-Transform quantises and meshopt-compresses every chunk and far.glb into the stream dir;
+#   4. Blender models the trees; chunk_world.py manifest hashes the stream dir.
+# Needs `blender` (4.2 LTS) on PATH, npx, and python3 with Pillow.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-out=assets/export/models
+models=assets/export/models
+stream=assets/export/stream
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-blender -b -P assets/scripts/blender_town.py -- assets/export/world.json "$tmp"
-mkdir -p "$out"
+
+python3 assets/scripts/chunk_world.py split assets/export/world.json "$stream"
+blender -b -P assets/scripts/blender_town.py -- "$stream" "$tmp"
+mkdir -p "$models"
 # `meshopt` only: `optimize` would also merge look-alike materials and prune the UVs, and the
 # client tells walls, roofs and stone apart by material name.
-npx -y @gltf-transform/cli@4 meshopt "$tmp/town.glb" "$out/town.glb"
-cp "$tmp/props.glb" "$out/props.glb"
-blender -b -P assets/scripts/blender_trees.py -- "$out/trees.glb"
-ls -l "$out"
+for glb in "$tmp"/c_*.glb "$tmp/far.glb"; do
+  npx -y @gltf-transform/cli@4 meshopt "$glb" "$stream/$(basename "$glb")" >/dev/null
+done
+cp "$tmp/props.glb" "$models/props.glb"
+rm -f "$models/town.glb"  # replaced by the streamed chunks
+blender -b -P assets/scripts/blender_trees.py -- "$models/trees.glb"
+python3 assets/scripts/chunk_world.py manifest "$stream"
+ls -l "$models"
+du -ch "$stream"/c_*.glb | tail -1
+ls -l "$stream/far.glb" "$stream/map.png" "$stream/base.json" "$stream/manifest.json"
