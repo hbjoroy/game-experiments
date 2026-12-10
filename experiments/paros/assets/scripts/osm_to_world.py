@@ -24,7 +24,7 @@ Output
 
 Map data (c) OpenStreetMap contributors, ODbL 1.0. Extra building footprints: Microsoft Global ML
 Building Footprints, ODbL 1.0. Elevation: Terrain Tiles (Mapzen, AWS Open Data),
-built from SRTM, EU-DEM (Copernicus), GMTED2010 and ETOPO1. Only the standard library is required.
+built from SRTM, EU-DEM (Copernicus), GMTED2010 and ETOPO1. Needs shapely (polygon cutting); see requirements.txt.
 """
 
 from __future__ import annotations
@@ -39,6 +39,9 @@ import struct
 import xml.etree.ElementTree as ET
 import zlib
 from pathlib import Path
+
+from shapely.geometry import LineString, Polygon, box
+from shapely.ops import nearest_points, unary_union
 
 HERE = Path(__file__).resolve().parent
 ASSETS = HERE.parent
@@ -154,9 +157,19 @@ def building_height(way_id: str, tags: dict[str, str], area: float) -> float:
         return 7.5 if area > 150 else 5.0
     if tags.get("man_made") == "windmill":
         return 6.5
-    # Parikia's old town: mostly one or two storeys; bigger footprints lean to two.
-    two = stable_unit(way_id) < (0.35 if area < 60 else 0.6)
-    return (2 if two else 1) * LEVEL_HEIGHT + PARAPET
+    return storeys(way_id, area) * LEVEL_HEIGHT + PARAPET
+
+
+def storeys(key: str, area: float) -> int:
+    """Aerial photos of the town: two storeys is the rule, single-storey houses and sheds are mostly
+    the small footprints, and a few larger buildings reach three."""
+    u = stable_unit(key)
+    one, three = (0.5, 0.0) if area < 45 else (0.28, 0.03) if area < 110 else (0.15, 0.1)
+    return 1 if u < one else 3 if u > 1 - three else 2
+
+
+def has_height(tags: dict[str, str]) -> bool:
+    return "height" in tags or "building:levels" in tags
 
 
 def building_kind(tags: dict[str, str]) -> str:
@@ -225,16 +238,20 @@ def land_mask(coast: list[tuple[float, float]], rect, cell: float) -> list[list[
 #
 # OSM maps about 450 buildings here; aerial imagery shows more than twice as many, mostly in the newer
 # streets east and south of the old town. Microsoft's machine-learned footprints (traced from imagery)
-# fill the gaps: a footprint is used when OSM has no building under it, no mapped path runs through it
-# (the model often merges a row of houses across a narrow lane) and it stands on land (that drops the
-# boats and the ferry the model also took for roofs). Heights are not in the data: they come from the
-# same storey heuristic as untagged OSM buildings.
+# fill the gaps. The model draws whole blocks as one outline, straight across narrow lanes and partly
+# over buildings OSM already has, so a footprint is not taken or left as a whole: the mapped lanes and
+# the OSM buildings are cut out of it and every remaining piece wide enough to be a house is kept, if
+# it stands on land (that drops the boats and the ferry the model also took for roofs). Heights are
+# not in the data: they come from the same storey heuristic as untagged OSM buildings.
 
 ML_BUILDINGS = ASSETS / "source" / "ms-buildings.geojsonl.gz"
 ML_ID_BASE = 9_000_000_000_000  # well clear of OSM way ids
-ML_MIN_AREA = 12.0
-ML_MAX_OVERLAP = 0.2  # share of a footprint that may already lie under an OSM building
+ML_MIN_AREA = 14.0
+ML_MIN_WIDTH = 2.6  # pieces narrower than this are the misfit between the two sources, not houses
+ML_OSM_MARGIN = 0.8  # the two sources disagree by about this much on where a wall is
+ML_LANE_MARGIN = 0.3  # a lane stays this much wider than mapped where it is cut through a footprint
 ML_MIN_LAND = 0.7  # share that must be land in the terrain built from OSM alone
+ML_SHORE = 30.0  # a footprint this close to the water with no road in between is a terrace or a quay
 
 
 def polygon_cells(poly: list, rect, res: float) -> list:
@@ -256,37 +273,127 @@ def polygon_cells(poly: list, rect, res: float) -> list:
     return [c for j in range(j0, j1 + 1) for c in row(j)]
 
 
+def solid(poly: list):
+    """A footprint as a valid shapely geometry (the sources contain the odd self-touching ring)."""
+    g = Polygon(poly)
+    return g if g.is_valid else g.buffer(0)
+
+
+def parts(geom, min_area: float) -> list:
+    """The polygons of a geometry at least min_area big, largest first (a stable order)."""
+    polys = [g for g in getattr(geom, "geoms", [geom]) if g.geom_type == "Polygon" and g.area >= min_area]
+    return sorted(polys, key=lambda g: (-round(g.area, 3), g.bounds))
+
+
+def ring_of(g) -> list:
+    """Outer ring of a polygon as a footprint: courtyards are filled in, corners within 0.25 m merged."""
+    ring = g.simplify(0.25).exterior.coords[:-1]
+    return ccw(dedupe([(round(x, 2), round(y, 2)) for x, y in ring]))
+
+
+def runs_of(row: list) -> list:
+    """(first column, length, value) of each run in a run-length encoded terrain row."""
+    starts = [sum(row[1:k:2]) for k in range(0, len(row), 2)]
+    return [(i, row[k + 1], row[k]) for i, k in zip(starts, range(0, len(row), 2))]
+
+
 def ml_buildings(path: Path, osm: list, paths: list, terrain: dict, rect, inside) -> list:
     if not path.exists():
         return []
-    taken = {c for b in osm for c in polygon_cells(b["footprint"], rect, 1.0)}
-    lanes = {(math.floor(p[0] - rect[0]), math.floor(p[1] - rect[1])) for pa in paths for p in densify_line(pa["points"], 0.5)}
+    taken = unary_union([solid(b["footprint"]) for b in osm]).buffer(ML_OSM_MARGIN)
+    lanes = unary_union([LineString(p["points"]).buffer(p["width"] / 2 + ML_LANE_MARGIN, cap_style="flat") for p in paths])
+    blocked = taken.union(lanes)
     grid, cell = terrain["_grid"], terrain["cell"]
 
     def is_land(c) -> bool:
         i, j = int((c[0] + 0.5) / cell), int((c[1] + 0.5) / cell)
         return 0 <= j < len(grid) and 0 <= i < len(grid[0]) and grid[j][i] != SEA
 
-    def accept(k: int, ring: list) -> dict | None:
-        poly = ccw(dedupe([to_local(lat, lon) for lon, lat in ring]))
-        if len(poly) < 3 or not inside(centroid(poly)):
-            return None
-        area = signed_area(poly)
+    def on_land(poly: list) -> bool:
         cells = polygon_cells(poly, rect, 1.0)
-        if area < ML_MIN_AREA or not cells:
-            return None
-        if sum(c in taken for c in cells) > ML_MAX_OVERLAP * len(cells):
-            return None
-        if sum(c in lanes for c in cells) >= 2:
-            return None
-        if sum(map(is_land, cells)) < ML_MIN_LAND * len(cells):
-            return None
-        bid = ML_ID_BASE + k
-        return {"id": bid, "kind": "House", "height": round(building_height(str(bid), {}, area), 2), "footprint": poly}
+        return bool(cells) and sum(map(is_land, cells)) >= ML_MIN_LAND * len(cells)
+
+    # The model also takes paved quays, car parks on the moles and cafe terraces across the seafront
+    # road for roofs. What they share: nothing but open ground between them and the water, where a real
+    # seafront house has the road in front of it.
+    water = unary_union(
+        [
+            box(i * cell + rect[0], j * cell + rect[1], (i + n) * cell + rect[0], (j + 1) * cell + rect[1])
+            for j, row in enumerate(terrain["runs"])
+            for i, n, v in runs_of(row)
+            if v in (SEA, PIER)
+        ]
+    )
+    roads = unary_union([LineString(p["points"]) for p in paths if p["kind"] in ("Road", "Street")])
+
+    def waterside(g) -> bool:
+        c = g.centroid
+        if c.distance(water) > ML_SHORE:
+            return False
+        return not LineString([c, nearest_points(c, water)[1]]).intersects(roads)
+
+    def pieces(ring: list) -> list:
+        poly = dedupe([to_local(lat, lon) for lon, lat in ring])
+        if len(poly) < 3 or not inside(centroid(ccw(poly))):
+            return []
+        free = solid(poly).difference(blocked)
+        # Opening: shrink and grow again, which removes slivers and necks narrower than a house.
+        opened = free.buffer(-ML_MIN_WIDTH / 2).buffer(ML_MIN_WIDTH / 2, join_style="mitre").intersection(free)
+        return [fp for g in parts(opened, ML_MIN_AREA) if not waterside(g) for fp in [ring_of(g)] if len(fp) >= 3 and on_land(fp)]
 
     with gzip.open(path, "rt", encoding="utf-8") as f:
         rings = [json.loads(line)["geometry"]["coordinates"][0] for line in f]
-    return [b for k, ring in enumerate(rings) if (b := accept(k, ring)) is not None]
+    return [
+        {"id": ML_ID_BASE + k * 16 + n, "kind": "House", "height": 0.0, "footprint": fp}
+        for k, ring in enumerate(rings)
+        for n, fp in enumerate(pieces(ring)[:16])
+    ]
+
+
+# The photos of the town show no big flat-roofed blocks: every block is a huddle of houses, each a
+# room or two wide, stepping up and down a storey from its neighbours. Both sources often draw such a
+# block as one outline, so a large plain house footprint is cut into units across its long side (and
+# into two rows when it is deep), each with its own height. Named buildings, churches and anything OSM
+# gives a height or a storey count for are left whole.
+
+SPLIT_AREA = 170.0  # footprints larger than this are a block, not a house
+UNIT_WIDTH = (7.0, 12.0)  # street frontage of one house
+ROW_DEPTH = 17.0  # deeper blocks are two rows of houses, back to back
+UNIT_MIN_AREA = 9.0
+
+
+def cuts(length: float, key: str) -> list:
+    """Positions along a side where it is cut into house fronts of varied width."""
+    widths = [UNIT_WIDTH[0] + (UNIT_WIDTH[1] - UNIT_WIDTH[0]) * stable_unit(f"{key}:{i}") for i in range(int(length / UNIT_WIDTH[0]) + 1)]
+    edges = [sum(widths[: i + 1]) for i in range(len(widths))]
+    inner = [e for e in edges if e < length - UNIT_WIDTH[0] / 2]
+    return [0.0, *inner, length]
+
+
+def split_block(b: dict) -> list:
+    """A block-sized plain house as its houses; anything else unchanged."""
+    block = solid(b["footprint"])
+    if b["kind"] != "House" or "name" in b or b.get("_fixed") or block.area < SPLIT_AREA:
+        return [b]
+    frame = block.minimum_rotated_rectangle.exterior.coords
+    o, p, q = frame[0], frame[1], frame[3]
+    (o, p, q) = (o, p, q) if math.dist(o, p) >= math.dist(o, q) else (o, q, p)
+    length, depth = math.dist(o, p), math.dist(o, q)
+    u = ((p[0] - o[0]) / length, (p[1] - o[1]) / length)
+    v = ((q[0] - o[0]) / depth, (q[1] - o[1]) / depth)
+    rows = [0.0, depth] if depth < ROW_DEPTH else [0.0, depth * (0.42 + 0.16 * stable_unit(f"{b['id']}:row")), depth]
+
+    def at(s: float, t: float) -> tuple:
+        return (o[0] + u[0] * s + v[0] * t, o[1] + u[1] * s + v[1] * t)
+
+    cells = [
+        Polygon([at(s0, t0), at(s1, t0), at(s1, t1), at(s0, t1)])
+        for r, (t0, t1) in enumerate(zip(rows, rows[1:]))
+        for s0, s1 in zip(*(lambda c: (c, c[1:]))(cuts(length, f"{b['id']}:{r}")))
+    ]
+    units = [ring_of(g) for c in cells for g in parts(block.intersection(c), UNIT_MIN_AREA)]
+    units = [fp for fp in units if len(fp) >= 3]
+    return [{"id": b["id"] * 100 + n + 1, "kind": "House", "height": 0.0, "footprint": fp} for n, fp in enumerate(units[:99])] or [b]
 
 
 # --- terrain raster ----------------------------------------------------------------------
@@ -1184,6 +1291,8 @@ def convert(osm_path: Path, story_path: Path, dem_dir: Path) -> dict:
         name = tags.get("name:en") or tags.get("name")
         if name:
             b["name"] = name
+        if has_height(tags):
+            b["_fixed"] = True
         buildings.append(b)
 
     paths = []
@@ -1255,7 +1364,14 @@ def convert(osm_path: Path, story_path: Path, dem_dir: Path) -> dict:
     ]
     extra = ml_buildings(ML_BUILDINGS, buildings, paths, terrain_grid(rect, land, buildings, paths, piers, areas), rect, inside)
     print(f"{len(extra)} buildings added from the ML footprints")
-    buildings = buildings + extra
+    whole = buildings + extra
+    buildings = [
+        {k: v for k, v in u.items() if k != "_fixed"}
+        | ({"height": round(building_height(str(u["id"]), {}, signed_area(u["footprint"])), 2)} if u["height"] == 0.0 else {})
+        for b in whole
+        for u in split_block(b)
+    ]
+    print(f"{len(buildings)} buildings after cutting {len(whole)} footprints into houses")
     terrain = terrain_grid(rect, land, buildings, paths, piers, areas, rocks)
     paths = [seafront(p, terrain) for p in paths]
     terrain = pave_promenades(terrain, paths)
