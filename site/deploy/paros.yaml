@@ -18,7 +18,7 @@ spec:
       valuesObject:
         image:
           repository: oci.bjoroy.me/games/paros
-          tag: "785193d"
+          tag: "31e4c42"
   destination:
     server: https://kubernetes.default.svc
     namespace: games
