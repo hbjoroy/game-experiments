@@ -78,22 +78,12 @@ far model, the minimap image and a manifest; see `docs/streaming.md`) and the sh
 
 Add `?lite` to the URL to turn off post-processing (corner shading and colour grade) on slow devices.
 
-The elevation tiles are committed in `assets/source/dem/`. To fetch them again (or more tiles after widening the bbox):
+The elevation crop is committed in `assets/source/dem/` (`copernicus-glo30.png` + `.json`, Copernicus GLO-30). To
+cut it again (or wider after changing the bbox; downloads the 1-degree tile into an ignored cache, needs
+`tifffile` and `imagecodecs`):
 
 ```bash
-curl -o assets/source/dem/terrarium-15-18672-12744.png https://s3.amazonaws.com/elevation-tiles-prod/terrarium/15/18672/12744.png
-```
-
-```bash
-curl -o assets/source/dem/terrarium-15-18673-12744.png https://s3.amazonaws.com/elevation-tiles-prod/terrarium/15/18673/12744.png
-```
-
-```bash
-curl -o assets/source/dem/terrarium-15-18672-12745.png https://s3.amazonaws.com/elevation-tiles-prod/terrarium/15/18672/12745.png
-```
-
-```bash
-curl -o assets/source/dem/terrarium-15-18673-12745.png https://s3.amazonaws.com/elevation-tiles-prod/terrarium/15/18673/12745.png
+python3 assets/scripts/crop_dem.py
 ```
 
 The extra building footprints (`assets/source/ms-buildings.geojsonl.gz`) are the features of Microsoft's Global
@@ -104,7 +94,8 @@ ML Building Footprints inside the bbox, cut from the Greece file for quadkey 122
 
 - `assets/source/parikia.osm.gz` — raw OpenStreetMap extract of central Parikia (bbox in the script)
 - `assets/source/ms-buildings.geojsonl.gz` — Microsoft ML building footprints in the bbox (ODbL)
-- `assets/source/dem/` — Terrain Tiles elevation (Terrarium PNGs, zoom 15) covering the bbox
+- `assets/source/dem/` — Copernicus GLO-30 elevation cropped to the bbox (Terrarium-encoded PNG + georeference JSON)
+- `assets/scripts/crop_dem.py` — Copernicus GLO-30 tile → `assets/source/dem/copernicus-glo30.png/.json`
 - `assets/source/story.json` — hand-written places, people and their lines, in real lat/lon
 - `assets/source/spawn-area.json` — surveyed detail around the start (parking, lanes, lots, trees, corrections; `docs/spawn-area.md`)
 - `assets/scripts/make_textures.py` — CC0 scans → `assets/export/textures/` (lane flags with lime joints, asphalt, concrete, rock, lot dirt)
@@ -116,7 +107,7 @@ ML Building Footprints inside the bbox, cut from the Greece file for quadkey 122
 - `assets/scripts/blender_vehicles.py` — parked hatchback, saloon, van and scooter (`vehicles.glb`)
 - `assets/scripts/osm_to_world.py` — OSM + story → `assets/export/world.json` (local metres, x east / y north)
 - `crates/core` — pure rules, no I/O:
-  - `world.rs` — loads `world.json`: terrain raster (sea / pier / land by cover: paved, scrub, grass, sand, wood, rock, dirt), elevation grid (`land_height`), buildings, trees and parked vehicles with spatial indexes; buildings and vehicles are both `Solid`s to the rules
+  - `world.rs` — loads `world.json`: terrain raster (sea / pier / land by cover: paved, scrub, grass, sand, wood, rock, dirt), elevation grid (`land_height`), buildings, trees, parked vehicles and surveyed walls/hedges/kerbs with spatial indexes; buildings, vehicles, walls and hedges are all `Solid`s to the rules
   - `geom.rs` — point-in-polygon and circle push-out against building footprints
   - `movement.rs` — the body: `Grounded{gait} | Airborne | Climbing | Mantling | Swimming`
   - `social.rs` — conversations, familiarity (`Stranger → Acquainted → Friend`), discovering places
@@ -130,7 +121,7 @@ ML Building Footprints inside the bbox, cut from the Greece file for quadkey 122
   (which tiles are detailed: fetch, build, release, memory budget), `render/town.ts` (the base scene built once,
   and each tile's houses, openings, domes, windmills and trees as it arrives),
   `render/models.ts` (loads the .glb files), `render/post.ts` (GTAO and colour grade), `render/foliage.ts`
-  (leaf-card textures), `render/vehicles.ts` (parked vehicles per tile), `render/ground.ts` (land
+  (leaf-card textures), `render/vehicles.ts` (parked vehicles per tile), `render/barriers.ts` (surveyed walls, hedges and kerbs per tile), `render/ground.ts` (land
   surface with cover blending), `render/vegetation.ts` (bushes, stones, pines, olives, palms, tamarisks), `render/businesses.ts`
   (storefronts of real businesses), `render/streets.ts` (paving, kerbs, markings,
   stairs), `render/shore.ts` (seafront boulders, quay walls), `render/seafront.ts` (promenade bollards and lamps), `render/scans.ts` (photo-scan textures), `render/environment.ts`
@@ -166,7 +157,7 @@ ML Building Footprints inside the bbox, cut from the Greece file for quadkey 122
   (westwards) shows sunlit facades. The scene's sky-based ambient light is kept low, so the sun casts readable shadows.
 - 2026-12-06 — The player's home is the "Villa Bjorøy" point that is on the OpenStreetMap map near the north
   beach road. Change `home` in `story.json` to move it.
-- 2026-12-06 — **Real topography from Terrain Tiles** (Mapzen/AWS open data, Terrarium PNGs; SRTM and EU-DEM
+- 2026-12-06 — **Real topography from Terrain Tiles** (superseded 2026-12-11 by Copernicus GLO-30, below) (Mapzen/AWS open data, Terrarium PNGs; SRTM and EU-DEM
   © Copernicus underneath, about 30 m real resolution). The converter samples it bilinearly onto a 4 m grid, smooths
   it lightly and stores it in `world.json` as base64 u16 centimetres. Core and renderer interpolate it identically
   (`World::land_height`, `render/terrain.ts`). Sea level is z = 0. The DEM is too coarse to find the shoreline, so
@@ -376,7 +367,8 @@ ML Building Footprints inside the bbox, cut from the Greece file for quadkey 122
     `VehicleKind { Car, Van, Scooter }`; sizes live in `VehicleKind::size` and are repeated in
     `osm_to_world.py` (`VEHICLE_SIZE`) and `blender_vehicles.py` (`SIZE`, which refuses to export a model whose
     bounds differ). Models (`assets/export/models/vehicles.glb`, made by `blender_vehicles.py`, our own work):
-    a hatchback and a compact saloon for `Car`, a panel van, a scooter; 680/680/692/400 triangles, 125 kB.
+    a hatchback and a compact saloon for `Car`, a panel van, a scooter; 680/680/692/400 triangles, 125 kB
+    (remodelled 2026-12-11, below).
     Front along +x, origin at the ground centre, so the client turns them by the core heading about three's y.
     Body colour hashed from the id: mostly white, silver and grey, some black, dark blue and red.
   - *Data corrections.* Three lanes OSM is missing (M1 high, M2 and M3 medium) are paths like OSM's: they cut
@@ -400,6 +392,82 @@ ML Building Footprints inside the bbox, cut from the Greece file for quadkey 122
     1.2 m dark slabs), footway M4 and the M1 tree row (low), scooters (low), the quay planters (low), and the
     inner streets' paler concrete. Lane M3 crosses the corners of two OSM footprints (310422575, 1474966080):
     OSM paths do not cut OSM buildings, so neither do surveyed ones.
+- 2026-12-11 — **Ground near the sea: diagnosis.** A map-wide check of every shore cell (land height 4/10/20/40/80
+  m inland, shores classed quay, promenade, pier, beach, rock, road, plain) against the aerial imagery found the
+  harbour 3–5 m too high: 355 of 1,032 non-cliff shore cells were above 2.5 m 10 m inland, the north harbour edge
+  stood at 5.1 m, the start at 8.9 m, and the piers were drawn at 0.9 m while the rules stood the player on them at
+  up to 4.6 m. Three causes: (a) Terrain Tiles at z15 (SRTM 2000 / EU-DEM) smear the 30 m cells into the sea and
+  sit 2–4 m high in town; (b) both are surface models, so roofs and the pine grove's canopy lift the "ground"; (c)
+  our own `hold_cliffs` treated every shore without a promenade road as a cliff and held the north harbour, the
+  west seafront and the marina up to 7.5 m at the town's height. The `LAND_MIN` 0.9 m floor hid none of it.
+- 2026-12-11 — **Elevation from Copernicus GLO-30, made into ground.** Reference heights found: OSM has no `ele`
+  tags here; Mapcarta/GeoNames give Parikia 7 m (one coarse point); allovergreece.com says the town is at most
+  10 m; austria-forum.org calls the Kastro rock "only 15 m" (datum unclear); the owner puts the quay at about
+  1–1.5 m and the start at about 2–3 m. Datasets compared at 30 m: Terrain Tiles (smeared, +2–4 m), Copernicus
+  GLO-30 (2011–15 TanDEM-X; sharp at the shore, sea about 0) and DeltaDTM v1.1 (Pronk et al. 2024, CC BY 4.0, a
+  coastal *terrain* model from Copernicus with buildings and trees removed; within 0.1 m of Copernicus in town,
+  but it clips at 30 m and flattens the Kastro to 5.5 m against Copernicus's 13 m), so it served only as a check.
+  ICESat-2 (OpenAltimetry) had no tracks here. Copernicus is used: tile N37E025 from the AWS open-data bucket,
+  cropped by `assets/scripts/crop_dem.py` into `assets/source/dem/copernicus-glo30.png/.json` (Terrarium
+  encoding, round trip 2 mm). Licence: the Copernicus WorldDEM-30 licence allows use, copying, adaptation and
+  redistribution with the notice "produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus
+  Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved",
+  now in `attribution` (shown in the HUD). Method in `osm_to_world.py`: subtract roofs (0.75 × building volume per
+  4 m node, blurred 15 m: the fitted rooftop bias, r ≈ 0.35, k 0.63–0.91) and canopy (4 m × wood cover), blur 10
+  m, floor at `QUAY_LEVEL` 1.2 m (0.3 m by sand, 0.2 m by armour stone); behind the harbour quay walls lower the
+  broad level (40 m trend) to a plain rising 2 % for 110 m then steepening; near every soft shore cap the ground at
+  1.2 + 0.03 d + 0.0009 d² (d metres from the water); beaches slope 6 % into the water; piers are flat at 1.2 m.
+  A shore is a cliff only with no promenade road within 25 m, no low-lying lane within 12 m, no quay wall, sand,
+  rock or pier within 8 m and bare ground at least 4 m high within 20 m; cliffs keep their height to the water's
+  edge. `QUAY_LEVEL` is shared by core (`world::QUAY_LEVEL`) and the client (`PIER_TOP`). Results (old → new): north
+  harbour edge 5.1 → 1.2 m, start 8.9 → 3.7 m, windmill 5.1 → 1.2, port 3.7 → 1.2, Ekatontapiliani 9.3 → 4.6,
+  Kastro 8.9 → 7.3 m but now 3 m above its surroundings (0.6 before); start-to-sea transect 3.7, 3.4, 3.1, 2.9,
+  2.6, 2.2, 1.7, 1.3, 1.2 m (was 8.9 … 1.9); shore cells above 2.5 m at 10 m inland 355 → 154, all on the SW
+  headland and cliffs; pier cells off deck height 1,598 → 0; slope p99 14.6° → 9.5°, cells over 20° 991 → 87.
+  The SW cliffs keep their faces (9–12 m at the top). Limits: 30 m data, so the in-town relief is the model's,
+  smoothed; rooftop removal is statistical (a gentle undulation remains, median slope 3.3°); the little-harbour
+  headland's east side is an 8 m embankment over about 30 m; no survey-grade spot height was found to check the
+  absolute level (Greek Cadastre 5 m DEM is not openly licensed). New test `parikia_meets_the_sea_at_quay_height`;
+  two old real-data bounds changed for the new shore (beaches go down to the water, the hills check climbs from the
+  windmill to the SE hills) rather than loosened.
+- 2026-12-11 — **The harbour road where the imagery has it.** The carriageway of Χρήστου Κωνσταντοπούλου (way
+  30773333) was measured kerb to kerb (parked-car rows, asphalt band) along the whole road on Bing z19 (2024-06-13)
+  and checked against the survey's car rows. Offset of the real centre from the OSM line (+ = NW, seaward): 0 at
+  the junction (60, 83), −2.0 m at (94, 106), −3.7 m at (156, 129), −3.0 m at (204, 145), −0.5 m at (252, 163),
+  +1.3 m at (298, 185), +2.5 m at (343, 208), +5.2 m at (367, 224), +4.2 m at (387, 241), +2.5 m at (406, 258),
+  +0.3 m at (425, 275), 0 from (456, 308) on; reading error about 1 m. So OSM is 3–5 m inland of the asphalt only
+  between about (345, 210) and (400, 255) — the start — and 2–4 m seaward of it west of (250, 160). Applied as a
+  survey correction (`corrections`, field `centreline`, `[x, y, offset]` anchors; the converter eases between
+  anchors with a smoothstep and moves the vertex every 4 m along the line's normal), never by editing the OSM
+  extract. Side streets keep their junctions: a vertex shared with the moved road moves with it (14 junctions
+  checked, all joined). The survey's SF-E5 and SF-W2 car clusters were registered 3.9 m NW of their cars in the
+  imagery (they stood on the carriageway and the quay kerb) and are moved 3.9 m SE, with a note. Seafront palms are
+  no longer planted in surveyed parking bays (no palm row is visible there from above), which brings back
+  SF-E3-07; SF-E4-05 stays out because the survey put it 1.7 m from its neighbour. After: no surveyed car reaches
+  the carriageway by more than 0.5 m (three angled cars' rear corners at the west end of SF-E5).
+- 2026-12-11 — **Concrete lanes were brown.** `make_textures.py` passed the Brushed Concrete 03 scan through
+  unchanged, and that scan is dark warm brown (mean RGB 107, 93, 77); tinted by the renderer it made the concrete
+  lanes read as earth. It is now greyed and set to a pale cement grey (mean 196, 195, 190, brush marks kept at
+  35 %). Earth tracks, which borrowed the concrete scan, use the lots' dirt scan instead, so they stay earthy.
+  Asphalt and flagstone are untouched (their files are byte-identical).
+- 2026-12-11 — **New car models.** `blender_vehicles.py` lofts each body from a `Profile` of smooth curves
+  (Catmull-Rom through key points) sampled every 12–13 cm into 16-point rings: rounded roof and bonnet, sills that
+  rise over round wheel arches, window line, glass by window ranges with black B/C pillars, swept lamps, number
+  plates, mirrors on arms, door handles, five-spoke alloy wheels in a dark well. Hatchback 2,340, saloon 2,340, van
+  2,400 triangles (scooter unchanged, 648). Bounds still equal `VehicleKind::size` (the script checks), material
+  names unchanged plus `Rim` (alloy; the client maps it).
+- 2026-12-11 — **Surveyed walls, hedges and kerbs.** Core gains `BarrierKind { Wall, Hedge, Kerb }` and
+  `Contact { Solid, StepOver }`: a barrier is cut into pieces of at most 6 m (`BARRIER_PIECE`), each an oriented
+  rectangle `thickness` wide (0.45 / 1.0 / 0.25 m) whose top is the ground at its centre plus its height; walls and
+  hedges are `Solid`s like vehicles (walked into, vaulted, climbed), kerbs are stepped over. They are streamed in
+  the tile JSON like vehicles (`docs/streaming.md` says why). Built from the trusted items: kerb w-lotNE-kerb,
+  hedges h-lotNE-east (3 m), h-M2-west (2 m), g-spawn-NE (3.5 m), g-spawn-SW (4 m). Two hedges ran through a
+  building the map has (h-lotNE-east 9.9 of 38 m, h-M2-west 11.9 of 68 m) and stop at it in two stretches each:
+  7 stretches. Cars nosed in against a hedge may push 25 cm into its foliage (the converter checks vehicles against
+  the hedge's core), which keeps the 9 LOT-NE-E cars. Left out (low confidence): wall w-yard-1792 and all six quay
+  planters p-quay-1..6. Visuals (`render/barriers.ts`): whitewashed wall under a coping, clipped hedge with a
+  paler narrower top, limewashed kerb. Scooters: no better evidence than the survey's (all four spots low, too
+  small to see at 0.24 m/px), so none are placed.
 
 ## Businesses
 

@@ -23,7 +23,7 @@ export type Models = {
   /** The low-detail town by tile key ("<i>_<j>"): parts Plaster and Roof, in world coordinates. */
   readonly far: ReadonlyMap<string, Parts>;
   /** Parked vehicles (blender_vehicles.py), front along +x, origin at the ground centre: parts
-   * Body, Glass, Tyre, Trim, Light, TailLight. */
+   * Body, Glass, Tyre, Trim, Light, TailLight, Rim. */
   readonly vehicles: Readonly<Record<VehicleModel, Parts>>;
 };
 

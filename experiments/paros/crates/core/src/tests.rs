@@ -8,9 +8,9 @@ use serde_json::{Value, json};
 
 use crate::movement::{RADIUS, STEP_UP, SWIM_Z};
 use crate::{
-    Activity, ChunkId, Cover, Effect, Event, Explore, Familiarity, Ground, Motion, Pace, PersonId,
-    Phase, PlaceId, State, TreeKind, VehicleKind, World, WorldError, init, start, update,
-    update_all,
+    Activity, BarrierKind, ChunkId, Contact, Cover, Effect, Event, Explore, Familiarity, Ground,
+    Motion, Pace, PersonId, Phase, PlaceId, QUAY_LEVEL, SEA_LEVEL, State, TreeKind, VehicleKind,
+    World, WorldError, init, start, update, update_all,
 };
 
 const DT: f32 = 1.0 / 60.0;
@@ -24,7 +24,9 @@ fn hill(y: f32) -> f32 {
 /// The hill is scrub, grass and pine wood (west to east); a beach sits on the northern shore.
 /// A: house 0..6 × 0..6, 3.55 m. B: garden wall 10..12 × 0..6, 1.2 m. C: house 0..6 × 8..14.
 /// A pine stands at (-15, 8), an olive at (-30, 8). A car is parked at (18, 20) facing east, a
-/// van at (18, 30) facing north and a scooter at (24, 30) facing east.
+/// van at (18, 30) facing north and a scooter at (24, 30) facing east. A 2 m hedge runs along
+/// x = -20 from y = 12 to 24, a 1 m garden wall along y = 40 from x = 0 to 12, and a kerb along
+/// x = -10 from y = -10 to -2.
 fn test_world() -> World {
     World::from_json(&test_world_json()).expect("test world parses")
 }
@@ -66,6 +68,11 @@ fn test_world_json() -> String {
           {{ "id": "car", "kind": "Car", "pos": [18, 20], "heading": 0 }},
           {{ "id": "van", "kind": "Van", "pos": [18, 30], "heading": 1.5707964 }},
           {{ "id": "scooter", "kind": "Scooter", "pos": [24, 30], "heading": 0 }}
+        ],
+        "barriers": [
+          {{ "id": "hedge", "kind": "Hedge", "height": 2.0, "points": [[-20, 12], [-20, 24]] }},
+          {{ "id": "wall", "kind": "Wall", "height": 1.0, "points": [[0, 40], [12, 40]] }},
+          {{ "id": "kerb", "kind": "Kerb", "height": 0.2, "points": [[-10, -10], [-10, -2]] }}
         ],
         "places": [ {{ "id": "plaza", "name": "Plaza", "pos": [-20, -20], "radius": 5 }} ],
         "people": [ {{ "id": "ana", "name": "Ana", "pos": [-10, 0], "facing": 0,
@@ -177,11 +184,16 @@ fn inside_any_wall(world: &World, p: glam::Vec3) -> bool {
     let in_vehicle = world.vehicles().any(|v| {
         world.vehicle_top(v) > p.z + STEP_UP && crate::geom::contains(&v.footprint, p.xy())
     });
+    let in_barrier = world.barrier_pieces().any(|b| {
+        b.contact() == Contact::Solid
+            && world.barrier_top(b) > p.z + STEP_UP
+            && crate::geom::contains(&b.footprint, p.xy())
+    });
     let ground = world.land_height(p.xy());
     let in_trunk = world.trees().any(|t| {
         p.z < ground + t.trunk_height() && p.xy().distance(t.pos) < RADIUS + t.trunk - 0.02
     });
-    in_building || in_vehicle || in_trunk
+    in_building || in_vehicle || in_barrier || in_trunk
 }
 
 // --- phases --------------------------------------------------------------------------------
@@ -507,6 +519,105 @@ fn a_chunk_without_vehicles_still_loads() {
     assert_eq!(world.roof_under(Vec2::new(5.0, 9.0), f32::MAX), None);
 }
 
+// --- surveyed walls, hedges and kerbs ----------------------------------------------------------
+
+#[test]
+fn a_hedge_stops_you_like_a_wall() {
+    let world = test_world();
+    // Walking east at the hedge along x = -20 (1 m thick, so its west face is at x = -20.5).
+    let state = exploring_at(&world, -24.0, 18.0, 0.0);
+    let (path, _) = trace(&world, state, Vec2::X, Pace::Walk, 4.0);
+    let face = -20.0 - BarrierKind::Hedge.thickness() / 2.0;
+    assert!(
+        path.iter().all(|p| p.pos.x <= face - RADIUS + 0.02),
+        "walked into the hedge"
+    );
+    let end = path.last().expect("ticks ran").pos;
+    assert!((end.x - (face - RADIUS)).abs() < 0.05, "stopped at {end}");
+    // Past its end you walk on by.
+    let state = exploring_at(&world, -24.0, 27.0, 0.0);
+    let (state, _) = hold(&world, state, Vec2::X, Pace::Walk, 4.0);
+    assert!(explore(&state).player.pos.x > -18.0, "blocked past the end");
+}
+
+#[test]
+fn a_garden_wall_is_vaulted_and_stood_on() {
+    let world = test_world();
+    let piece = world
+        .barrier_pieces()
+        .find(|b| b.kind == BarrierKind::Wall)
+        .expect("the test wall");
+    let top = world.barrier_top(piece);
+    assert!((top - 1.0).abs() < 1e-4, "top at {top}");
+    assert_eq!(world.roof_under(Vec2::new(6.0, 40.0), f32::MAX), Some(top));
+    let state = exploring_at(&world, 6.0, 36.0, 0.0);
+    let (path, _) = trace(&world, state, Vec2::Y, Pace::Run, 2.0);
+    assert!(
+        path.iter()
+            .any(|p| matches!(p.motion, Motion::Mantling { .. })),
+        "vaulted"
+    );
+}
+
+#[test]
+fn a_kerb_is_stepped_over() {
+    let world = test_world();
+    let kerb = world
+        .barrier_pieces()
+        .find(|b| b.kind == BarrierKind::Kerb)
+        .expect("the test kerb");
+    assert_eq!(kerb.contact(), Contact::StepOver);
+    assert_eq!(world.roof_under(Vec2::new(-10.0, -6.0), f32::MAX), None);
+    let state = exploring_at(&world, -14.0, -6.0, 0.0);
+    let (state, _) = hold(&world, state, Vec2::X, Pace::Walk, 6.0);
+    assert!(explore(&state).player.pos.x > -7.0, "the kerb stopped you");
+}
+
+#[test]
+fn a_long_barrier_is_cut_into_short_pieces() {
+    let world = test_world();
+    let hedge: Vec<_> = world
+        .barrier_pieces()
+        .filter(|b| b.kind == BarrierKind::Hedge)
+        .collect();
+    // 12 m long, pieces of at most BARRIER_PIECE (6 m): two of them, end to end.
+    assert_eq!(hedge.len(), 2);
+    let sizes: Vec<Vec2> = hedge
+        .iter()
+        .map(|b| {
+            let (min, max) = crate::geom::bounds(&b.footprint);
+            max - min
+        })
+        .collect();
+    assert!(
+        sizes
+            .iter()
+            .all(|s| (*s - Vec2::new(1.0, 6.0)).length() < 1e-4),
+        "{sizes:?}"
+    );
+}
+
+#[test]
+fn a_chunk_with_barriers_loads_and_unloads() {
+    let (base, _) = split_world(&test_world_json());
+    let world = World::from_json(&base).expect("base parses");
+    assert_eq!(world.barrier_pieces().count(), 0, "streamed: nothing yet");
+    let id = ChunkId { i: 0, j: 0 };
+    let with = r#"{ "barriers": [ { "id": "w", "kind": "Wall", "height": 2.0, "points": [[5, 5], [5, 9]] } ] }"#;
+    let world = world.with_chunk(id, with).expect("chunk with a wall");
+    assert!(world.roof_under(Vec2::new(5.0, 7.0), f32::MAX).is_some());
+    let world = world.without_chunk(id);
+    assert_eq!(world.roof_under(Vec2::new(5.0, 7.0), f32::MAX), None);
+    let broken =
+        r#"{ "barriers": [ { "id": "w", "kind": "Wall", "height": 2.0, "points": [[5, 5]] } ] }"#;
+    assert!(matches!(
+        World::from_json(&base)
+            .expect("base")
+            .with_chunk(id, broken),
+        Err(WorldError::Barrier(_))
+    ));
+}
+
 #[test]
 fn a_broadleaf_trunk_is_stout_and_you_can_leap_into_its_crown() {
     let world = test_world();
@@ -659,17 +770,24 @@ fn parikia_loads_and_everyone_stands_somewhere_sensible() {
                 .any(|b| crate::geom::contains(&b.footprint, p))
     };
     assert!(open_ground(world.spawn.pos), "spawn at {}", world.spawn.pos);
-    // Parikia climbs gently from the harbour: everything between the quay and the hills.
+    // Parikia climbs gently from the beach and the harbour: everything between the sand at the
+    // water and the hills, never under the sea.
     let heights: Vec<f32> = (0..200)
         .map(|i| world.land_height(Vec2::new(-500.0 + i as f32 * 5.0, -400.0 + i as f32 * 4.0)))
         .collect();
     assert!(
-        heights.iter().all(|h| (0.85..80.0).contains(h)),
+        heights.iter().all(|h| (SEA_LEVEL + 0.2..80.0).contains(h)),
         "{heights:?}"
     );
+    // From the windmill on the harbour the town climbs south-east into the hills.
+    let climb: Vec<f32> = (0..=40)
+        .map(|i| {
+            world.land_height(Vec2::new(-97.0, 80.0) + Vec2::new(497.0, -780.0) * (i as f32 / 40.0))
+        })
+        .collect();
     assert!(
-        heights.iter().copied().fold(0.0, f32::max) > 10.0,
-        "there are hills"
+        climb[0] < 2.0 && climb[40] > 30.0,
+        "there are hills: {climb:?}"
     );
     world.buildings().for_each(|b| {
         let corner_ground = b
@@ -771,6 +889,42 @@ fn parikia_has_its_parked_cars_on_open_ground() {
 }
 
 #[test]
+fn parikia_has_its_surveyed_hedges_round_the_start() {
+    let world = real_world();
+    let solid: Vec<_> = world
+        .barrier_pieces()
+        .filter(|b| b.contact() == Contact::Solid)
+        .collect();
+    let spawn = world.spawn.pos;
+    assert!(
+        solid.iter().any(|b| b.kind == BarrierKind::Hedge),
+        "no hedges"
+    );
+    assert!(
+        solid
+            .iter()
+            .all(|b| b.footprint.iter().all(|c| c.distance(spawn) < 150.0)),
+        "a surveyed barrier far from the surveyed area"
+    );
+    // The player does not start inside one, and nothing parked or planted stands in one.
+    assert!(
+        solid
+            .iter()
+            .all(|b| !crate::geom::contains(&b.footprint, spawn)),
+        "spawn inside a hedge"
+    );
+    world.vehicles().for_each(|v| {
+        assert!(
+            solid
+                .iter()
+                .all(|b| !crate::geom::contains(&b.footprint, v.pos)),
+            "{} parked in a hedge or wall",
+            v.id
+        );
+    });
+}
+
+#[test]
 fn parikia_has_every_kind_of_ground() {
     let world = real_world();
     let size = world.max - world.min;
@@ -808,6 +962,77 @@ fn parikia_has_every_kind_of_ground() {
         .flat_map(|i| (0..40).map(move |j| Vec2::new(i as f32, j as f32) * 5.0 - 100.0))
         .any(|d| world.ground_at(church.pos + d) == Ground::Land(Cover::Wood));
     assert!(grove, "pines near the church");
+}
+
+#[test]
+fn parikia_meets_the_sea_at_quay_height() {
+    let world = real_world();
+    let at = |x: f32, y: f32| world.land_height(Vec2::new(x, y));
+    // Harbour edges: the north quay by the ferry, the port square by the windmill, the quay east of
+    // the ferry pier, the marina quay below the start. The quay is about a metre above the water.
+    let off: Vec<(f32, f32, f32)> = [
+        (-150.0, 120.0),
+        (-120.0, 95.0),
+        (60.0, 110.0),
+        (120.0, 111.0),
+        (335.0, 228.0),
+    ]
+    .into_iter()
+    .map(|(x, y)| (x, y, at(x, y)))
+    .filter(|&(_, _, h)| !(QUAY_LEVEL - 0.05..2.0).contains(&h))
+    .collect();
+    assert!(off.is_empty(), "harbour edges off quay height: {off:?}");
+    // Every pier deck is at quay level: the client draws piers flat there.
+    let size = world.max - world.min;
+    let decks: Vec<(Vec2, f32)> = (0..(size.x / 2.0) as usize)
+        .flat_map(|i| (0..(size.y / 2.0) as usize).map(move |j| (i, j)))
+        .map(|(i, j)| world.min + Vec2::new(i as f32, j as f32) * 2.0 + 1.0)
+        .filter(|&p| world.ground_at(p) == Ground::Pier)
+        .map(|p| (p, world.land_height(p)))
+        .collect();
+    assert!(decks.len() > 500, "{} pier samples", decks.len());
+    let off: Vec<_> = decks
+        .iter()
+        .filter(|(_, h)| (h - QUAY_LEVEL).abs() > 0.15)
+        .collect();
+    assert!(off.is_empty(), "pier decks off quay level: {off:?}");
+    // From the start to the marina the harbour plain falls gently: no bank of ground at the quay.
+    let start = world.spawn.pos;
+    let towards_sea = Vec2::new(-1.0, 1.0).normalize();
+    let walk: Vec<f32> = (0..9)
+        .map(|k| world.land_height(start + towards_sea * (k as f32 * 10.0)))
+        .collect();
+    assert!(
+        (2.0..4.5).contains(&walk[0]),
+        "the start is {} m up",
+        walk[0]
+    );
+    assert!(
+        walk.windows(2).all(|w| (w[0] - w[1]).abs() < 0.8),
+        "steps on the way to the quay: {walk:?}"
+    );
+    assert!(walk[8] < 1.6, "the marina quay is {} m up", walk[8]);
+    // The rocky coast south-west of the town keeps its cliffs, the Kastro its rise.
+    assert!(
+        at(-680.0, -575.0) > 7.0,
+        "SW cliff top {}",
+        at(-680.0, -575.0)
+    );
+    let kastro = world
+        .places
+        .iter()
+        .find(|p| p.id == "kastro")
+        .expect("story has the Kastro");
+    let around = (0..8)
+        .map(|k| k as f32 * std::f32::consts::FRAC_PI_4)
+        .map(|a| world.land_height(kastro.pos + Vec2::new(a.cos(), a.sin()) * 60.0))
+        .sum::<f32>()
+        / 8.0;
+    assert!(
+        world.land_height(kastro.pos) > around + 1.5,
+        "the Kastro ({} m) is a rise above its surroundings ({around} m)",
+        world.land_height(kastro.pos)
+    );
 }
 
 #[test]
@@ -855,12 +1080,22 @@ fn split_world(text: &str) -> (String, BTreeMap<ChunkId, String>) {
                 .into_iter()
                 .map(|v| (ChunkId::of(point(&v["pos"])), ("vehicles", v))),
         )
+        .chain(list("barriers").into_iter().map(|b| {
+            let points: Vec<Vec2> = b["points"]
+                .as_array()
+                .expect("points")
+                .iter()
+                .map(point)
+                .collect();
+            let anchor = points.iter().copied().sum::<Vec2>() / points.len() as f32;
+            (ChunkId::of(anchor), ("barriers", b))
+        }))
         .fold(
             BTreeMap::<ChunkId, Value>::new(),
             |mut tiles, (id, (key, item))| {
-                let chunk = tiles
-                    .entry(id)
-                    .or_insert_with(|| json!({ "buildings": [], "trees": [], "vehicles": [] }));
+                let chunk = tiles.entry(id).or_insert_with(
+                    || json!({ "buildings": [], "trees": [], "vehicles": [], "barriers": [] }),
+                );
                 chunk[key].as_array_mut().expect("list").push(item);
                 tiles
             },
@@ -869,7 +1104,7 @@ fn split_world(text: &str) -> (String, BTreeMap<ChunkId, String>) {
         .as_object()
         .expect("object")
         .iter()
-        .filter(|(k, _)| !matches!(k.as_str(), "buildings" | "trees" | "vehicles"))
+        .filter(|(k, _)| !matches!(k.as_str(), "buildings" | "trees" | "vehicles" | "barriers"))
         .map(|(k, v)| (k.clone(), v.clone()))
         .collect::<serde_json::Map<_, _>>();
     (
@@ -911,6 +1146,10 @@ fn a_streamed_world_answers_like_the_whole_one() {
     assert_eq!(streamed.buildings().count(), whole.buildings().count());
     assert_eq!(streamed.trees().count(), whole.trees().count());
     assert_eq!(streamed.vehicles().count(), whole.vehicles().count());
+    assert_eq!(
+        streamed.barrier_pieces().count(),
+        whole.barrier_pieces().count()
+    );
     let size = whole.max - whole.min;
     let samples = (0..(size.x / 3.0) as usize)
         .flat_map(|i| (0..(size.y / 3.0) as usize).map(move |j| (i, j)))
@@ -946,6 +1185,14 @@ fn a_streamed_world_answers_like_the_whole_one() {
                     .vehicles()
                     .filter(|v| crate::geom::contains(&v.footprint, p))
                     .map(|v| whole.vehicle_top(v)),
+            )
+            .chain(
+                whole
+                    .barrier_pieces()
+                    .filter(|b| {
+                        b.contact() == Contact::Solid && crate::geom::contains(&b.footprint, p)
+                    })
+                    .map(|b| whole.barrier_top(b)),
             )
             .reduce(f32::max);
         assert_eq!(whole.roof_under(p, f32::MAX), every, "roof at {p}");

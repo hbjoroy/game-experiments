@@ -96,6 +96,8 @@ export const garage = (models: Models["vehicles"], height: HeightField): Garage 
     Trim: new THREE.MeshStandardMaterial({ color: 0x1e1f21, roughness: 0.7 }),
     Light: new THREE.MeshStandardMaterial({ color: 0xd8dcdc, roughness: 0.15, metalness: 0.3 }),
     TailLight: new THREE.MeshStandardMaterial({ color: 0x8c1512, roughness: 0.3 }),
+    // Alloy wheels (blender_vehicles.py).
+    Rim: new THREE.MeshStandardMaterial({ color: 0xb4b8bc, roughness: 0.35, metalness: 0.6 }),
   };
   const fallback = materials["Trim"] ?? new THREE.MeshStandardMaterial();
   const white = new THREE.Color(1, 1, 1);

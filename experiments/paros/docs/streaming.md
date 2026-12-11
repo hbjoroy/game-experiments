@@ -10,8 +10,9 @@ from the same server later, so the client must not assume files are static.
 
 - Square tiles of `TILE = 128` metres in local coordinates (x east, y north, metres from ORIGIN).
 - Tile of a point: `(floor(x / 128), floor(y / 128))`. Key string: `"<i>_<j>"` (may be negative: `-3_2`).
-- A building, tree or parked vehicle belongs to the tile of its **anchor**: for a building, the
-  mean of its footprint vertices; for a tree or a vehicle, its position. A footprint may reach into neighbouring tiles, so
+- A building, tree, parked vehicle or surveyed barrier belongs to the tile of its **anchor**: for a
+  building, the mean of its footprint vertices; for a tree or a vehicle, its position; for a
+  barrier (wall, hedge, kerb), the mean of its points. A footprint may reach into neighbouring tiles, so
   anything that queries "what is near p" must look at the 3×3 tiles around p.
 
 ## Files (`assets/export/stream/`, copied to `web/public/world/` for the client)
@@ -19,8 +20,8 @@ from the same server later, so the client must not assume files are static.
 | File | Contents |
 |------|----------|
 | `manifest.json` | `{ "tile": 128, "base": "<hash>", "map": "<hash>", "far": "<hash>", "tiles": { "<i>_<j>": { "data": "<hash>", "model": "<hash>" or null } } }` |
-| `base.json` | `world.json` without `buildings`, `trees` and `vehicles` (terrain, elevation, paths, piers, seawalls, places, people, spawn, bounds, origin, attribution) |
-| `c_<i>_<j>.json` | `{ "buildings": [...], "trees": [...], "vehicles": [...] }`: the same objects as in `world.json`, in the same relative order. `vehicles` is left out when the tile has none; a reader treats any missing key as an empty list |
+| `base.json` | `world.json` without `buildings`, `trees`, `vehicles` and `barriers` (terrain, elevation, paths, piers, seawalls, places, people, spawn, bounds, origin, attribution) |
+| `c_<i>_<j>.json` | `{ "buildings": [...], "trees": [...], "vehicles": [...], "barriers": [...] }`: the same objects as in `world.json`, in the same relative order. `vehicles` and `barriers` are left out when the tile has none; a reader treats any missing key as an empty list |
 | `c_<i>_<j>.glb` | Detailed house bodies of that tile (meshopt-compressed; materials Plaster, PlasterBase, Roof, Stone, Reveal, Marble, Trim; vertex-colour AO; no UVs). Absent when the tile has no modelled building |
 | `far.glb` | Low-detail town: one mesh node per tile named `far_<i>_<j>` (plain extruded footprints, materials Plaster and Roof, no AO, no bevel). Shown for tiles whose detailed chunk is not loaded |
 | `map.png` | Building footprints for the minimap: transparent background, 1 px per metre, covering `bounds` (north up). House `#fbfaf6`, Church `#9fb7dc`, Castle `#b49a78`, 1 px outline `#9c9688` |
@@ -33,17 +34,30 @@ from the same server later, so the client must not assume files are static.
   (counter-clockwise from east, like the player's). Its body is a box of the per-kind size in
   `VehicleKind::size` (`crates/core/src/world.rs`), which `osm_to_world.py` (`VEHICLE_SIZE`) and
   `blender_vehicles.py` (`SIZE`) repeat; the three must agree.
+- A barrier is `{ "id": "<survey>/<item>[-<n>]", "kind": "Wall" | "Hedge" | "Kerb", "height": metres,
+  "points": [[x, y], ...] }`: the surveyed centre line (spawn-area.json `walls`, trusted items only;
+  a stretch that ran into a building is cut there and numbered). Core cuts each segment into
+  pieces of at most `BARRIER_PIECE` (6 m), each an oriented rectangle `BarrierKind::thickness`
+  wide (Wall 0.45, Hedge 1.0, Kerb 0.25 m) whose top is the ground at its centre plus `height`; the
+  client (`render/barriers.ts`) draws exactly those pieces. A barrier is at most half its length
+  from its anchor, far less than a tile, so the 3×3 rule above still finds it.
+- **Why barriers are streamed like vehicles** (2026-12-11): they are solid, so the rules need them
+  wherever the player can be, and the 3×3 chunk lookup is already how the rules find solids. Putting
+  them in `base.json` would make every query scan them all (or need a second index) and grow the
+  base file with every survey; in the tiles they load and unload with the houses they stand by.
 - `world.json` stays the full dataset (tests and tools read it); the client no longer loads it.
 - Layers planned later, same grid and manifest: `interior` (per building, fetched at its door) and
   `live` (players and moving things, pushed over a connection for the tiles a player is near).
 
 ## Game rules (`crates/core`, `crates/web`)
 
-- `World::from_json(world.json text)` keeps working (buildings, trees and vehicles are optional in
-  the file); everything it contains counts as loaded. This is what tests use.
+- `World::from_json(world.json text)` keeps working (buildings, trees, vehicles and barriers are
+  optional in the file); everything it contains counts as loaded. This is what tests use.
 - Parked vehicles are solid: the rules see buildings and vehicles alike as a `Solid` (a footprint
   polygon and an absolute top), so a vehicle is walked into, vaulted or climbed and stood on like
   a low wall. A vehicle's top is the ground height at its centre plus its kind's body height.
+- Walls and hedges are solid the same way (`Contact::Solid`: one `Solid` per piece); kerbs are
+  `Contact::StepOver` and never stop the player.
 - `World::with_chunk(self, ChunkId, &str chunk json) -> Result<World, WorldError>` and
   `World::without_chunk(self, ChunkId) -> World` are pure; the shell calls them.
 - `World::ready_at(&self, p: Vec2) -> bool`: whether the 3×3 tiles around `p` are loaded (always
@@ -58,7 +72,10 @@ from the same server later, so the client must not assume files are static.
 - Loads `manifest.json`, `base.json`, `far.glb`, `map.png`, shared props, tree and vehicle models up front.
 - Vehicles are instanced per tile from `models/vehicles.glb` (objects Hatchback, Saloon, Van,
   Scooter; front along +x, origin at the ground centre, so a model turns by the core heading about
-  three's y axis unchanged). The body colour is hashed from the vehicle id.
+  three's y axis unchanged; materials Body, Glass, Tyre, Trim, Light, TailLight, Rim). The body
+  colour is hashed from the vehicle id.
+- Barriers are built per tile as one merged mesh per material (whitewashed wall and coping, hedge
+  and its paler top, kerb) and disposed with the tile.
 - Keeps detailed chunks within `NEAR` metres of the player (start with 2 tiles in every direction),
   releases those beyond `NEAR + 1 tile` (hysteresis), least recently used first when over budget.
   Releasing disposes geometries and calls `drop_chunk`.

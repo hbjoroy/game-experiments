@@ -8,7 +8,8 @@ Downloads the source scans into assets/source/polyhaven/ (a cache, not committed
               paving of Parikia's old-town lanes. Made from `stone_tiles_02` by finding the joints
               in its height map, widening them and painting them with lime.
   asphalt_*   sun-bleached town asphalt (`asphalt_04`)
-  concrete_*  brushed concrete of side streets, kerbs and stair treads (`brushed_concrete_03`)
+  concrete_*  brushed concrete of side streets, kerbs and stair treads (`brushed_concrete_03`,
+              greyed and lifted to the pale cement grey of the town's poured lanes)
   rock_*      the grey-brown rock of the cliffs and the armour stone along the seafront
               (`rock_face_03`, its colour taken 40% towards grey)
   dirt_*      the bare earth and gravel of the unpaved lots used as car parks (`brown_mud_dry`,
@@ -49,6 +50,12 @@ DUST = (196, 172, 138)
 DUST_SHARE = 0.35
 LIME = (236, 234, 226)
 FLAG_TINT = (168, 175, 180)
+# The concrete scan is a dark, warm brown (mean about (107, 93, 77)). Passed through, and tinted by
+# the renderer, it made concrete lanes read as brown earth; the poured lanes in photos of Parikia
+# are a pale, slightly warm cement grey. Keep the scan's brush marks (its grain, at reduced
+# contrast) and set the colour.
+CEMENT = (198, 196, 190)
+CEMENT_GRAIN = 0.35
 
 
 def fetch(asset: str, kind: str) -> Image.Image:
@@ -139,6 +146,20 @@ def cycladic_lane() -> None:
     save(Image.composite(Image.new("L", rough.size, 235), rough, joints).convert("RGB"), "lane_rough")
 
 
+def pale_concrete() -> None:
+    diff = fetch("brushed_concrete_03", "diff").convert("RGB")
+    grain = ImageOps.autocontrast(ImageOps.grayscale(diff), cutoff=1)
+    # Centre the grain on mid-grey, so blending it in shifts the colour neither up nor down on average.
+    mean = sum(i * n for i, n in enumerate(grain.histogram())) / (grain.width * grain.height)
+    centred = grain.point(lambda v: max(0, min(255, round(128 + v - mean))))
+    shade = Image.blend(Image.new("L", diff.size, 128), centred, CEMENT_GRAIN)
+    # Overlay-style: base colour scaled by shade/128, so mid-grey grain leaves CEMENT as it is.
+    tint = [shade.point(lambda v, c=c: max(0, min(255, round(c * v / 128)))) for c in CEMENT]
+    save(Image.merge("RGB", tint), "concrete_diff")
+    save(fetch("brushed_concrete_03", "nor_gl").convert("RGB"), "concrete_nor")
+    save(fetch("brushed_concrete_03", "rough").convert("RGB"), "concrete_rough")
+
+
 def paros_rock() -> None:
     diff = fetch("rock_face_03", "diff").convert("RGB")
     save(Image.blend(diff, ImageOps.grayscale(diff).convert("RGB"), 0.4), "rock_diff")
@@ -159,7 +180,7 @@ def main() -> None:
             fetch(asset, kind)
     cycladic_lane()
     passthrough("asphalt_04", "asphalt")
-    passthrough("brushed_concrete_03", "concrete")
+    pale_concrete()
     paros_rock()
     lot_dirt()
     print(f"wrote {len(list(OUT.glob('*.jpg')))} textures to {OUT}")

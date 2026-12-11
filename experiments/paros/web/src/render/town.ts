@@ -14,6 +14,7 @@ import { shore } from "./shore";
 import { streets } from "./streets";
 import { planter, scenery } from "./vegetation";
 import { garage } from "./vehicles";
+import { type BarrierMaterials, barrierMeshes } from "./barriers";
 import type { Models, Parts } from "./models";
 import { heightField, type HeightField } from "./terrain";
 import { masonry, plaster, shutters } from "./textures";
@@ -321,6 +322,13 @@ export const buildTown = (world: BaseData, models: Models): Town => {
   const domes = domeKit();
   const plant = planter(models.trees, height);
   const park = garage(models.vehicles, height);
+  const fences: BarrierMaterials = {
+    wall: wallMat,
+    coping: new THREE.MeshStandardMaterial({ color: 0xe9e7e0, roughness: 0.9 }),
+    hedge: new THREE.MeshStandardMaterial({ color: 0x4a682e, roughness: 0.95 }),
+    hedgeTop: new THREE.MeshStandardMaterial({ color: 0x5f8238, roughness: 0.95 }),
+    kerb: new THREE.MeshStandardMaterial({ color: 0xeceae3, roughness: 0.92 }),
+  };
 
   // The low-detail town: plain footprints, so no baked AO (a vertex-colour material would turn
   // them black); the same whitewash and roof deck as the detailed houses, so a tile changing over
@@ -381,14 +389,15 @@ export const buildTown = (world: BaseData, models: Models): Town => {
       // Most domes are painted blue; about one in five is left white, more often on the big churches.
       .map((b) => dome(domes, b, hash(b.id * 7 + 3) < (area(b.footprint) < 150 ? 0.12 : 0.35) ? domeWhite : domeBlue));
     const mills = buildings.filter((b) => b.kind === "Windmill").map((b) => windmill(b, mill, height));
+    const walls = barrierMeshes(data.barriers ?? [], height, fences);
     const tile = new THREE.Group();
-    const parts = [...houses, ...instanced, ...churchDomes, ...mills.map((m) => m.object)];
+    const parts = [...houses, ...instanced, ...churchDomes, ...mills.map((m) => m.object), ...walls];
     if (parts.length > 0) tile.add(...parts);
-    // Only what this tile created: body geometries (handed over by the caller) and the mills'.
-    const owned = [...houses.map((h) => h.geometry), ...mills.flatMap((m) => [...geometriesOf(m.object)])];
+    // Only what this tile created: body geometries (handed over by the caller), the mills' and the walls'.
+    const owned = [...houses.map((h) => h.geometry), ...mills.flatMap((m) => [...geometriesOf(m.object)]), ...walls.map((w) => w.geometry)];
     return {
       group: tile,
-      solids: [...houses, ...mills.map((m) => m.object)],
+      solids: [...houses, ...mills.map((m) => m.object), ...walls],
       animate: (time) => mills.forEach((m) => void (m.sails.rotation.z = -time * 0.35)),
       dispose: () => {
         owned.forEach((g) => g.dispose());
