@@ -1,9 +1,11 @@
 //! wasm-bindgen shell: owns the world and the single mutable [`State`] handle for the browser.
 //!
-//! The TypeScript client builds a `Game` from the text of `world.json`, calls `send` for
-//! input, `advance` once per animation frame, and reads `view()` to render.
+//! The TypeScript client builds a `Game` from the text of `base.json` (or a full `world.json`),
+//! feeds it the chunks near the player with `load_chunk` / `drop_chunk` (see
+//! `docs/streaming.md`), calls `send` for input, `advance` once per animation frame, and reads
+//! `view()` to render.
 
-use paros_core::{self as game, Event, FixedStep, Phase, State, World};
+use paros_core::{self as game, Chunk, ChunkId, Event, FixedStep, Phase, State, World};
 use wasm_bindgen::prelude::*;
 
 const STEP: f32 = 1.0 / 60.0;
@@ -25,7 +27,8 @@ pub struct Game {
 
 #[wasm_bindgen]
 impl Game {
-    /// `world_json` is the text of `assets/export/world.json`; `seed` e.g. `Date.now() >>> 0`.
+    /// `world_json` is the text of `base.json` (streamed: load chunks before the player can
+    /// move) or of a full `world.json` (always ready); `seed` e.g. `Date.now() >>> 0`.
     #[wasm_bindgen(constructor)]
     pub fn new(world_json: &str, seed: u32) -> Result<Game, JsError> {
         let world = World::from_json(world_json)?;
@@ -43,8 +46,38 @@ impl Game {
         self.apply(std::iter::once(event))
     }
 
+    /// Load tile `(i, j)` from the text of `c_<i>_<j>.json` (`"{}"` for a tile absent from the
+    /// manifest), replacing it if already loaded.
+    pub fn load_chunk(&mut self, i: i32, j: i32, json: &str) -> Result<(), JsError> {
+        // Parse before taking the world, so a broken chunk leaves the loaded world untouched.
+        let id = ChunkId { i, j };
+        let chunk = Chunk::from_json(id, json)?;
+        self.world = std::mem::take(&mut self.world).with_loaded_chunk(id, chunk);
+        Ok(())
+    }
+
+    /// Forget tile `(i, j)` (no-op if it was not loaded).
+    pub fn drop_chunk(&mut self, i: i32, j: i32) {
+        self.world = std::mem::take(&mut self.world).without_chunk(ChunkId { i, j });
+    }
+
+    /// Whether the simulation can run: always on the title card; while exploring, whether the
+    /// 3×3 tiles around the player are loaded.
+    pub fn ready(&self) -> bool {
+        match &self.state.phase {
+            Phase::Title => true,
+            Phase::Exploring(e) => self.world.ready_at(e.player.pos.truncate()),
+        }
+    }
+
     /// Advance real time by `frame_dt` seconds using a fixed simulation step. Returns effects.
+    /// While not [`Game::ready`] nothing moves and no time debt builds up.
     pub fn advance(&mut self, frame_dt: f32) -> Result<JsValue, JsError> {
+        if !self.ready() {
+            self.carry = 0.0;
+            self.previous = self.player_pos();
+            return Ok(serde_wasm_bindgen::to_value(&Vec::<game::Effect>::new())?);
+        }
         let FixedStep { steps, carry } =
             game::fixed_steps(self.carry, frame_dt, STEP, MAX_STEPS_PER_FRAME);
         self.carry = carry;

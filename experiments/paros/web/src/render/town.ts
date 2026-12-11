@@ -1,15 +1,18 @@
-// Builds Parikia's meshes from world.json and the Blender models (models.ts): ground, streets,
-// whitewashed houses with painted shutters and doors, churches, the harbour windmill and the piers.
+// Builds Parikia's meshes from the world data and the Blender models (models.ts). Two layers
+// (docs/streaming.md): what every device holds is built once from base.json (ground, streets,
+// shore, seafront, businesses, piers, bushes and stones, the low-detail town and every shared
+// material); a tile's whitewashed houses with painted shutters and doors, church domes, windmills
+// and trees are built when its chunk streams in, and freed again when it is released.
 
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import { PIER_TOP, type Building, type Pier, type Terrain, type Vec2, type WorldData } from "../types";
+import { PIER_TOP, type BaseData, type Building, type ChunkData, type Pier, type Terrain, type Vec2 } from "../types";
 import { groundMesh } from "./ground";
 import { businesses } from "./businesses";
 import { seafront } from "./seafront";
 import { shore } from "./shore";
 import { streets } from "./streets";
-import { vegetation } from "./vegetation";
+import { planter, scenery } from "./vegetation";
 import type { Models, Parts } from "./models";
 import { heightField, type HeightField } from "./terrain";
 import { masonry, plaster, shutters } from "./textures";
@@ -17,13 +20,30 @@ import { masonry, plaster, shutters } from "./textures";
 /** Core coordinates (x east, y north, z up) → three.js (x, y up, z south). */
 export const toThree = (x: number, y: number, z: number): THREE.Vector3 => new THREE.Vector3(x, z, -y);
 
-export type Town = {
+/** One tile's detailed scene: added to the town while the tile is loaded. */
+export type ChunkScene = {
   readonly group: THREE.Group;
   /** Meshes the camera must not pass through. */
   readonly solids: readonly THREE.Object3D[];
   readonly animate: (time: number) => void;
+  /** Frees what only this tile uses (its geometries and instance buffers); shared geometries,
+   * materials and textures stay. The scene must not be drawn afterwards. */
+  readonly dispose: () => void;
+  /** Triangles it draws, instances counted, and the geometries it owns (streaming readout). */
+  readonly triangles: number;
+  readonly geometries: number;
+};
+
+export type Town = {
+  /** The base scene and the low-detail town; chunk groups are added to it as they load. */
+  readonly group: THREE.Group;
   /** Land-surface height at a core (x, y). */
   readonly ground: HeightField;
+  /** Each tile's low-detail buildings by tile key, visible until its chunk replaces it. */
+  readonly far: ReadonlyMap<string, THREE.Object3D>;
+  /** Builds a tile's scene from its chunk data and house bodies (null for a tile without a
+   * model). Takes ownership of the body geometries. */
+  readonly chunk: (data: ChunkData, bodies: Parts | null) => ChunkScene;
 };
 
 const LEVEL = 3.1;
@@ -99,16 +119,15 @@ const openings = (b: Building, height: HeightField): { readonly windows: readonl
 };
 
 /** A Blender model at every opening: one instanced mesh per material; only shutters take the
- * house's colour. */
+ * house's colour. None for a tile without openings. */
 const instancedParts = (parts: Parts, material: (name: string) => THREE.Material, items: readonly Opening[]): THREE.InstancedMesh[] =>
-  [...parts].map(([name, geometry]) => {
-    const mesh = new THREE.InstancedMesh(geometry, material(name), Math.max(1, items.length));
+  items.length === 0 ? [] : [...parts].map(([name, geometry]) => {
+    const mesh = new THREE.InstancedMesh(geometry, material(name), items.length);
     const white = new THREE.Color(1, 1, 1);
     items.forEach((it, i) => {
       mesh.setMatrixAt(i, it.matrix);
       mesh.setColorAt(i, name.startsWith("Shutter") ? it.colour : white);
     });
-    mesh.count = items.length;
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     mesh.computeBoundingSphere();
@@ -126,14 +145,26 @@ const area = (fp: readonly Vec2[]): number =>
     return s + p[0] * q[1] - q[0] * p[1];
   }, 0)) / 2;
 
-const dome = (b: Building, material: THREE.Material): THREE.Group => {
+/** A dome of radius 1 sitting on the roof: drum, cap and cross share these geometries in every
+ * church, scaled per building, so domes add nothing to free when a tile goes. */
+type DomeKit = { readonly cap: THREE.BufferGeometry; readonly drum: THREE.BufferGeometry; readonly cross: THREE.BufferGeometry };
+
+const domeKit = (): DomeKit => ({
+  cap: new THREE.SphereGeometry(1, 32, 16, 0, Math.PI * 2, 0, Math.PI / 2),
+  drum: new THREE.CylinderGeometry(1, 1, 1, 32),
+  cross: new THREE.BoxGeometry(0.06, 0.6, 0.06),
+});
+
+const dome = (kit: DomeKit, b: Building, material: THREE.Material): THREE.Group => {
   const [cx, cy] = centroid(b.footprint);
   const r = Math.min(4.5, Math.max(1.2, Math.sqrt(area(b.footprint)) * 0.2));
-  const cap = new THREE.Mesh(new THREE.SphereGeometry(r, 32, 16, 0, Math.PI * 2, 0, Math.PI / 2), material);
+  const cap = new THREE.Mesh(kit.cap, material);
+  cap.scale.setScalar(r);
   cap.position.y = r * 0.45;
-  const drum = new THREE.Mesh(new THREE.CylinderGeometry(r, r, r * 0.45, 32), material);
+  const drum = new THREE.Mesh(kit.drum, material);
+  drum.scale.set(r, r * 0.45, r);
   drum.position.y = r * 0.225;
-  const cross = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.6, 0.06), material);
+  const cross = new THREE.Mesh(kit.cross, material);
   cross.position.y = r * 1.45 + 0.3;
   const group = new THREE.Group();
   group.position.copy(toThree(cx, cy, b.top));
@@ -144,19 +175,21 @@ const dome = (b: Building, material: THREE.Material): THREE.Group => {
   return group;
 };
 
-const windmill = (b: Building, wall: THREE.Material, height: HeightField): { readonly object: THREE.Group; readonly sails: THREE.Group } => {
+type MillMaterials = { readonly wall: THREE.Material; readonly wood: THREE.Material; readonly door: THREE.Material; readonly canvas: THREE.Material };
+
+/** A windmill's own geometries depend on its size; the materials are shared. */
+const windmill = (b: Building, mat: MillMaterials, height: HeightField): { readonly object: THREE.Group; readonly sails: THREE.Group } => {
   const [cx, cy] = centroid(b.footprint);
   const ground = height(cx, cy);
   const tall = b.top - ground;
   const r = b.footprint.reduce((s, p) => s + Math.hypot(p[0] - cx, p[1] - cy), 0) / b.footprint.length;
   const group = new THREE.Group();
   group.position.copy(toThree(cx, cy, ground - 0.5));
-  const tower = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.85, r, tall + 0.5, 32), wall);
+  const tower = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.85, r, tall + 0.5, 32), mat.wall);
   tower.position.y = (tall + 0.5) / 2;
-  const wood = new THREE.MeshStandardMaterial({ color: 0x5a3c26, roughness: 0.85 });
-  const roof = new THREE.Mesh(new THREE.ConeGeometry(r * 0.95, 1.8, 32), wood);
+  const roof = new THREE.Mesh(new THREE.ConeGeometry(r * 0.95, 1.8, 32), mat.wood);
   roof.position.y = tall + 0.5 + 0.9;
-  const door = new THREE.Mesh(new THREE.BoxGeometry(0.9, 1.9, 0.2), new THREE.MeshStandardMaterial({ color: 0x1f5fa8, roughness: 0.6 }));
+  const door = new THREE.Mesh(new THREE.BoxGeometry(0.9, 1.9, 0.2), mat.door);
   door.position.set(0, 0.5 + 0.95, r * 0.98);
   // The sails face the bay (north-west).
   const hub = new THREE.Group();
@@ -164,16 +197,17 @@ const windmill = (b: Building, wall: THREE.Material, height: HeightField): { rea
   hub.rotation.y = Math.atan2(-1, -1);
   const sails = new THREE.Group();
   sails.position.z = r * 0.95 + 0.3;
-  const canvas = new THREE.MeshStandardMaterial({ color: 0xf2ebdc, roughness: 0.9, side: THREE.DoubleSide });
+  const spar = new THREE.BoxGeometry(0.08, 4.2, 0.08);
+  const sail = new THREE.PlaneGeometry(1.1, 3.4);
   Array.from({ length: 8 }, (_, i) => i).forEach((i) => {
     const arm = new THREE.Group();
     arm.rotation.z = (i / 8) * Math.PI * 2;
-    const spar = new THREE.Mesh(new THREE.BoxGeometry(0.08, 4.2, 0.08), wood);
-    spar.position.y = 2.1;
-    const sail = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 3.4), canvas);
-    sail.position.set(0.55, 2.4, 0.02);
-    sail.rotation.y = 0.25;
-    arm.add(spar, sail);
+    const sparMesh = new THREE.Mesh(spar, mat.wood);
+    sparMesh.position.y = 2.1;
+    const sailMesh = new THREE.Mesh(sail, mat.canvas);
+    sailMesh.position.set(0.55, 2.4, 0.02);
+    sailMesh.rotation.y = 0.25;
+    arm.add(sparMesh, sailMesh);
     sails.add(arm);
   });
   hub.add(sails);
@@ -184,6 +218,26 @@ const windmill = (b: Building, wall: THREE.Material, height: HeightField): { rea
   group.add(tower, roof, door, hub);
   return { object: group, sails };
 };
+
+/** The meshes under `root` (a traversal callback: collecting into a local array is the plain way). */
+const meshesUnder = (root: THREE.Object3D): THREE.Mesh[] => {
+  const out: THREE.Mesh[] = [];
+  root.traverse((o) => {
+    if (o instanceof THREE.Mesh) out.push(o);
+  });
+  return out;
+};
+
+/** Every geometry under `root`, each once (a windmill's arms share theirs). */
+const geometriesOf = (root: THREE.Object3D): Set<THREE.BufferGeometry> => new Set(meshesUnder(root).map((m) => m.geometry));
+
+/** Triangles drawn by the meshes under `root`, instances counted. */
+export const trianglesOf = (root: THREE.Object3D): number =>
+  meshesUnder(root).reduce((total, m) => {
+    const g: THREE.BufferGeometry = m.geometry;
+    const vertices = g.index?.count ?? g.getAttribute("position").count;
+    return total + (vertices / 3) * (m instanceof THREE.InstancedMesh ? m.count : 1);
+  }, 0);
 
 // --- piers -----------------------------------------------------------------------------------
 
@@ -219,43 +273,42 @@ const pierGeometry = (pier: Pier): THREE.BufferGeometry | null => {
 const surfaceMaterial = (s: { readonly map: THREE.Texture; readonly bump: THREE.Texture }, opts: THREE.MeshStandardMaterialParameters): THREE.MeshStandardMaterial =>
   new THREE.MeshStandardMaterial({ map: s.map, bumpMap: s.bump, bumpScale: 1.5, ...opts });
 
-export const buildTown = (world: WorldData, models: Models): Town => {
+export const buildTown = (world: BaseData, models: Models): Town => {
   const group = new THREE.Group();
   const cells = decodeTerrain(world.terrain);
   const height = heightField(world.elevation);
 
-  const ground = groundMesh(world.terrain, cells, height);
+  // Materials and textures: created once here and shared by every tile, so loading and releasing
+  // tiles never creates or frees one (nor compiles a shader).
   const whitewash = plaster();
   const wallMat = surfaceMaterial(whitewash, { roughness: 0.92, bumpScale: 2 });
   const domeBlue = new THREE.MeshStandardMaterial({ color: 0x2a5ea8, roughness: 0.55 });
   const domeWhite = surfaceMaterial(whitewash, { roughness: 0.9 });
   const concrete = new THREE.MeshStandardMaterial({ color: 0xb8b4aa, roughness: 0.95 });
+  const mill: MillMaterials = {
+    wall: wallMat,
+    wood: new THREE.MeshStandardMaterial({ color: 0x5a3c26, roughness: 0.85 }),
+    door: new THREE.MeshStandardMaterial({ color: 0x1f5fa8, roughness: 0.6 }),
+    canvas: new THREE.MeshStandardMaterial({ color: 0xf2ebdc, roughness: 0.9, side: THREE.DoubleSide }),
+  };
 
   // House bodies come from Blender with ambient occlusion baked into the vertex colours; the
   // materials here (by the names Blender gave them) multiply by it.
   const ao = { vertexColors: true } as const;
+  const roof = surfaceMaterial(whitewash, { roughness: 0.95, color: 0xecebe6 });
   const bodyMaterials: Readonly<Record<string, THREE.Material>> = {
     Plaster: surfaceMaterial(whitewash, { ...ao, roughness: 0.92, bumpScale: 2 }),
     // The foot of the wall: splashed and re-limed, a shade greyer.
     PlasterBase: surfaceMaterial(whitewash, { ...ao, roughness: 0.95, bumpScale: 2.5, color: 0xdcd8cf }),
     // A roof's only vertices sit against its parapet, so baked AO would grey the whole deck;
     // the screen-space pass (post.ts) shades the parapet's foot instead.
-    Roof: surfaceMaterial(whitewash, { roughness: 0.95, color: 0xecebe6 }),
+    Roof: roof,
     Stone: surfaceMaterial(masonry(), { ...ao, roughness: 0.9, bumpScale: 3 }),
     // Solar water heaters on the roofs: dark glass panel, pale tank, painted frame.
     Reveal: new THREE.MeshStandardMaterial({ color: 0x16222e, roughness: 0.25, metalness: 0.2 }),
     Marble: new THREE.MeshStandardMaterial({ color: 0xd4d7d9, roughness: 0.45, metalness: 0.3 }),
     Trim: new THREE.MeshStandardMaterial({ ...ao, color: 0xe9e7e0, roughness: 0.85 }),
   };
-  const solids = models.houses.map((m) => {
-    m.material = bodyMaterials[m.name] ?? bodyMaterials["Plaster"] ?? wallMat;
-    m.castShadow = true;
-    m.receiveShadow = true;
-    return m;
-  });
-
-  const houses = world.buildings.filter((b) => b.kind !== "Windmill");
-  const allOpenings = houses.filter((b) => b.kind === "House").map((b) => openings(b, height));
   const propMaterials: Readonly<Record<string, THREE.Material>> = {
     Trim: new THREE.MeshStandardMaterial({ color: 0xf3f1ea, roughness: 0.85 }),
     Marble: new THREE.MeshStandardMaterial({ color: 0xe4e2dc, roughness: 0.45 }),
@@ -264,15 +317,27 @@ export const buildTown = (world: WorldData, models: Models): Town => {
   };
   const propMaterial = (name: string): THREE.Material =>
     propMaterials[name.startsWith("Shutter") ? "Shutter" : name] ?? propMaterials["Trim"] ?? wallMat;
-  const windows = instancedParts(models.window, propMaterial, allOpenings.flatMap((o) => o.windows));
-  const doors = instancedParts(models.door, propMaterial, allOpenings.flatMap((o) => o.doors));
+  const domes = domeKit();
+  const plant = planter(models.trees, height);
 
-  const domes = world.buildings
-    .filter((b) => b.kind === "Church")
-    // Most domes are painted blue; about one in five is left white, more often on the big churches.
-    .map((b) => dome(b, hash(b.id * 7 + 3) < (area(b.footprint) < 150 ? 0.12 : 0.35) ? domeWhite : domeBlue));
-
-  const mills = world.buildings.filter((b) => b.kind === "Windmill").map((b) => windmill(b, wallMat, height));
+  // The low-detail town: plain footprints, so no baked AO (a vertex-colour material would turn
+  // them black); the same whitewash and roof deck as the detailed houses, so a tile changing over
+  // reads as gaining detail rather than changing colour. Shadows are nearly free: far tiles lie
+  // outside the shadow camera (environment.ts) whenever they are shown while exploring.
+  const farMaterial = (name: string): THREE.Material => (name === "Roof" ? roof : wallMat);
+  const far = new Map(
+    [...models.far].map(([key, parts]) => {
+      const tile = new THREE.Group();
+      tile.name = `far_${key}`;
+      [...parts].forEach(([name, geometry]) => {
+        const mesh = new THREE.Mesh(geometry, farMaterial(name));
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        tile.add(mesh);
+      });
+      return [key, tile] as const;
+    }),
+  );
 
   const piers = world.piers.flatMap((p) => {
     const g = pierGeometry(p);
@@ -283,12 +348,54 @@ export const buildTown = (world: WorldData, models: Models): Town => {
     return [m];
   });
 
-  group.add(ground, vegetation(world.terrain, cells, height, world.trees, models.trees), streets(world.paths, height), shore(world.terrain, cells, height, world.piers, world.seawalls), seafront(world.paths, height), businesses(world.places, height), ...solids, ...windows, ...doors, ...domes, ...piers, ...mills.map((m) => m.object));
+  group.add(
+    groundMesh(world.terrain, cells, height),
+    scenery(world.terrain, cells, height),
+    streets(world.paths, height),
+    shore(world.terrain, cells, height, world.piers, world.seawalls),
+    seafront(world.paths, height),
+    businesses(world.places, height),
+    ...piers,
+    ...far.values(),
+  );
 
-  return {
-    group,
-    solids: [...solids, ...mills.map((m) => m.object)],
-    animate: (time) => mills.forEach((m) => void (m.sails.rotation.z = -time * 0.35)),
-    ground: height,
+  const chunk = (data: ChunkData, bodies: Parts | null): ChunkScene => {
+    const buildings = data.buildings ?? [];
+    const houses = [...(bodies ?? new Map<string, THREE.BufferGeometry>())].map(([name, geometry]) => {
+      const m = new THREE.Mesh(geometry, bodyMaterials[name] ?? bodyMaterials["Plaster"] ?? wallMat);
+      m.castShadow = true;
+      m.receiveShadow = true;
+      return m;
+    });
+    const tileOpenings = buildings.filter((b) => b.kind === "House").map((b) => openings(b, height));
+    const instanced = [
+      ...instancedParts(models.window, propMaterial, tileOpenings.flatMap((o) => o.windows)),
+      ...instancedParts(models.door, propMaterial, tileOpenings.flatMap((o) => o.doors)),
+      ...plant(data.trees ?? []),
+    ];
+    const churchDomes = buildings
+      .filter((b) => b.kind === "Church")
+      // Most domes are painted blue; about one in five is left white, more often on the big churches.
+      .map((b) => dome(domes, b, hash(b.id * 7 + 3) < (area(b.footprint) < 150 ? 0.12 : 0.35) ? domeWhite : domeBlue));
+    const mills = buildings.filter((b) => b.kind === "Windmill").map((b) => windmill(b, mill, height));
+    const tile = new THREE.Group();
+    const parts = [...houses, ...instanced, ...churchDomes, ...mills.map((m) => m.object)];
+    if (parts.length > 0) tile.add(...parts);
+    // Only what this tile created: body geometries (handed over by the caller) and the mills'.
+    const owned = [...houses.map((h) => h.geometry), ...mills.flatMap((m) => [...geometriesOf(m.object)])];
+    return {
+      group: tile,
+      solids: [...houses, ...mills.map((m) => m.object)],
+      animate: (time) => mills.forEach((m) => void (m.sails.rotation.z = -time * 0.35)),
+      dispose: () => {
+        owned.forEach((g) => g.dispose());
+        // Frees the instance matrix and colour buffers; the shared model geometry stays.
+        instanced.forEach((m) => m.dispose());
+      },
+      triangles: trianglesOf(tile),
+      geometries: owned.length,
+    };
   };
+
+  return { group, ground: height, far, chunk };
 };

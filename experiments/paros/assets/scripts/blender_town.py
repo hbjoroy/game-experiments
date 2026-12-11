@@ -1,27 +1,35 @@
-"""Parikia's houses as Blender-built models: assets/export/models/town.glb.
+"""Parikia's houses as Blender-built models, one file per streamed tile (docs/streaming.md).
 
-Run headless (Blender 4.2 LTS):
+Run headless (Blender 4.2 LTS), after `chunk_world.py split`:
 
-  blender -b -P assets/scripts/blender_town.py -- assets/export/world.json assets/export/models
+  blender -b -P assets/scripts/blender_town.py -- assets/export/stream <out dir>
 
-Reads the converter's world.json (footprints, base and roof heights, elevation) and writes:
+Reads the chunker's base.json (elevation, bounds) and c_<i>_<j>.json tile files (footprints, base
+and roof heights), so a house's model is always in the chunk that holds its data, and writes:
 
-- town.glb: per 128 m tile, one mesh of house bodies: walls from just below the street up to the
-  roof, with a slightly darker band at the foot (splashed, re-limed plinth), a low rounded parapet
-  lip above the roof, a few chimneys, and every hard edge bevelled so corners read as
-  hand-plastered, not cut;
+- c_<i>_<j>.glb for every tile with a modelled (non-windmill) building: one mesh node
+  `houses_<i>_<j>` of house bodies: walls from just below the street up to the roof, with a
+  slightly darker band at the foot (splashed, re-limed plinth), a low rounded parapet lip above
+  the roof, a few chimneys, and every hard edge bevelled so corners read as hand-plastered, not
+  cut. Wall quads that are buried against a neighbouring building (units cut from one block share
+  walls exactly) are left out: they can never be seen;
+- far.glb: the low-detail town, one mesh node `far_<i>_<j>` per tile: plain extruded footprints
+  with a flat roof (materials Plaster and Roof only, no bevel, AO or UVs), shown for tiles whose
+  detailed chunk is not loaded;
 - props.glb: one window (frame, two-leaf shutters, marble sill) and one door (frame, leaf, marble
   step), which the client instances at every slot (thousands of them: one model each keeps the
   download small). Origins: the window's centre on the wall face, the door's threshold; outward
   is -Y here, +Z in the client.
 
-Ambient occlusion is baked with Cycles into the vertex colour (COLOR_0) against the buildings and a
-temporary ground made from the elevation grid, so corners, the foot of walls, recesses under the
+Ambient occlusion is baked with Cycles into the vertex colour (COLOR_0) against the buildings of all
+tiles (all are in the scene during the bake, so houses at a tile edge are shaded by their
+neighbours in the next tile) and a temporary ground made from the elevation grid, so corners, the foot of walls, recesses under the
 parapet and around windows darken softly. The web client multiplies its own plaster, stone and
 shutter materials (looked up by the material names here) by that colour.
 
 Coordinates: core's x east, y north, z up are Blender's axes; the glTF exporter's +Y-up conversion
-then gives exactly the client's (x, z, -y).
+then gives exactly the client's (x, z, -y). Vertices are in world coordinates (not relative to the
+tile), so every chunk is placed at the origin.
 """
 
 from __future__ import annotations
@@ -29,6 +37,7 @@ from __future__ import annotations
 import base64
 import json
 import math
+import re
 import struct
 import sys
 from pathlib import Path
@@ -48,6 +57,9 @@ BEVEL = 0.07
 AO_DISTANCE = 1.6
 AO_SAMPLES = 24
 AO_STRENGTH = 0.6  # how much of the baked occlusion survives
+PROBE = 0.15  # how far outside a wall to look for a building that hides it
+OCCLUDER_CELL = 16.0  # spatial grid for that lookup
+EPS = 1e-3
 
 # Material slots, in order. Names are what the web client looks up.
 MATERIALS = ["Plaster", "PlasterBase", "Roof", "Stone", "Trim", "Marble", "Reveal"] + [f"Shutter{i}" for i in range(6)]
@@ -122,10 +134,76 @@ def wall_frame(a, c, t: float, z: float, out: float) -> Matrix:
     return Matrix(((ux, ox, 0, px), (uy, oy, 0, py), (0, 0, 1, z), (0, 0, 0, 1)))
 
 
+def inside(poly: list, q: tuple) -> bool:
+    """Even-odd point-in-polygon test."""
+    edges = zip(poly, poly[1:] + poly[:1])
+    return sum(1 for a, c in edges if (a[1] <= q[1]) != (c[1] <= q[1]) and q[0] < a[0] + (q[1] - a[1]) * (c[0] - a[0]) / (c[1] - a[1])) % 2 == 1
+
+
+def boundary_distance(poly: list, q: tuple) -> float:
+    def to_segment(a, c) -> float:
+        dx, dy = c[0] - a[0], c[1] - a[1]
+        t = max(0.0, min(1.0, ((q[0] - a[0]) * dx + (q[1] - a[1]) * dy) / ((dx * dx + dy * dy) or 1.0)))
+        return math.hypot(q[0] - a[0] - dx * t, q[1] - a[1] - dy * t)
+
+    return min(to_segment(a, c) for a, c in zip(poly, poly[1:] + poly[:1]))
+
+
+def has_lip(b: dict) -> bool:
+    return b["kind"] != "Castle" and abs(signed_area(b["footprint"])) > 12.0
+
+
+def occlusion(buildings: list, height):
+    """A test `hidden(owner, a, c, bottom, top, lips) -> bool` for the wall quad over segment a→c
+    of building `owner` (CCW footprint, so outward is to the right) between heights bottom and top.
+
+    The quad is hidden when, just outside it (PROBE along the outward normal, at its middle and
+    near both ends, so a neighbour covering only part of the segment does not open a hole),
+    another building's solid reaches from at most the visible ground up to at least `top`. With
+    `lips`, a neighbour's solid includes its parapet where the probe is within the parapet's
+    width of its edge (equal-height units then hide each other's top storey too). All buildings
+    passed count, whatever tile they are in; windmills are modelled by the client, not here, so
+    callers leave them out."""
+    cell = lambda x, y: (math.floor(x / OCCLUDER_CELL), math.floor(y / OCCLUDER_CELL))
+
+    def cells(fp: list):
+        (i0, j0), (i1, j1) = cell(min(p[0] for p in fp), min(p[1] for p in fp)), cell(max(p[0] for p in fp), max(p[1] for p in fp))
+        return ((i, j) for i in range(i0, i1 + 1) for j in range(j0, j1 + 1))
+
+    grid: dict = {}
+    for b in buildings:  # build the index (local mutation only)
+        for c in cells(b["footprint"]):
+            grid.setdefault(c, []).append(b)
+
+    def solid(b: dict, q: tuple, bottom: float, top: float, lips: bool) -> bool:
+        if not inside(b["footprint"], q) or b["base"] - BURY > max(bottom, height(*q)) + EPS:
+            return False
+        lip = LIP if lips and has_lip(b) and boundary_distance(b["footprint"], q) <= PARAPET_WIDTH else 0.0
+        return b["top"] + lip >= top - EPS
+
+    def hidden(owner: dict, a: tuple, c: tuple, bottom: float, top: float, lips: bool) -> bool:
+        length = math.dist(a, c)
+        if length < EPS:
+            return False
+        ux, uy = (c[0] - a[0]) / length, (c[1] - a[1]) / length
+        end = min(0.5, 0.1 / length)
+
+        def probe(t: float) -> tuple:
+            return (a[0] + (c[0] - a[0]) * t + uy * PROBE, a[1] + (c[1] - a[1]) * t - ux * PROBE)
+
+        return all(
+            any(b is not owner and solid(b, q, bottom, top, lips) for b in grid.get(cell(*q), ()))
+            for q in (probe(t) for t in (0.5, end, 1.0 - end))
+        )
+
+    return hidden
+
+
 # --- houses ----------------------------------------------------------------------------------
 
 
-def add_body(bm: bmesh.types.BMesh, b: dict, height) -> None:
+def add_body(bm: bmesh.types.BMesh, b: dict, height, hidden) -> tuple:
+    """Adds one house body; returns (wall quads kept, wall quads culled as hidden)."""
     fp = [tuple(p) for p in b["footprint"]]
     ring = densify(fp)
     base, top = b["base"], b["top"]
@@ -133,23 +211,29 @@ def add_body(bm: bmesh.types.BMesh, b: dict, height) -> None:
     ground = [min(max(height(*p), base), top - 1.2) for p, _ in ring]
     low = min(ground)
     upper = max(1, math.ceil((top - (low + 1.0)) / 3.5))
-    has_lip = not stone and abs(signed_area(fp)) > 12.0
-    roof_z = top + (LIP if has_lip else 0.0)
+    lip = has_lip(b)
+    roof_z = top + (LIP if lip else 0.0)
 
     def levels(g: float) -> list:
         return [base - BURY, g + PLINTH, g + 1.0] + [g + 1.0 + (roof_z - g - 1.0) * k / upper for k in range(1, upper + 1)]
 
     columns = [[bm.verts.new((p[0], p[1], z)) for z in levels(g)] for (p, _), g in zip(ring, ground)]
     n = len(ring)
-    for i in range(n):
-        j = (i + 1) % n
-        for k in range(len(columns[i]) - 1):
-            f = bm.faces.new((columns[i][k], columns[j][k], columns[j][k + 1], columns[i][k + 1]))
-            f.material_index = SLOT["Stone"] if stone else SLOT["PlasterBase"] if k == 0 else SLOT["Plaster"]
+    quads = [(i, (i + 1) % n, k) for i in range(n) for k in range(len(columns[i]) - 1)]
+    culled = {
+        (i, j, k)
+        for i, j, k in quads
+        if hidden(b, ring[i][0], ring[j][0], min(columns[i][k].co.z, columns[j][k].co.z), max(columns[i][k + 1].co.z, columns[j][k + 1].co.z), True)
+    }
+    for i, j, k in quads:
+        if (i, j, k) in culled:
+            continue
+        f = bm.faces.new((columns[i][k], columns[j][k], columns[j][k + 1], columns[i][k + 1]))
+        f.material_index = SLOT["Stone"] if stone else SLOT["PlasterBase"] if k == 0 else SLOT["Plaster"]
 
     top_face = bm.faces.new([col[-1] for col in columns])
     roof_faces = [top_face]
-    if has_lip:
+    if lip:
         # A flat-topped lip PARAPET_WIDTH wide, then the roof deck LIP lower, at `top`.
         ring_faces = bmesh.ops.inset_region(bm, faces=[top_face], thickness=PARAPET_WIDTH, depth=0.0)["faces"]
         inner = bmesh.ops.inset_region(bm, faces=[top_face], thickness=0.015, depth=0.0)["faces"]
@@ -181,6 +265,29 @@ def add_body(bm: bmesh.types.BMesh, b: dict, height) -> None:
             box(bm, Matrix.Translation((px, py, top + 0.55)) @ tilt, (1.1, 1.9, 0.07), SLOT["Reveal"])
             box(bm, Matrix.Translation((px, py + 0.95, top + 1.15)), (1.3, 0.42, 0.42), SLOT["Marble"])
             box(bm, Matrix.Translation((px, py + 0.75, top + 0.5)), (1.0, 0.08, 0.95), SLOT["Trim"])
+
+    return (len(quads) - len(culled), len(culled))
+
+
+def add_far_body(bm: bmesh.types.BMesh, b: dict, hidden) -> tuple:
+    """Low-detail body: one quad per footprint edge from base - BURY to top (Plaster, slot 0) and
+    the flat roof (Roof, slot 1). Returns (wall quads kept, culled)."""
+    fp = [tuple(p) for p in b["footprint"]]
+    bottom, top = b["base"] - BURY, b["top"]
+    low = [bm.verts.new((x, y, bottom)) for x, y in fp]
+    high = [bm.verts.new((x, y, top)) for x, y in fp]
+    n = len(fp)
+    kept = [i for i in range(n) if not hidden(b, fp[i], fp[(i + 1) % n], bottom, top, False)]
+    for i in kept:
+        j = (i + 1) % n
+        bm.faces.new((low[i], low[j], high[j], high[i])).material_index = 0
+    bm.faces.new(high).material_index = 1
+    return (len(kept), n - len(kept))
+
+
+def drop_loose(bm: bmesh.types.BMesh) -> None:
+    """Culled walls leave some ring vertices without faces; nothing should ship unused."""
+    bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context="VERTS")
 
 
 def window_model(bm: bmesh.types.BMesh) -> None:
@@ -216,12 +323,7 @@ def signed_area(poly: list) -> float:
 
 def within(poly: list, p: tuple, margin: float) -> bool:
     """Whether p and the four points `margin` around it lie inside the footprint (even-odd rule)."""
-
-    def inside(q: tuple) -> bool:
-        edges = zip(poly, poly[1:] + poly[:1])
-        return sum(1 for a, c in edges if (a[1] <= q[1]) != (c[1] <= q[1]) and q[0] < a[0] + (q[1] - a[1]) * (c[0] - a[0]) / (c[1] - a[1])) % 2 == 1
-
-    return all(inside((p[0] + dx, p[1] + dy)) for dx, dy in ((0, 0), (margin, 0), (-margin, 0), (0, margin), (0, -margin)))
+    return all(inside(poly, (p[0] + dx, p[1] + dy)) for dx, dy in ((0, 0), (margin, 0), (-margin, 0), (0, margin), (0, -margin)))
 
 
 def centroid(poly: list) -> tuple:
@@ -316,6 +418,8 @@ def bake_ao(objects: list) -> None:
 
 
 def export(path: Path, objects: list, texcoords: bool) -> None:
+    """Writes the given objects (and only them) to a .glb. Objects without a colour attribute
+    (far town, props) get no COLOR_0."""
     for o in bpy.context.scene.objects:
         o.select_set(o in objects)
     bpy.ops.export_scene.gltf(
@@ -332,31 +436,47 @@ def export(path: Path, objects: list, texcoords: bool) -> None:
     print(f"wrote {path}: {len(objects)} meshes, {sum(len(o.data.vertices) for o in objects)} vertices", flush=True)
 
 
+def read_tiles(stream: Path) -> dict:
+    """(i, j) -> the tile's buildings, from the chunker's c_<i>_<j>.json files."""
+    pattern = re.compile(r"^c_(-?\d+)_(-?\d+)\.json$")
+    found = ((pattern.match(f.name), f) for f in stream.iterdir())
+    return {
+        (int(m.group(1)), int(m.group(2))): json.loads(f.read_text(encoding="utf-8")).get("buildings", [])
+        for m, f in found
+        if m
+    }
+
+
 def main() -> None:
     args = sys.argv[sys.argv.index("--") + 1 :]
-    world = json.loads(Path(args[0]).read_text(encoding="utf-8"))
-    out = Path(args[1])
+    stream, out = Path(args[0]), Path(args[1])
     out.mkdir(parents=True, exist_ok=True)
+    base = json.loads((stream / "base.json").read_text(encoding="utf-8"))
 
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    height = height_field(world["elevation"])
+    height = height_field(base["elevation"])
     mats = materials()
 
-    tiles: dict = {}
-    for b in world["buildings"]:
-        if b["kind"] == "Windmill":
-            continue
-        cx, cy = centroid(b["footprint"])
-        tiles.setdefault((math.floor(cx / TILE), math.floor(cy / TILE)), []).append(b)
+    modelled = {tile: [b for b in group if b["kind"] != "Windmill"] for tile, group in sorted(read_tiles(stream).items())}
+    tiles = {tile: group for tile, group in modelled.items() if group}
+    hidden = occlusion([b for group in tiles.values() for b in group], height)
 
-    houses = []
-    for (i, j), group in sorted(tiles.items()):
+    def tile_mesh(name: str, group: list, add, mesh_mats: list) -> tuple:
         bm = bmesh.new()
-        for b in group:
-            add_body(bm, b, height)
-        body = mesh_object(f"houses_{i}_{j}", bm, mats)
+        counts = [add(bm, b) for b in group]
+        drop_loose(bm)
+        return mesh_object(name, bm, mesh_mats), tuple(map(sum, zip(*counts)))
+
+    houses, far, stats = [], [], {"detail": (0, 0), "far": (0, 0)}
+    for (i, j), group in tiles.items():
+        body, counts = tile_mesh(f"houses_{i}_{j}", group, lambda bm, b: add_body(bm, b, height, hidden), mats)
         finish(body, bevel=True)
-        houses.append(body)
+        houses.append(((i, j), body))
+        low, far_counts = tile_mesh(f"far_{i}_{j}", group, lambda bm, b: add_far_body(bm, b, hidden), [mats[SLOT["Plaster"]], mats[SLOT["Roof"]]])
+        far.append(low)
+        stats = {"detail": tuple(map(sum, zip(stats["detail"], counts))), "far": tuple(map(sum, zip(stats["far"], far_counts)))}
+    for name, (kept, culled) in stats.items():
+        print(f"{name} wall quads: {kept} kept, {culled} culled as hidden ({100 * culled / max(1, kept + culled):.1f} %)", flush=True)
 
     props = []
     for name, build in (("Window", window_model), ("Door", door_model)):
@@ -367,13 +487,19 @@ def main() -> None:
         finish(ob, bevel=False)
         props.append(ob)
 
-    ground = ground_object(height, world["bounds"])
-    bake_ao(houses)
+    # Every tile's houses are in the scene while each is baked, so neighbours occlude across tile
+    # edges; the far meshes are hidden from the bake (they would double every wall).
+    for ob in far:
+        ob.hide_render = True
+    ground = ground_object(height, base["bounds"])
+    bake_ao([ob for _, ob in houses])
     bpy.data.objects.remove(ground)
     # Windows and doors are small overlapping boxes: per-vertex AO would only blacken the faces
     # that touch; their dark reveal does the shading instead.
 
-    export(out / "town.glb", houses, texcoords=False)
+    for (i, j), ob in houses:
+        export(out / f"c_{i}_{j}.glb", [ob], texcoords=False)
+    export(out / "far.glb", far, texcoords=False)
     export(out / "props.glb", props, texcoords=True)
 
 

@@ -25,6 +25,6 @@ pub use rng::Rng;
 pub use rules::{init, start, update, update_all};
 pub use view::{Prompt, View, view};
 pub use world::{
-    Building, BuildingKind, Cover, Ground, Lines, Person, PersonId, Place, PlaceId, SEA_LEVEL,
-    Spawn, Tree, TreeKind, World, WorldError,
+    Building, BuildingKind, Chunk, ChunkId, Cover, Ground, Lines, Person, PersonId, Place, PlaceId,
+    SEA_LEVEL, Spawn, TILE, Tree, TreeKind, World, WorldError,
 };

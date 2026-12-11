@@ -1,12 +1,15 @@
 //! Rule tests on a tiny hand-made world, plus sanity checks on the real Parikia data.
 
+use std::collections::BTreeMap;
+
 use glam::{Vec2, Vec3Swizzles};
 use proptest::prelude::*;
+use serde_json::{Value, json};
 
 use crate::movement::{RADIUS, STEP_UP, SWIM_Z};
 use crate::{
-    Activity, Cover, Effect, Event, Explore, Familiarity, Ground, Motion, Pace, PersonId, Phase,
-    PlaceId, State, TreeKind, World, init, start, update, update_all,
+    Activity, ChunkId, Cover, Effect, Event, Explore, Familiarity, Ground, Motion, Pace, PersonId,
+    Phase, PlaceId, State, TreeKind, World, WorldError, init, start, update, update_all,
 };
 
 const DT: f32 = 1.0 / 60.0;
@@ -21,6 +24,10 @@ fn hill(y: f32) -> f32 {
 /// A: house 0..6 × 0..6, 3.55 m. B: garden wall 10..12 × 0..6, 1.2 m. C: house 0..6 × 8..14.
 /// A pine stands at (-15, 8), an olive at (-30, 8).
 fn test_world() -> World {
+    World::from_json(&test_world_json()).expect("test world parses")
+}
+
+fn test_world_json() -> String {
     let rows: Vec<String> = (0..50)
         .map(|r| match r {
             0..10 => "[3,20,4,10,6,10,0,10]",
@@ -35,7 +42,7 @@ fn test_world() -> World {
         .flat_map(|h| (((h + 50.0) * 100.0).round() as u16).to_le_bytes())
         .collect();
     let elevation = crate::world::base64_encode(&heights);
-    let json = format!(
+    format!(
         r#"{{
         "bounds": {{ "min": [-50, -50], "max": [50, 50] }},
         "terrain": {{ "cell": 2, "origin": [-50, -50], "cols": 50, "rows": 50, "runs": [{}] }},
@@ -58,12 +65,13 @@ fn test_world() -> World {
         "spawn": {{ "pos": [-5, 3], "facing": 0 }}
       }}"#,
         rows.join(",")
-    );
-    World::from_json(&json).expect("test world parses")
+    )
 }
 
+const WORLD_JSON: &str = include_str!("../../../assets/export/world.json");
+
 fn real_world() -> World {
-    World::from_json(include_str!("../../../assets/export/world.json")).expect("world.json parses")
+    World::from_json(WORLD_JSON).expect("world.json parses")
 }
 
 fn exploring_at(world: &World, x: f32, y: f32, z: f32) -> State {
@@ -139,13 +147,19 @@ fn trace(
     (path, effects)
 }
 
+fn tree_of(world: &World, kind: TreeKind) -> crate::Tree {
+    *world
+        .trees()
+        .find(|t| t.kind == kind)
+        .expect("test world has one of each tree")
+}
+
 fn inside_any_wall(world: &World, p: glam::Vec3) -> bool {
     let in_building = world
-        .buildings
-        .iter()
+        .buildings()
         .any(|b| b.top > p.z + STEP_UP && crate::geom::contains(&b.footprint, p.xy()));
     let ground = world.land_height(p.xy());
-    let in_trunk = world.trees.iter().any(|t| {
+    let in_trunk = world.trees().any(|t| {
         p.z < ground + t.trunk_height() && p.xy().distance(t.pos) < RADIUS + t.trunk - 0.02
     });
     in_building || in_trunk
@@ -284,7 +298,7 @@ fn teleporting_onto_a_roof_lands_on_it() {
 #[test]
 fn tree_trunks_are_solid_and_you_slip_round_them() {
     let world = test_world();
-    let pine = world.trees[0];
+    let pine = tree_of(&world, TreeKind::Pine);
     let state = exploring_at(&world, -22.0, 8.1, 0.0);
     let (path, _) = trace(&world, state, Vec2::X, Pace::Run, 3.0);
     let closest = path
@@ -302,8 +316,8 @@ fn tree_trunks_are_solid_and_you_slip_round_them() {
 #[test]
 fn you_can_jump_over_an_olive_trunk_but_not_a_pine() {
     let world = test_world();
-    let olive = world.trees[1];
-    let pine = world.trees[0];
+    let olive = tree_of(&world, TreeKind::Olive);
+    let pine = tree_of(&world, TreeKind::Pine);
     let blocked = |tree: crate::Tree, z: f32| {
         let state = exploring_at(&world, tree.pos.x, tree.pos.y + 0.1, z);
         let (state, _) = update(&world, state, Event::Tick { dt: DT });
@@ -317,8 +331,8 @@ fn you_can_jump_over_an_olive_trunk_but_not_a_pine() {
 #[test]
 fn palms_are_tall_and_tamarisks_low() {
     let world = test_world();
-    let palm = world.trees[2];
-    let tamarisk = world.trees[3];
+    let palm = tree_of(&world, TreeKind::Palm);
+    let tamarisk = tree_of(&world, TreeKind::Tamarisk);
     assert_eq!(
         (palm.kind, tamarisk.kind),
         (TreeKind::Palm, TreeKind::Tamarisk)
@@ -463,15 +477,14 @@ fn places_are_discovered_once() {
 fn parikia_loads_and_everyone_stands_somewhere_sensible() {
     let world = real_world();
     assert!(
-        world.buildings.len() > 300,
+        world.buildings().count() > 300,
         "{} buildings",
-        world.buildings.len()
+        world.buildings().count()
     );
     let open_ground = |p: Vec2| {
         matches!(world.ground_at(p), Ground::Land(_))
             && !world
-                .buildings
-                .iter()
+                .buildings()
                 .any(|b| crate::geom::contains(&b.footprint, p))
     };
     assert!(open_ground(world.spawn.pos), "spawn at {}", world.spawn.pos);
@@ -487,7 +500,7 @@ fn parikia_loads_and_everyone_stands_somewhere_sensible() {
         heights.iter().copied().fold(0.0, f32::max) > 10.0,
         "there are hills"
     );
-    world.buildings.iter().for_each(|b| {
+    world.buildings().for_each(|b| {
         let corner_ground = b
             .footprint
             .iter()
@@ -502,8 +515,12 @@ fn parikia_loads_and_everyone_stands_somewhere_sensible() {
     world.people.iter().for_each(|p| {
         assert!(open_ground(p.pos), "{} stands at {}", p.name, p.pos);
     });
-    assert!(world.trees.len() > 300, "{} trees", world.trees.len());
-    world.trees.iter().for_each(|t| {
+    assert!(
+        world.trees().count() > 300,
+        "{} trees",
+        world.trees().count()
+    );
+    world.trees().for_each(|t| {
         assert!(open_ground(t.pos), "tree in a building at {}", t.pos);
         assert!(
             matches!(world.ground_at(t.pos), Ground::Land(_)),
@@ -518,7 +535,7 @@ fn parikia_loads_and_everyone_stands_somewhere_sensible() {
             p.name
         );
     });
-    let kinds = |k: TreeKind| world.trees.iter().filter(|t| t.kind == k).count();
+    let kinds = |k: TreeKind| world.trees().filter(|t| t.kind == k).count();
     assert!(kinds(TreeKind::Palm) > 30, "palms along the seafront");
     assert!(
         kinds(TreeKind::Tamarisk) > 10,
@@ -597,6 +614,227 @@ fn the_start_is_a_short_stroll() {
     assert!(!inside_any_wall(&world, p.pos));
 }
 
+// --- streaming ----------------------------------------------------------------------------
+
+fn point(v: &Value) -> Vec2 {
+    let n = |i: usize| v[i].as_f64().expect("coordinate") as f32;
+    Vec2::new(n(0), n(1))
+}
+
+/// Split a full `world.json` the way the asset pipeline does: `base.json` (no buildings, no
+/// trees) and one `{ "buildings", "trees" }` chunk per tile of their anchors, order kept.
+fn split_world(text: &str) -> (String, BTreeMap<ChunkId, String>) {
+    let world: Value = serde_json::from_str(text).expect("world parses");
+    let list = |key: &str| world[key].as_array().cloned().unwrap_or_default();
+    let anchor = |b: &Value| {
+        let corners: Vec<Vec2> = b["footprint"]
+            .as_array()
+            .expect("footprint")
+            .iter()
+            .map(point)
+            .collect();
+        corners.iter().copied().sum::<Vec2>() / corners.len() as f32
+    };
+    let tiles = list("buildings")
+        .into_iter()
+        .map(|b| (ChunkId::of(anchor(&b)), ("buildings", b)))
+        .chain(
+            list("trees")
+                .into_iter()
+                .map(|t| (ChunkId::of(point(&t["pos"])), ("trees", t))),
+        )
+        .fold(
+            BTreeMap::<ChunkId, Value>::new(),
+            |mut tiles, (id, (key, item))| {
+                let chunk = tiles
+                    .entry(id)
+                    .or_insert_with(|| json!({ "buildings": [], "trees": [] }));
+                chunk[key].as_array_mut().expect("list").push(item);
+                tiles
+            },
+        );
+    let base = world
+        .as_object()
+        .expect("object")
+        .iter()
+        .filter(|(k, _)| *k != "buildings" && *k != "trees")
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .collect::<serde_json::Map<_, _>>();
+    (
+        Value::Object(base).to_string(),
+        tiles
+            .into_iter()
+            .map(|(id, c)| (id, c.to_string()))
+            .collect(),
+    )
+}
+
+/// Load these tiles into a world, `{}` for tiles without a chunk file (as the client does).
+fn load(
+    world: World,
+    chunks: &BTreeMap<ChunkId, String>,
+    ids: impl IntoIterator<Item = ChunkId>,
+) -> World {
+    ids.into_iter().fold(world, |w, id| {
+        w.with_chunk(id, chunks.get(&id).map_or("{}", String::as_str))
+            .expect("chunk parses")
+    })
+}
+
+fn near_ids(world: &World, p: Vec2) -> Vec<i64> {
+    let ids: Vec<i64> = world.buildings_near(p).map(|b| b.id).collect();
+    let mut sorted = ids;
+    sorted.sort_unstable();
+    sorted
+}
+
+#[test]
+fn a_streamed_world_answers_like_the_whole_one() {
+    let whole = real_world();
+    let (base, chunks) = split_world(WORLD_JSON);
+    let streamed = World::from_json(&base).expect("base parses");
+    assert_eq!(streamed.buildings().count(), 0);
+    assert!(!streamed.ready_at(streamed.spawn.pos));
+    let streamed = load(streamed, &chunks, chunks.keys().copied());
+    assert_eq!(streamed.buildings().count(), whole.buildings().count());
+    assert_eq!(streamed.trees().count(), whole.trees().count());
+    let size = whole.max - whole.min;
+    let samples = (0..(size.x / 3.0) as usize)
+        .flat_map(|i| (0..(size.y / 3.0) as usize).map(move |j| (i, j)))
+        .map(|(i, j)| whole.min + Vec2::new(i as f32, j as f32) * 3.0 + 0.5);
+    let checked = samples
+        .inspect(|&p| {
+            assert_eq!(near_ids(&streamed, p), near_ids(&whole, p), "near {p}");
+            assert_eq!(
+                streamed.roof_under(p, f32::MAX),
+                whole.roof_under(p, f32::MAX),
+                "roof at {p}"
+            );
+            assert_eq!(
+                streamed.trees_near(p).count(),
+                whole.trees_near(p).count(),
+                "trees near {p}"
+            );
+        })
+        .count();
+    assert!(checked > 10_000, "{checked} samples");
+    // The chunk indexes miss nothing: the same roofs as looking at every building.
+    let coarse = (0..(size.x / 11.0) as usize)
+        .flat_map(|i| (0..(size.y / 11.0) as usize).map(move |j| (i, j)))
+        .map(|(i, j)| whole.min + Vec2::new(i as f32, j as f32) * 11.0 + 0.5);
+    coarse.for_each(|p| {
+        let every = whole
+            .buildings()
+            .filter(|b| p.cmpge(b.min).all() && p.cmple(b.max).all())
+            .filter(|b| crate::geom::contains(&b.footprint, p))
+            .map(|b| b.top)
+            .reduce(f32::max);
+        assert_eq!(whole.roof_under(p, f32::MAX), every, "roof at {p}");
+    });
+}
+
+#[test]
+fn every_real_footprint_stays_within_the_tiles_around_its_anchor() {
+    let world = real_world();
+    world.buildings().for_each(|b| {
+        let home = ChunkId::of(b.anchor());
+        let reach = |p: Vec2| {
+            let c = ChunkId::of(p);
+            (c.i - home.i).abs() <= 1 && (c.j - home.j).abs() <= 1
+        };
+        assert!(
+            reach(b.min) && reach(b.max),
+            "building {} spans too far",
+            b.id
+        );
+    });
+}
+
+#[test]
+fn ready_once_the_three_by_three_is_loaded() {
+    let (base, chunks) = split_world(WORLD_JSON);
+    let world = World::from_json(&base).expect("base parses");
+    let spawn = world.spawn.pos;
+    let around: Vec<ChunkId> = ChunkId::of(spawn).around().collect();
+    assert_eq!(around.len(), 9);
+    let (last, first) = around.split_last().expect("nine tiles");
+    let world = load(world, &chunks, first.iter().copied());
+    assert!(!world.ready_at(spawn), "one tile is still missing");
+    let world = load(world, &chunks, [*last]);
+    assert!(world.ready_at(spawn));
+    assert!(
+        real_world().ready_at(Vec2::new(1.0e5, -1.0e5)),
+        "a whole world is always ready"
+    );
+}
+
+#[test]
+fn dropping_a_chunk_removes_its_buildings() {
+    let (base, chunks) = split_world(WORLD_JSON);
+    let world = World::from_json(&base).expect("base parses");
+    let spawn = world.spawn.pos;
+    let world = load(world, &chunks, ChunkId::of(spawn).around());
+    let (id, b) = ChunkId::of(spawn)
+        .around()
+        .find_map(|id| {
+            let chunk: Value = serde_json::from_str(chunks.get(&id)?).ok()?;
+            chunk["buildings"]
+                .get(0)
+                .map(|b| (id, b["id"].as_i64().expect("id")))
+        })
+        .expect("a building near the spawn");
+    assert!(world.buildings().any(|x| x.id == b));
+    let world = world.without_chunk(id);
+    assert!(!world.buildings().any(|x| x.id == b));
+    assert!(!world.chunk_ids().any(|c| c == id));
+    assert!(!world.ready_at(spawn));
+}
+
+#[test]
+fn a_footprint_across_a_tile_border_is_found_from_the_neighbour() {
+    let base = {
+        let mut world: Value = serde_json::from_str(&test_world_json()).expect("test world");
+        let object = world.as_object_mut().expect("object");
+        object.remove("buildings");
+        object.remove("trees");
+        world.to_string()
+    };
+    let world = World::from_json(&base).expect("base parses");
+    assert!(world.buildings().next().is_none());
+    // Anchored at x = -3 (tile -1), reaching 4 m into tile 0.
+    let chunk = r#"{ "buildings": [ { "id": 7, "kind": "House", "top": 4.0,
+        "footprint": [[-10,30],[4,30],[4,40],[-10,40]] } ] }"#;
+    let p = Vec2::new(2.0, 35.0);
+    assert_eq!(ChunkId::of(p), ChunkId { i: 0, j: 0 });
+    let world = world
+        .with_chunk(ChunkId { i: -1, j: 0 }, chunk)
+        .expect("chunk parses");
+    assert_eq!(near_ids(&world, p), vec![7]);
+    assert_eq!(world.roof_under(p, 10.0), Some(4.0));
+    // Loading it again replaces rather than duplicates.
+    let world = world
+        .with_chunk(ChunkId { i: -1, j: 0 }, chunk)
+        .expect("chunk parses");
+    assert_eq!(world.buildings().count(), 1);
+}
+
+#[test]
+fn an_empty_chunk_loads_and_a_broken_one_is_an_error() {
+    let (base, _) = split_world(&test_world_json());
+    let world = World::from_json(&base).expect("base parses");
+    let id = ChunkId { i: 3, j: -2 };
+    let world = world.with_chunk(id, "{}").expect("empty chunk");
+    assert_eq!(world.chunk_ids().collect::<Vec<_>>(), vec![id]);
+    assert_eq!(world.buildings().count() + world.trees().count(), 0);
+    assert!(matches!(
+        world.with_chunk(id, "{ \"buildings\": 3 }"),
+        Err(WorldError::Chunk {
+            id: ChunkId { i: 3, j: -2 },
+            ..
+        })
+    ));
+}
+
 // --- invariants -----------------------------------------------------------------------------
 
 fn arb_event() -> impl Strategy<Value = Event> {
@@ -621,7 +859,7 @@ proptest! {
     ) {
         let world = test_world();
         let start_ok = !inside_any_wall(&world, glam::Vec3::new(x, y, 0.0))
-            && world.buildings.iter().all(|b| crate::geom::push_out(&b.footprint, Vec2::new(x, y), RADIUS).is_none());
+            && world.buildings().all(|b| crate::geom::push_out(&b.footprint, Vec2::new(x, y), RADIUS).is_none());
         prop_assume!(start_ok);
         let state = exploring_at(&world, x, y, 0.0);
         let (state, _) = update_all(&world, state, events);
