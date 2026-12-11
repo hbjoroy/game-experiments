@@ -11,6 +11,8 @@ Downloads the source scans into assets/source/polyhaven/ (a cache, not committed
   concrete_*  brushed concrete of side streets, kerbs and stair treads (`brushed_concrete_03`)
   rock_*      the grey-brown rock of the cliffs and the armour stone along the seafront
               (`rock_face_03`, its colour taken 40% towards grey)
+  dirt_*      the bare earth and gravel of the unpaved lots used as car parks (`brown_mud_dry`,
+              bleached a third of the way towards pale dust)
 
 Each set has _diff (colour), _nor (OpenGL normal) and _rough. Needs Pillow.
 
@@ -36,10 +38,15 @@ SOURCES = {
     "asphalt_04": ("diff", "nor_gl", "rough"),
     "brushed_concrete_03": ("diff", "nor_gl", "rough"),
     "rock_face_03": ("diff", "nor_gl", "rough"),
+    "brown_mud_dry": ("diff", "nor_gl", "rough"),
 }
 
 # Colours sampled from Commons photos of Parikia's lanes (see README): lime joints are a warm
 # off-white, the flags a cool blue-grey that bleaches pale in the sun.
+# Aerial imagery of the lots near the start: light brown earth and pale gravel, drier and paler
+# than the scan's damp brown, so the scan is blended this far towards DUST.
+DUST = (196, 172, 138)
+DUST_SHARE = 0.35
 LIME = (236, 234, 226)
 FLAG_TINT = (168, 175, 180)
 
@@ -139,6 +146,13 @@ def paros_rock() -> None:
     save(fetch("rock_face_03", "rough").convert("RGB"), "rock_rough")
 
 
+def lot_dirt() -> None:
+    diff = fetch("brown_mud_dry", "diff").convert("RGB")
+    save(Image.blend(diff, Image.new("RGB", diff.size, DUST), DUST_SHARE), "dirt_diff")
+    save(fetch("brown_mud_dry", "nor_gl").convert("RGB"), "dirt_nor")
+    save(fetch("brown_mud_dry", "rough").convert("RGB"), "dirt_rough")
+
+
 def main() -> None:
     for asset, kinds in SOURCES.items():
         for kind in kinds:
@@ -147,6 +161,7 @@ def main() -> None:
     passthrough("asphalt_04", "asphalt")
     passthrough("brushed_concrete_03", "concrete")
     paros_rock()
+    lot_dirt()
     print(f"wrote {len(list(OUT.glob('*.jpg')))} textures to {OUT}")
 
 

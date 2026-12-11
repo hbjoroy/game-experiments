@@ -106,7 +106,7 @@ export type Pier = { readonly id: number; readonly kind: "Pier" | "Breakwater"; 
 
 /** Trees are solid in core: the renderer draws exactly these. Mirrors core's `Tree`. */
 export type Tree = {
-  readonly kind: "Pine" | "Olive" | "Palm" | "Tamarisk";
+  readonly kind: "Pine" | "Olive" | "Palm" | "Tamarisk" | "Broadleaf";
   readonly pos: Vec2;
   /** Trunk radius at the ground, metres (the collision circle). */
   readonly trunk: number;
@@ -114,8 +114,22 @@ export type Tree = {
   readonly turn: number;
 };
 
+/** Parked vehicles are solid in core (a box of `VehicleKind::size`): the renderer draws exactly
+ * these. Mirrors core's `VehicleKind`. */
+export type VehicleKind = "Car" | "Van" | "Scooter";
+
+export type Vehicle = {
+  /** Stable across rebuilds: the body colour and model variant are hashed from it. */
+  readonly id: string;
+  readonly kind: VehicleKind;
+  /** Centre of the footprint, on the ground. */
+  readonly pos: Vec2;
+  /** Direction of the front, radians counter-clockwise from east (like the player's). */
+  readonly heading: number;
+};
+
 /** Terrain cell values, mirroring core's `Ground` / `Cover`. */
-export const CELL = { Sea: 0, Paved: 1, Pier: 2, Scrub: 3, Grass: 4, Sand: 5, Wood: 6, Rock: 7 } as const;
+export const CELL = { Sea: 0, Paved: 1, Pier: 2, Scrub: 3, Grass: 4, Sand: 5, Wood: 6, Rock: 7, Dirt: 8 } as const;
 export type Cell = (typeof CELL)[keyof typeof CELL];
 export type Cover = Exclude<keyof typeof CELL, "Sea" | "Pier">;
 export const isLand = (v: number): boolean => v !== CELL.Sea && v !== CELL.Pier;
@@ -213,11 +227,12 @@ export type BaseData = {
   readonly spawn: { readonly name: string; readonly pos: Vec2; readonly facing: number };
 };
 
-/** `c_<i>_<j>.json`: the buildings and trees anchored in one tile. Both keys may be missing
- * (a tile absent from the manifest is loaded as `{}`). */
+/** `c_<i>_<j>.json`: the buildings, trees and parked vehicles anchored in one tile. Any key may
+ * be missing (a tile absent from the manifest is loaded as `{}`). */
 export type ChunkData = {
   readonly buildings?: readonly Building[];
   readonly trees?: readonly Tree[];
+  readonly vehicles?: readonly Vehicle[];
 };
 
 /** `manifest.json`: content hashes of every streamed file; `model` is null for a tile with no

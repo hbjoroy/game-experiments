@@ -1,5 +1,6 @@
 // Models built in Blender by assets/scripts/blender_town.py. Loaded once, before the town is built:
-// one window and one door (instanced at every slot), the tree variants, and the low-detail town
+// one window and one door (instanced at every slot), the tree variants, the parked vehicles
+// (blender_vehicles.py), and the low-detail town
 // (far.glb, one node per tile). Parsed per tile as it streams in: that tile's house bodies (rounded
 // corners, parapet lips, chimneys, baked ambient occlusion in the vertex colours).
 
@@ -8,6 +9,7 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
 import propsUrl from "../../../assets/export/models/props.glb?url";
 import treesUrl from "../../../assets/export/models/trees.glb?url";
+import vehiclesUrl from "../../../assets/export/models/vehicles.glb?url";
 import type { Tree } from "../types";
 
 /** A model's meshes by material name (glTF splits a mesh into one primitive per material). */
@@ -16,11 +18,16 @@ export type Parts = ReadonlyMap<string, THREE.BufferGeometry>;
 export type Models = {
   readonly window: Parts;
   readonly door: Parts;
-  /** Variants of each tree species (blender_trees.py): parts Bark, Leaves, PalmBark, Frond. */
+  /** Variants of each tree kind (blender_trees.py): parts Bark, Leaves, PalmBark, Frond. */
   readonly trees: Readonly<Record<Tree["kind"], readonly Parts[]>>;
   /** The low-detail town by tile key ("<i>_<j>"): parts Plaster and Roof, in world coordinates. */
   readonly far: ReadonlyMap<string, Parts>;
+  /** Parked vehicles (blender_vehicles.py), front along +x, origin at the ground centre: parts
+   * Body, Glass, Tyre, Trim, Light, TailLight. */
+  readonly vehicles: Readonly<Record<VehicleModel, Parts>>;
 };
+
+export type VehicleModel = "Hatchback" | "Saloon" | "Van" | "Scooter";
 
 const VARIANTS = 3;
 
@@ -88,7 +95,12 @@ export const parseBodies = async (glb: ArrayBuffer): Promise<Parts> => bodies((a
 /** `far` is the content of far.glb, fetched from the world server with the rest of the base
  * (a promise, so the bundled models load meanwhile). */
 export const loadModels = async (far: Promise<ArrayBuffer>): Promise<Models> => {
-  const [props, trees, town] = await Promise.all([loader.loadAsync(propsUrl), loader.loadAsync(treesUrl), far.then((b) => loader.parseAsync(b, ""))]);
+  const [props, trees, vehicles, town] = await Promise.all([
+    loader.loadAsync(propsUrl),
+    loader.loadAsync(treesUrl),
+    loader.loadAsync(vehiclesUrl),
+    far.then((b) => loader.parseAsync(b, "")),
+  ]);
   const variants = (kind: Tree["kind"]): Parts[] => Array.from({ length: VARIANTS }, (_, v) => parts(trees.scene, `${kind}${v}`));
   const farTiles = town.scene.children.flatMap((node) => {
     const key = /^far_(-?\d+_-?\d+)$/.exec(node.name)?.[1];
@@ -97,7 +109,19 @@ export const loadModels = async (far: Promise<ArrayBuffer>): Promise<Models> => 
   return {
     window: parts(props.scene, "Window"),
     door: parts(props.scene, "Door"),
-    trees: { Pine: variants("Pine"), Olive: variants("Olive"), Palm: variants("Palm"), Tamarisk: variants("Tamarisk") },
+    trees: {
+      Pine: variants("Pine"),
+      Olive: variants("Olive"),
+      Palm: variants("Palm"),
+      Tamarisk: variants("Tamarisk"),
+      Broadleaf: variants("Broadleaf"),
+    },
     far: new Map(farTiles),
+    vehicles: {
+      Hatchback: parts(vehicles.scene, "Hatchback"),
+      Saloon: parts(vehicles.scene, "Saloon"),
+      Van: parts(vehicles.scene, "Van"),
+      Scooter: parts(vehicles.scene, "Scooter"),
+    },
   };
 };

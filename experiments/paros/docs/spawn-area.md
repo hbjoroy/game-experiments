@@ -1,0 +1,334 @@
+# Spawn area: what the 100 m around the start really looks like
+
+Research notes, 2026-12-11. Scope: a circle of about 100 m around the spawn point
+(lat 37.0870, lon 25.15495), which is local **(395.2, 165.9)** on Αλκίμαχου (Alkimachou).
+All coordinates are game-local metres (x east, y north from ORIGIN 37.0855 / 25.1505),
+the same frame as `assets/export/world.json`. The machine-readable companion is
+`assets/source/spawn-area.json` (schema below).
+
+Confidence levels used throughout:
+**high** = seen clearly, and where it matters (parking) seen in two independent captures;
+**medium** = seen in one capture, or position uncertain by about 2–3 m;
+**low** = plausible reading of a blurry image, treat as a suggestion.
+"Not verified" means nobody looked at it, or the evidence was not good enough.
+
+---
+
+## 1. Sources and licences
+
+| Source | What it gave | Licence / terms | Status |
+|---|---|---|---|
+| OSM extract `assets/source/parikia.osm.gz` | all tagged objects within 120 m | ODbL 1.0, © OpenStreetMap contributors | used directly |
+| OSM API `api.openstreetmap.org/api/0.6/map` (bbox 25.1536–25.1563, 37.0859–37.0881), fetched 2026-12-11 | live check of the same area | ODbL 1.0 | worked; **identical** to the extract (98 tagged elements, same versions; newest edit 2026-07-28) |
+| Overpass API `overpass-api.de` | intended live check | ODbL | **failed**: connection reset by the network proxy twice; replaced by the OSM API call above |
+| Esri World Imagery z18 (current, 2026.R05) | aerial reference | Esri terms; **reference only, no pixels in repo** | worked. Metadata: Vantor/Maxar **WorldView-3, 2024-06-13, 0.31 m** |
+| Esri World Imagery z19/z20 (`server.` and `services.arcgisonline.com`) | higher zoom | — | **placeholder only** ("Map data not yet available", md5 f27d9de7…); tilemap confirms no data above z18. `clarity.maptiles.arcgis.com` returns 404 |
+| Esri Wayback releases (`wayback.maptiles.arcgis.com`), z18 | older captures for persistence of parked cars | Esri terms; reference only | worked. Distinct imagery in releases 2023-04-05 = 2024-02-08 ("old capture", date not given, visibly older and blurrier) and 2024-11-18 = 2025-10-23 = current (the 2024-06-13 capture). z19/z20 404 in Wayback too |
+| Bing Maps aerial z19 (`ecn.t*.tiles.virtualearth.net`) | sharpest view (0.24 m/px), used for all measurements | Microsoft Bing terms; **reference only** | worked at z19 (tile header capture range 2017-01-20…2024-11-28); z20 = "no-tile". The car pattern is identical to the Esri 2024-06-13 capture, so it is almost certainly the same satellite image (inferred) |
+| Wikimedia Commons geosearch (300 m) | ground photos | per photo, below | worked through WebFetch; direct curl got HTTP 429 (rate limit) at first, later succeeded with pauses |
+| Mapillary | street-level photos | CC BY-SA | **blocked**: Graph API needs an OAuth token ("Invalid OAuth 2.0 Access Token"); vector tiles 403. Not worked around |
+| KartaView API `api.kartaview.org/2.0/photo` | street-level photos | CC BY-SA | worked; **zero photos within 200 m** |
+| Web search: Wanderlog, Petit Futé, Airbnb listings for Little Green Rocket; booking listings for Porto Bello di Paros; imagine.paros.gr parking page | text descriptions | read only, nothing copied | worked, but no street-front photos were viewable through these tools |
+| parosinnovation.com (Paros Innovation Center, Orlandou 26) | photos | site copyright; looked at only | 14 images, none show the building or street |
+| hotelgrivas.gr | — | — | DNS does not resolve |
+
+Commons photos looked at (all open licences; none copied into the repo):
+
+| File | Author | Licence | Taken | Where | Useful for |
+|---|---|---|---|---|---|
+| `Paros Roman Cemetery - panoramio.jpg` | ian freeman | CC BY-SA 3.0 | 2007-06-27 | (253, 147), 142 m WSW | street edge style: see §4 |
+| `Cyclades Paros Paroikia Pension Sofia Jardin - panoramio.jpg` | rene boulay | CC BY-SA 3.0 | 2014-09-06 | (551, 194), 157 m E | garden style: olive trees, stone walls, wooden utility pole |
+| `Λιμάνι Πάρου.jpg` | Σουζάνα Ιωακειμίδου | CC BY-SA 4.0 | 2017-04-14 | (425, 283), 121 m N | marina basin from the quay |
+| `Paros island - panoramio (4).jpg`, `(1).jpg` | sasikan | CC BY 3.0 | 1990 prints | 150–175 m S/SE | harbour at sunset; a whitewashed blue-domed chapel (outside the area) |
+| `Σαν ζωγραφιά.jpg` | Σουζάνα Ιωακειμίδου | CC BY-SA 4.0 | 2017-04-14 | 195 m N | bay panorama only |
+| `Paros Parikia7 tango7174.jpg`, `Paros island - panoramio.jpg` | Tango7174 (CC BY-SA 4.0), sasikan (CC BY 3.0) | | | 175–180 m | **not viewed** (HTTP 429) |
+
+Scratch images (not in the repo; regenerate with the scripts in the scratch `tools/`):
+the Bing mosaic with our footprints and paths, rotated street-aligned views, multi-date comparison sheets
+and the overlay of every proposal in `spawn-area.json`.
+
+---
+
+## 2. Map description (the big picture)
+
+The spawn is in the **Livadia side of Parikia**, a grid of 1960s–2000s blocks NE of the old town, about 65 m
+inland of the harbour road. It is not old-town Cycladic maze. The layout is a **regular grid rotated 44°**:
+
+* **NW–SE streets** (parallel to Αλκίμαχου, bearing about 136°): Αλκίμαχου itself through the spawn; Ευδήμου about 80 m NE;
+  way 272554771 about 35 m SW at the Orlandou end.
+* **NE–SW lanes** (bearing about 46°) about every 30–35 m: a lane 14 m NW of the spawn (**missing in OSM**), a lane
+  20 m SE (way 272554744, which OSM stops at Αλκίμαχου although it **continues NE to Ευδήμου**), and Anastasiou
+  Orlandou 58 m SE.
+* NW of everything is the **harbour road Χρήστου Κωνσταντοπούλου**: an asphalt carriageway with almost continuous
+  parking on both kerbs. Beyond it a wide pale concrete quay and the small-boat marina, with boats moored stern-to.
+
+Blocks hold flat-roofed, white or off-white, 1–3 storey houses and small apartment buildings, mostly detached, with
+walled yards and a lot of greenery between them (dark tree and shrub strips along nearly every lane). There are
+**open plots**: a 15 × 57 m bare-earth lot used as an informal car park 40–75 m NE of the spawn, a smaller walled
+bare plot, and a pale gravel car park 70–85 m WSW. There are no pavements on the inner streets.
+
+To build the grid and the tables below, a rotated frame centred on the spawn helps:
+`u` = along Αλκίμαχου towards SE (unit (0.719, −0.695)), `v` = towards NE (unit (0.695, 0.719)).
+Local = (395.18, 165.86) + u·(0.719, −0.695) + v·(0.695, 0.719). The JSON uses plain local x/y.
+
+---
+
+## 3. OSM inventory within 120 m (extract = live data)
+
+OSM here is **thin**: no surface, width, parking, lit (except the main road), barrier, tree, landuse or street-furniture
+tags inside the radius, and no building heights, levels, colours or roof tags at all.
+
+**Highways**
+
+| Way | Name | Tags | Game path |
+|---|---|---|---|
+| 30773333 | Χρήστου Κωνσταντοπούλου | tertiary, lit=yes; no surface/width/sidewalk/parking tags | Road 6 m, Asphalt, sidewalk Right, promenade Left |
+| 30773336 | Αλκίμαχου | residential, oneway=yes | Street 4 m Concrete (surface is the game's default; OSM has none) |
+| 26221124, 371382643 | Αναστασίου Ορλάνδου (name:el on 26221124 says Ορφανού, a typo) | residential, oneway=yes, sidewalk=no, maxspeed:type GR:urban | Street 4 m |
+| 371382646 | Αναστασίου Ορλάνδου | residential | Street 4 m |
+| 715073543 | Ευδήμου | residential, oneway=yes | Street 4 m |
+| 272554793 | Ευήνου | residential, source=bing | Street 4 m |
+| 272554852 | Αρτεμισίων | residential, source=personal observation | Street 4 m |
+| 30773334 | Ρέμα Αγίων Αναργύρων | residential, oneway, surface=concrete, lane_markings=no | Street 4 m |
+| 272554744/745/771/797/803/808/814 | unnamed | residential, source=bing | Street 4 m |
+| 504438496, 504438889 | — | service | Street 3.5 m |
+
+**Points of interest** (local x, y)
+
+| Node | Name / type | Pos |
+|---|---|---|
+| 4309104224 | tourism=apartment: the spawn house ("Your place") | (402.5, 173.2) |
+| 4966747822 | Cosmas Paros Pension (tourism=hostel), opposite the spawn | (389.9, 161.4) |
+| 5064390126 | Little Green Rocket (amenity=cafe in OSM; restaurant in listings) | (345.4, 195.6) |
+| 4795208798 | Trata (restaurant, greek) | (380.5, 212.4) |
+| 5064390521 | Aromas (restaurant, PH,Mo-Su 12:15-24:00) | (382.8, 220.5) |
+| 5064390125 | Taberna Kali Orexi | (389.4, 226.7) |
+| 4309104223 | Aeoli (restaurant, vegan/vegetarian) | (410.7, 242.3) |
+| 6731326101 | Hotel Stella | (430.5, 269.1) |
+| 3657084489 | Grivas Hotel | (486.7, 231.3) |
+| 13829528069 | Porto Bello di Paros (guest_house) | (457.0, 109.4) |
+| 6720970618 | Paros Innovation Center (prep_school), Orlandou 26 | (474.4, 152.1) |
+| 13168783773 | EV charger EVziiin (1 × Type 2, 22 kW, lit) at the Innovation Center | (473.5, 157.9) |
+| 1348030343 | post office | (317.6, 177.6) |
+| 14056671527 / 4795207409 | Elaea / Ελαία restaurant (4795207409 is tagged amenity=parking + name Elea, almost certainly a mistagged duplicate) | (284.1, 164.5) / (287.7, 171.4) |
+| 4795208602 | To Souvlaki Tou Pepe | (275.8, 165.2) |
+| 4795208603 | Artopolis Bakery | (293.5, 124.2) |
+| 5645704653 | laundry | (305.8, 113.4) |
+| 9893258136 | drinking water tap (man_made=water_tap) | (314.0, 213.3) |
+| address nodes | Αλκίμαχου 11 (437.0, 139.1), 12 (425.9, 125.1); Ορλάνδου 10, 15, 16, 22, 29, 34 | |
+
+**Buildings**: 171 game buildings touch the 120 m circle. Inside OSM they are plain `building=yes`; two carry
+**`layer=-1`** (1474966083 and 1474966084), which matters (see §6). The rest of the game footprints come from
+Microsoft (ids ≥ 9e12). In the Bing overlay both sources fit the imagery well near the spawn (within about 1–2 m).
+**Landuse**: only the large `landuse=residential` polygon. Seamark slipway way 1009545538 at about (355, 240).
+
+---
+
+## 4. Ground-level character (from the photos actually seen)
+
+What the open-licence photos show, and how far it can be trusted for these streets:
+
+* **Roman/Ancient Cemetery photo (2007, 140 m WSW, looking across the site to the street behind it).**
+  Two-storey flat-roofed houses, **white walls**, **orange-ochre wooden shutters and doors**, one **pale yellow**
+  façade, green-framed windows, a first-floor balcony with a thin metal railing, roof-top **solar water heaters /
+  tanks**, a small **round window** on the ground floor. Along the street: a **rubble-stone wall with arched openings**
+  topped by a **black iron railing** (the archaeological site fence), a **row of cars parked parallel** against it,
+  two tall **Canary/date palms**, a leafy broadleaf tree, a **red-flowering shrub** (probably bougainvillea or
+  hibiscus, not verified), and a **wooden utility pole with overhead wires** at the right.
+* **Pension Sofia garden (2014, 157 m E).** **Olive trees** in a lawn, a **yucca**, **dry-stone (grey schist) walls**
+  with flat capstones, **terracotta pots** with geraniums, black garden lamps, and again a **wooden utility pole with
+  crossarms and overhead lines**.
+* **Harbour photos.** Pale concrete quay, small fishing boats and caïques stern-to, yachts; white cubic buildings and the
+  windmill in the background.
+
+Not seen in any photo: Αλκίμαχου itself, the spawn house, Little Green Rocket's front, street lights, bins, benches or
+signs in the 100 m area. Listings only say Little Green Rocket has indoor and outdoor seating "with harbour views"
+and is "by the coast" (address given as Christou Konstantopoulou).
+
+From the aerial imagery (top-down only): flat roofs almost everywhere, many with **parapets, roof terraces, stair
+bulkheads and dark solar panels/water heaters**. Roofs are white to warm beige; some are a darker grey render.
+Street surfaces on the inner lanes are **pale (concrete or light paving)**; the harbour road is **grey asphalt**;
+the quay is **very pale concrete** with regular light stripes across it every 8–10 m (joints or markings, not verified).
+
+---
+
+## 5. Street-by-street and block-by-block inventory
+
+### 5.1 Αλκίμαχου (game path 30773336), the spawn street
+* Runs NW–SE from the harbour road at about (348, 211) to Orlandou at (437, 125). Spawn at (395, 166).
+* **Width wall to wall about 3.5 m** at the spawn (the game uses 4.0). Pale surface (concrete in the game; not
+  verified on the ground). **No pavements, no kerbside parking anywhere along it** (narrow and one-way in OSM). *high*
+* At its NW end the street squeezes between a building (N side) and **a single very large tree (canopy about 13 m)
+  centred at (356, 194)**, beside Little Green Rocket. The light clutter at the LGR node under/next to that canopy looks
+  like the outdoor terrace (tables/umbrellas, not verified).
+* **At the spawn** (u ≈ 0): on the NE side a narrow pale passage (u 0..3) runs NE with a **dark-green strip of trees or
+  climbers** right beside it (u 3..6, from (399, 163) to (416, 181)). On the SW side, directly opposite, another
+  **dark-green strip (tall shrubs or a tree row)** runs SW (u 1..5.5, v −3..−25). So the spawn stands in a short green
+  corridor crossing the street. *medium*
+* NE frontage, NW→SE: a two-volume house at u −12..0 (the spawn building, OSM 1474966089/1474966090; low front volume
+  to v ≈ 13, a higher white volume behind with roof items), then the passage, then a two-volume house at u 6..17
+  (1474966091/1474966092), a gap, the trees of lane M1 at u 19..22.
+* SW frontage: a house at u −12..0 (Cosmas Pension node is on it), with a lower yard behind it holding two small trees;
+  then the green strip; then a **walled, apparently unroofed yard at u 6..17, v −3..−17** where the game has MS building
+  9000000001792 (*low*: could be a dark low roof); then a house.
+
+### 5.2 Lane M1: NE continuation of way 272554744 (missing)
+From the Αλκίμαχου junction (408.6, 151.1) NE to Ευδήμου at about (470.5, 214.8). About 3–3.5 m wide, pale, lined
+on its NW side by a nearly continuous **row of trees/shrubs**. One car parked on it at about (424, 164) (the only car
+near the spawn). OSM way 272554744 (source=bing) stops at Αλκίμαχου. *high*
+
+### 5.3 Lane M2: 14 m NW of the spawn (missing)
+From Αλκίμαχου at (384.1, 175.2) NE to Ευδήμου at about (442.9, 237.6). About 4 m between a planted strip on its NW
+side and a kerb line on its SE side, which is the edge of the NE car park. *medium* (it is clearly an open strip; whether
+it is a public paved street or part of the lot is not verified)
+
+### 5.4 NE dirt lot / informal car park
+* A **bare brown earth plot about 15 × 57 m**: u −12.5..3, v 23..80, centre about (428, 207), bounded by lane M2 (W),
+  a **tall continuous hedge or tree row** (E, u ≈ 3) and Ευδήμου (N).
+* Cars only in the northern half (v 50–74): **two columns of nose-in cars**, 7 along the west side and 9 against the
+  east hedge, perpendicular to the lane, about 2.5 m apart. The same arrangement (including red cars in the west column)
+  is in the older capture. The southern half is empty bare earth. *high*
+* A second, smaller walled **bare-earth plot** at u 23..37.5, v 54..66 (about (457, 191)). No cars. *medium*
+
+### 5.5 Χρήστου Κωνσταντοπούλου (harbour road, game path 30773333) and the quay
+* **Carriageway**: grey asphalt about 6–7 m. Its centre in the imagery is **3–5 m NW (seaward)** of our path between
+  (307, 195) and (394, 251). *medium* (could be imagery offset; Αλκίμαχου and the OSM footprints line up within 1–2 m,
+  so a real error is likely)
+* **Land-side (SE) kerb**: almost continuous parking, about 2.3–2.5 m pitch.
+  * (287–329, 180–199): 16 angled cars; (338–349, 196–208): 7 angled cars, just SW of where Αλκίμαχου meets the road.
+  * (356–372, 212–228): 7 perpendicular; (375–378, 229–232): 2 parallel; (385–398, 236–248): 8 perpendicular.
+  * Behind the bays at the NW end of Αλκίμαχου: a pale open forecourt.
+* **Sea-side (NW) kerb**: a row of 15 **angled cars** on the inner edge of the quay at (367–402, 239–266), and 7 more at
+  (295–315, 196–206). Between them, around (330–350, 215–235), the quay side is mostly empty (crossing/plaza area).
+* **Quay**: a 20 m wide **pale concrete** apron between the road and the water edge at about (375, 269)…(332, 227); boats
+  moored stern-to along the edge. Six **dark-green rectangular objects about 2 × 5 m**, aligned with the road at
+  u ≈ −77, sit at the same spots in two captures years apart, so they are fixed: planters or clipped shrubs (*low*,
+  could also be dark-coloured fixtures). One small round tree at (358, 228). The **old capture** shows the quay before
+  a redesign (no clear asphalt band, a dark-roofed structure near (335, 205)), so the current layout dates from roughly
+  2023–24 (inferred).
+* The game's palms along this road (12 trees at about 8 m spacing, (277, 168)…(407, 251)) **could not be confirmed**
+  from above: no regular palm row is visible at those positions. Palms are confirmed only in the 2007 photo, along the
+  cemetery street 140 m away.
+
+### 5.6 Ευδήμου (715073543) and the curved connector
+A narrow lane that leaves the harbour road at about (400, 252), curves east and runs SE past the NE lot to Orlandou. A large
+courtyard tree (canopy about 10 m) at **(398, 232)**, between it and the harbour-road buildings. *high*
+
+### 5.7 Anastasiou Orlandou (east leg, 371382643 / 371382646) and Αρτεμισίων
+About 4–5 m, pale. Junction with Αρτεμισίων at about (474, 166), where the imagery puts the side street about 6 m SW
+of the OSM end node (*low*). **Big gardens with several mature trees** N of Αρτεμισίων (about (480–500, 165–185)).
+Parking is sparse: a few scooter-sized objects near the junction and isolated cars further SW. *low*
+
+### 5.8 SW gravel car park and the lane west of the big building
+* **Lane M3** (missing): along the north edge of the lot, from (317.3, 170.2) to (334.0, 147.1). *medium*
+* **Lot**: pale compacted gravel/earth, about (300–340, 130–165). Four vehicles nose-in on its north edge (one looks
+  like a white van), 6–7 cars parked irregularly in the middle, three nose-in against the north wall of the large building
+  at (324–330, 133), and a **yellow van/minibus** at (297.5, 159.5). Busy in both captures. *high* for the lot, *medium*
+  for individual positions.
+* **Lane W of that building** (x ≈ 311–319, y 103–130): seven cars parked along it. *medium*
+* **Lawn/garden** with tall trees east of the building (about (330–350, 115–140)). *medium*
+
+### 5.9 Other blocks inside the circle
+* 1474966083 (372, 203) and 1474966084 (382, 186): OSM **layer=-1**. Both read in the imagery as **flat dark-grey
+  surfaces at ground level** (sunken structures, or roofs at street level), not houses. The game extrudes them to
+  8 m. *medium*
+* A lane SW from Αλκίμαχου at u ≈ −17..−19 (from about (383, 177) to (351, 146)) shows as a pale gap between
+  buildings. It conflicts with MS footprints 9000000000784 and 9000000016336, which may overhang it. *low*
+* Courtyards with small trees in most blocks; a tree-filled garden at u −15..−5, v −45..−60 (about (355, 135)). *medium*
+
+---
+
+## 6. Parking spots (proposed set)
+
+109 spots, 101 within 100 m. The source for all of them is Bing z19 / Esri 2024-06-13 (same capture), checked
+against the old Esri capture. `heading` = atan2(dy, dx) radians of the vehicle's front, like `Player.heading`.
+Where the front cannot be told from above (nose-in or reversed), the spot assumes nose-in towards the kerb, wall or hedge.
+
+| Cluster | Where | Layout | n | Kind | Conf. | Notes |
+|---|---|---|---|---|---|---|
+| SF-E1, SF-E1b | harbour road, land kerb, (385–398, 236–248) | perpendicular | 8 | car | high | dense, about 2.3 m pitch |
+| SF-E2 | same kerb, (375–378, 229–232) | parallel | 2 | car | medium | |
+| SF-E3 | same kerb, (356–372, 212–228) | perpendicular | 7 | car | high | |
+| SF-E4 | same kerb, (338–349, 196–208) | angled | 7 | car | high | colourful (red, white, blue cars) |
+| SF-E5 | same kerb, (287–329, 180–199) | angled | 16 | car | high | |
+| SF-W1 | quay side, (367–402, 239–266) | angled | 15 | car | high | |
+| SF-W2 | quay side, (295–315, 196–206) | angled | 7 | car | medium | |
+| LOT-NE-W / LOT-NE-E | NE dirt lot, (424–446, 203–222) | perpendicular | 16 | car | high | same in old capture |
+| LOT-SW-N, LOT-SW, LOT-SW-S, LOT-SW-Y | SW gravel lot, (307–330, 132–154) | nose-in / informal | 14 | car (1 van) | high/medium | |
+| LANE-SW | lane W of the big building, (312–318, 104–130) | kerbside | 7 | car | medium | |
+| SW-YELLOW | (297.5, 159.5) | kerbside | 1 | van | medium | yellow van/minibus |
+| M1 | lane M1 (424, 164) | parallel | 1 | car | medium | the only car near the spawn |
+| ORL-S, ORL-SC | Orlandou and side streets, (392–471, 74–163) | parallel / kerbside | 8 | 4 car, 4 scooter | low | |
+
+Reading the imagery: the harbour road holds 60+ cars on both kerbs in June (photo date 2024-06-13). The inner lanes are
+almost empty of cars; scooters are probably under-counted (too small to see at 0.24–0.31 m/px).
+
+---
+
+## 7. Prioritised changes
+
+### 7.1 Data corrections
+1. **Add the three missing lanes**: `new-M1` (*high*), `new-M2` (*medium*), `new-M3` (*medium*); `new-M4` footway (*low*).
+   These break up the big blocks the game currently shows NE of the spawn. Evidence: §5.2, §5.3, §5.8.
+2. **Flatten 1474966083 and 1474966084** to about 1.2 m with a dark-grey flat top (OSM layer=-1 plus imagery). *medium*
+3. **Ground surfaces**: lot-NE (dirt), lot-NE2 (dirt), lot-SW (gravel) as areas; quay as pale concrete. *high/medium*
+4. **Αλκίμαχου width 4.0 → 3.5 m**, no pavement. *medium*
+5. **Replace MS building 9000000001792** with a walled yard (2 m walls). *low*: check before deleting.
+6. **Shift the harbour road path 3–5 m NW** between (288, 180) and (408, 260). *medium*
+7. Footprints near the spawn: the OSM footprints fit well. The MS ones are approximate (1–3 m) but acceptable.
+   Building heights: **not verified** per building. Typical is 2 storeys (about 6–7 m to the parapet) with some 3-storey
+   blocks; the game's 7–8 m extrusions are in range.
+8. Fix in OSM if wanted (ODbL, not needed for the game): node 4795207409 (Elea) is tagged amenity=parking; way 26221124
+   name:el typo; missing lanes M1–M3.
+
+### 7.2 New object types
+1. **Parked vehicles** (car, van, scooter) from `parking`. Highest visual payoff: the harbour road is lined with cars.
+   *high*
+2. **Hedges and tree rows** (`walls` of kind Hedge): especially the two green strips at the spawn and the NE lot hedge.
+   *medium/high*
+3. **Big broadleaf trees**: `t-lgr` (13 m canopy, next to Little Green Rocket), `t-court`; small tree rows along M1. Species
+   not verified; in the photos the neighbourhood mixes olives, palms, ficus/plane-like broadleaves and yuccas.
+4. **Courtyard walls**: low rendered walls and gates around most yards (seen as thin lines in the imagery; not mapped
+   one by one). Dry-stone walls appear in gardens (Pension Sofia photo).
+5. **Quay fixtures**: planters (`objects`), the boats moored stern-to.
+6. **Wooden utility poles with overhead wires** (seen in two photos nearby; positions not verified, so not in the JSON).
+7. Not verified, so not proposed with positions: street lights (only `lit=yes` on the harbour road), bins, benches, signs.
+
+### 7.3 Appearance
+1. Walls white or off-white; shutters and doors **ochre-orange, green or blue**; some pale yellow façades. *medium*
+   (one photo 140 m away, plus general Parikia practice)
+2. Flat roofs with parapets, solar water heaters and small stair bulkheads on most houses. *high* (aerial)
+3. Inner streets: pale concrete, no kerbs, no markings. Harbour road: grey asphalt. Quay: very pale concrete. Lots: brown
+   earth / pale gravel. *high*
+4. Much more greenery than a bare white town: dark tree strips along every lane and in most yards. *high*
+
+---
+
+## 8. Could not verify
+
+* Anything at street level on Αλκίμαχου, M1, M2, the Little Green Rocket front, the spawn house façade, colours, doors,
+  balconies, pergolas, signage. No usable street-level imagery: Mapillary needs a key, KartaView has none, the web listings
+  were text only.
+* Street lights, bins, benches, bollards, utility pole positions, overhead wire routes.
+* Tree species (no ground photos of those trees). Whether the quay rectangles are planters.
+* Whether lane M2 is a paved public street or part of the lot; surface material of any inner lane.
+* Whether 9000000001792 is roofed; individual building heights.
+* The harbour road palms in the game data.
+* Exact date of the old Esri capture; the Bing capture date (inferred to equal Esri's 2024-06-13).
+* Commons photos `Paros Parikia7 tango7174.jpg` and `Paros island - panoramio.jpg` (rate-limited, not viewed).
+
+---
+
+## 9. `spawn-area.json` schema (`schema: "spawn-area/1"`)
+
+Top level: `origin`, `frame`, `centre`, `radius`, `sources`, then arrays.
+
+* `parking[]`: `{id, x, y, heading, kind: car|van|scooter, layout: perpendicular|angled|parallel|kerbside|informal, confidence, cluster, dist, source}`.
+  `heading` = atan2(dy, dx) radians of the vehicle front. `dist` is metres from the spawn.
+* `paths[]`: new paths in world.json style: `{id, kind, width, surface, points[[x,y]...], confidence, note}`.
+  Endpoints are snapped onto the existing streets they join.
+* `areas[]`: ground patches: `{id, kind: Parking|OpenLot|WalledYard, surface: Dirt|Gravel|Concrete, polygon[[x,y]...], confidence, note}`.
+* `walls[]`: polylines: `{id, kind: Wall|Hedge|Kerb, height, points, confidence, note?}`.
+* `trees[]`: `{id, kind, species, canopy_radius, pos[x,y], confidence, note}`.
+* `objects[]`: other fixtures: `{id, kind, size[w,l], heading, pos, confidence, note}`.
+* `corrections[]`: `{target: building|path|place, id, field, value, confidence, note}`; `id` is the world.json id.

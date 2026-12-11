@@ -1,5 +1,5 @@
-"""Trees for Parikia, modelled in Blender: Aleppo pines, olives, date palms and tamarisks, three
-variants each, written to one glTF (`trees.glb`) the web client instances at the trees in
+"""Trees for Parikia, modelled in Blender: Aleppo pines, olives, date palms, tamarisks and big
+broadleaf shade trees, three variants each, written to one glTF (`trees.glb`) the web client instances at the trees in
 world.json.
 
     blender -b -P assets/scripts/blender_trees.py -- assets/export/models/trees.glb
@@ -26,7 +26,10 @@ SLOT = {name: i for i, name in enumerate(MATERIALS)}
 VARIANTS = 3
 
 # Collision radius per unit of tree size, as the converter's TRUNK_RADIUS.
-TRUNK = {"Pine": 0.22, "Olive": 0.26, "Palm": 0.24, "Tamarisk": 0.2}
+TRUNK = {"Pine": 0.22, "Olive": 0.26, "Palm": 0.24, "Tamarisk": 0.2, "Broadleaf": 0.4}
+# Crown radius of a Broadleaf at size 1, as the converter's BROADLEAF_CANOPY: a surveyed canopy
+# of radius R becomes a tree of size R / 5.
+BROADLEAF_CANOPY = 5.0
 
 
 class Tree:
@@ -230,7 +233,33 @@ def frond(tree: Tree, rng: random.Random, base: Vector, angle: float, length: fl
         tree.face([a[1], a[2], b[2], b[1]], [(0.5, v0), (1, v0), (1, v1), (0.5, v1)], slot, ("dead", centre) if dead else centre)
 
 
-SPECIES = {"Pine": pine, "Olive": olive, "Palm": palm, "Tamarisk": tamarisk}
+def broadleaf(tree: Tree, rng: random.Random) -> None:
+    """A big broadleaf shade tree (the kind that shades a café terrace or a courtyard; the species
+    near the start is not known: ficus, plane or similar): a stout trunk forking at about head
+    height into a few thick limbs that spread wide, under a broad, dense, domed crown about
+    BROADLEAF_CANOPY in radius, low enough at the rim to walk under."""
+    r = TRUNK["Broadleaf"]
+    fork_z = rng.uniform(2.4, 2.9)
+    lean = Vector((rng.uniform(-0.25, 0.25), rng.uniform(-0.25, 0.25), 0))
+    trunk = [Vector((0, 0, -0.3))] + [Vector((0, 0, fork_z * t)) + lean * t for t in (0.25, 0.5, 0.75, 1.0)]
+    tube(tree, trunk, [r * 1.3, r * 1.1, r, r * 0.95, r * 0.9], 10, SLOT["Bark"], 0.12, rng.randint(0, 9999))
+    top = trunk[-1]
+    limbs = rng.randint(5, 6)
+    for i in range(limbs):
+        a = 2 * math.pi * i / limbs + rng.uniform(-0.35, 0.35)
+        reach = rng.uniform(2.4, 3.4)
+        end = top + Vector((math.cos(a) * reach, math.sin(a) * reach, rng.uniform(1.8, 2.8)))
+        pts = limb(top, end, rng, 0.35, 5)
+        tube(tree, pts, [r * 0.55 * (1 - 0.65 * k / (len(pts) - 1)) + 0.03 for k in range(len(pts))], 7, SLOT["Bark"], 0.1, rng.randint(0, 9999))
+        rim = Vector((math.cos(a), math.sin(a), 0)) * rng.uniform(1.0, 1.6)
+        cluster(tree, rng, end + rim + Vector((0, 0, 0.4)), Vector((rng.uniform(1.9, 2.4), rng.uniform(1.9, 2.4), rng.uniform(1.3, 1.6))), 60, 1.35)
+    # The dome over the middle, so the crown reads as one mass from below and above.
+    cluster(tree, rng, top + Vector((0, 0, 3.4)), Vector((3.0, 3.0, 1.7)), 70, 1.4)
+
+
+SPECIES = {"Pine": pine, "Olive": olive, "Palm": palm, "Tamarisk": tamarisk, "Broadleaf": broadleaf}
+# Seeds go by position in this list: new kinds go at the end, so the older trees keep their shapes.
+SEED_ORDER = ["Olive", "Palm", "Pine", "Tamarisk", "Broadleaf"]
 
 
 # --- finishing --------------------------------------------------------------------------------
@@ -283,10 +312,10 @@ def main() -> None:
     bpy.ops.wm.read_factory_settings(use_empty=True)
     mats = [bpy.data.materials.new(n) for n in MATERIALS]
     objects = []
-    for s, (kind, build) in enumerate(sorted(SPECIES.items())):
+    for s, kind in enumerate(SEED_ORDER):
         for v in range(VARIANTS):
             tree = Tree()
-            build(tree, random.Random(1000 * s + v))
+            SPECIES[kind](tree, random.Random(1000 * s + v))
             objects.append(finish(f"{kind}{v}", tree, mats))
     for o in bpy.context.scene.objects:
         o.select_set(o in objects)

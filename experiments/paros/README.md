@@ -69,7 +69,7 @@ python3 assets/scripts/make_textures.py
 
 The streamed town (`assets/export/stream/`: one data file and one house model per 128 m tile, a low-detail
 far model, the minimap image and a manifest; see `docs/streaming.md`) and the shared models
-(`assets/export/models/props.glb`, `trees.glb`) are committed. Rebuild them after regenerating `world.json`
+(`assets/export/models/props.glb`, `trees.glb`, `vehicles.glb`) are committed. Rebuild them after regenerating `world.json`
 (needs Blender 4.2 LTS on PATH, Pillow and npx; about 3 min):
 
 ```bash
@@ -106,15 +106,17 @@ ML Building Footprints inside the bbox, cut from the Greece file for quadkey 122
 - `assets/source/ms-buildings.geojsonl.gz` — Microsoft ML building footprints in the bbox (ODbL)
 - `assets/source/dem/` — Terrain Tiles elevation (Terrarium PNGs, zoom 15) covering the bbox
 - `assets/source/story.json` — hand-written places, people and their lines, in real lat/lon
-- `assets/scripts/make_textures.py` — CC0 scans → `assets/export/textures/` (lane flags with lime joints, asphalt, concrete)
+- `assets/source/spawn-area.json` — surveyed detail around the start (parking, lanes, lots, trees, corrections; `docs/spawn-area.md`)
+- `assets/scripts/make_textures.py` — CC0 scans → `assets/export/textures/` (lane flags with lime joints, asphalt, concrete, rock, lot dirt)
 - `assets/scripts/chunk_world.py` — world.json → `assets/export/stream/` (base file, per-tile data, minimap, manifest)
 - `assets/scripts/blender_town.py` — tile data → per-tile house bodies with bevelled corners, parapet lips,
   chimneys and baked ambient occlusion (hidden walls between joined houses left out), the low-detail far
   model, plus one window and one door model (`props.glb`); `build_models.sh` runs it all and compresses the result
-- `assets/scripts/blender_trees.py` — pines, olives, date palms and tamarisks, three variants each (`trees.glb`)
+- `assets/scripts/blender_trees.py` — pines, olives, date palms, tamarisks and big broadleaf shade trees, three variants each (`trees.glb`)
+- `assets/scripts/blender_vehicles.py` — parked hatchback, saloon, van and scooter (`vehicles.glb`)
 - `assets/scripts/osm_to_world.py` — OSM + story → `assets/export/world.json` (local metres, x east / y north)
 - `crates/core` — pure rules, no I/O:
-  - `world.rs` — loads `world.json`: terrain raster (sea / pier / land by cover: paved, scrub, grass, sand, wood), elevation grid (`land_height`), buildings with a spatial index
+  - `world.rs` — loads `world.json`: terrain raster (sea / pier / land by cover: paved, scrub, grass, sand, wood, rock, dirt), elevation grid (`land_height`), buildings, trees and parked vehicles with spatial indexes; buildings and vehicles are both `Solid`s to the rules
   - `geom.rs` — point-in-polygon and circle push-out against building footprints
   - `movement.rs` — the body: `Grounded{gait} | Airborne | Climbing | Mantling | Swimming`
   - `social.rs` — conversations, familiarity (`Stranger → Acquainted → Friend`), discovering places
@@ -128,7 +130,7 @@ ML Building Footprints inside the bbox, cut from the Greece file for quadkey 122
   (which tiles are detailed: fetch, build, release, memory budget), `render/town.ts` (the base scene built once,
   and each tile's houses, openings, domes, windmills and trees as it arrives),
   `render/models.ts` (loads the .glb files), `render/post.ts` (GTAO and colour grade), `render/foliage.ts`
-  (leaf-card textures), `render/ground.ts` (land
+  (leaf-card textures), `render/vehicles.ts` (parked vehicles per tile), `render/ground.ts` (land
   surface with cover blending), `render/vegetation.ts` (bushes, stones, pines, olives, palms, tamarisks), `render/businesses.ts`
   (storefronts of real businesses), `render/streets.ts` (paving, kerbs, markings,
   stairs), `render/shore.ts` (seafront boulders, quay walls), `render/seafront.ts` (promenade bollards and lamps), `render/scans.ts` (photo-scan textures), `render/environment.ts`
@@ -357,6 +359,47 @@ ML Building Footprints inside the bbox, cut from the Greece file for quadkey 122
     compilation, as with the nginx images. The image is 10 MB compressed per architecture. It is a drop-in for
     the `static-site` chart (port 8080, `/healthz`, read-only root, any non-root uid, nothing written), so the
     chart is reused unchanged.
+- 2026-12-11 — **The start area follows a survey** (`docs/spawn-area.md`, `assets/source/spawn-area.json`): what
+  the 100 m around the spawn really looks like, read from aerial imagery, open-licence photos and OSM.
+  - *Surveyed detail as a converter input.* `osm_to_world.py` reads every file in `SURVEYS` (one JSON per
+    surveyed area, game-local metres) after OSM. Only `high` and `medium` confidence items are used; `low` ones
+    stay suggestions. Everything it applies or refuses is printed, nothing is nudged silently. Another area is
+    one more file in the list.
+  - *Parked vehicles* (the biggest visible change: the harbour road is lined with cars). 101 trusted spots →
+    92 vehicles; 9 left out and reported: 5 cars along the lane west of the big building and the yellow van
+    overlap the OSM footprints there (591349296, 310422572), 2 overlap palms the game plants on the land-side
+    kerb, 1 overlaps its neighbour (2 of the surveyed spots are closer than a car is wide or long). All 4
+    scooter spots are low confidence, so none are placed yet. Vehicles are streamed with their tile like trees
+    (`"vehicles"` in the tile JSON, left out when empty). In core a vehicle is a `Solid` like a building: an
+    oriented-rectangle footprint and a top (ground at its centre + body height), so the existing movement rules
+    block, vault (cars, scooters), climb (vans) and stand on it, with no new collision code. Kinds are an enum,
+    `VehicleKind { Car, Van, Scooter }`; sizes live in `VehicleKind::size` and are repeated in
+    `osm_to_world.py` (`VEHICLE_SIZE`) and `blender_vehicles.py` (`SIZE`, which refuses to export a model whose
+    bounds differ). Models (`assets/export/models/vehicles.glb`, made by `blender_vehicles.py`, our own work):
+    a hatchback and a compact saloon for `Car`, a panel van, a scooter; 680/680/692/400 triangles, 125 kB.
+    Front along +x, origin at the ground centre, so the client turns them by the core heading about three's y.
+    Body colour hashed from the id: mostly white, silver and grey, some black, dark blue and red.
+  - *Data corrections.* Three lanes OSM is missing (M1 high, M2 and M3 medium) are paths like OSM's: they cut
+    the ML footprints, pave and level the ground. Buildings on a negative OSM `layer` are below street level and
+    are left out (a general rule; it removes 2 map-wide, both at the start, and their outlines still keep ML
+    footprints away). Αλκίμαχου is 3.5 m wide (a per-path width correction from the survey). The unpaved lots
+    (NE informal car park, the small walled plot, the SW gravel car park) are a new cover `Dirt` (terrain value
+    8) through converter, core `Cover`, ground shader and minimap. Its texture is the CC0 Poly Haven scan
+    `brown_mud_dry` through `make_textures.py`, bleached a third of the way to pale dust as in the imagery.
+  - *Trees.* A new `TreeKind::Broadleaf` (a big shade tree; the species is not known, so the name stays
+    neutral): stout trunk forking at 2.6 m (its trunk height in core), a wide dense crown, three variants in
+    `blender_trees.py` (new kinds get the next seeds, so the existing trees are unchanged). Planted from the
+    survey at its measured canopy: the 13 m tree beside Little Green Rocket, the courtyard tree east of the
+    harbour road and the small tree at the quay. The low-confidence tree row along M1 is not planted.
+  - *Sources* (from the research): OpenStreetMap extract and live API (ODbL), Esri World Imagery and Wayback and
+    Bing Maps aerials (reference only: measured by eye, no pixels in the repository), Wikimedia Commons photos
+    under CC BY / CC BY-SA (looked at, none copied). Positions are our own reading of those images.
+  - *Left open* (see the survey): shifting the harbour road 3–5 m NW (its land-side cars now stand partly on our
+    carriageway), the yard walls, hedges and kerbs, removing the unconfirmed palms, MS footprint 9000000001792
+    (low confidence), flattening rather than removing the two `layer=-1` structures (they are gone, not shown as
+    1.2 m dark slabs), footway M4 and the M1 tree row (low), scooters (low), the quay planters (low), and the
+    inner streets' paler concrete. Lane M3 crosses the corners of two OSM footprints (310422575, 1474966080):
+    OSM paths do not cut OSM buildings, so neither do surveyed ones.
 
 ## Businesses
 
@@ -397,7 +440,7 @@ Akti Poseidonos), `20230506_Paros315.jpg` (paved terrace). What they show, and w
 - Side streets: patched concrete → `concrete` texture.
 
 Textures: CC0 from [Poly Haven](https://polyhaven.com) — Stone Tiles 02 (Charlotte Baglioni), Asphalt 04
-(Jenelle van Heerden, Sergej Majboroda), Brushed Concrete 03 (Amal Kumar). CC0 needs no attribution; it is
+(Jenelle van Heerden, Sergej Majboroda), Brushed Concrete 03 (Amal Kumar), Brown Mud Dry (Rob Tuytel; the unpaved lots). CC0 needs no attribution; it is
 given anyway.
 
 ## Towards photo-real
@@ -421,7 +464,8 @@ given anyway.
 - Phrygana bushes as leaf-card cushions like the trees (thousands of instances: watch the frame cost), and
   bougainvillea on house walls.
 - Bake textures offline (or in a worker): they take about 2 s on the main thread at startup.
-- Parked cars, quads and buggies along the seafront; the kiosk with red umbrellas by Agios Nikolaos; grey
+- More parked vehicles: scooters, quads and buggies (the survey's scooter spots are low confidence), and
+  surveys of other streets (another file in `SURVEYS`); the kiosk with red umbrellas by Agios Nikolaos; grey
   (not lime) joints for the promenade flags; the whitewashed base
   strip on house walls; drainage channels down the middle of some lanes.
 - Pavements and kerbs in core (stand on them, step up) once the rules know about paths.

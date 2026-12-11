@@ -9,7 +9,8 @@ use serde_json::{Value, json};
 use crate::movement::{RADIUS, STEP_UP, SWIM_Z};
 use crate::{
     Activity, ChunkId, Cover, Effect, Event, Explore, Familiarity, Ground, Motion, Pace, PersonId,
-    Phase, PlaceId, State, TreeKind, World, WorldError, init, start, update, update_all,
+    Phase, PlaceId, State, TreeKind, VehicleKind, World, WorldError, init, start, update,
+    update_all,
 };
 
 const DT: f32 = 1.0 / 60.0;
@@ -22,7 +23,8 @@ fn hill(y: f32) -> f32 {
 /// 100 × 100 m: land west of x = 30, sea east of it, a hill in the south.
 /// The hill is scrub, grass and pine wood (west to east); a beach sits on the northern shore.
 /// A: house 0..6 × 0..6, 3.55 m. B: garden wall 10..12 × 0..6, 1.2 m. C: house 0..6 × 8..14.
-/// A pine stands at (-15, 8), an olive at (-30, 8).
+/// A pine stands at (-15, 8), an olive at (-30, 8). A car is parked at (18, 20) facing east, a
+/// van at (18, 30) facing north and a scooter at (24, 30) facing east.
 fn test_world() -> World {
     World::from_json(&test_world_json()).expect("test world parses")
 }
@@ -57,7 +59,13 @@ fn test_world_json() -> String {
           {{ "kind": "Pine", "pos": [-15, 8], "trunk": 0.25 }},
           {{ "kind": "Olive", "pos": [-30, 8], "trunk": 0.3 }},
           {{ "kind": "Palm", "pos": [-40, 8], "trunk": 0.24 }},
-          {{ "kind": "Tamarisk", "pos": [-40, 20], "trunk": 0.2 }}
+          {{ "kind": "Tamarisk", "pos": [-40, 20], "trunk": 0.2 }},
+          {{ "kind": "Broadleaf", "pos": [-25, 30], "trunk": 0.5 }}
+        ],
+        "vehicles": [
+          {{ "id": "car", "kind": "Car", "pos": [18, 20], "heading": 0 }},
+          {{ "id": "van", "kind": "Van", "pos": [18, 30], "heading": 1.5707964 }},
+          {{ "id": "scooter", "kind": "Scooter", "pos": [24, 30], "heading": 0 }}
         ],
         "places": [ {{ "id": "plaza", "name": "Plaza", "pos": [-20, -20], "radius": 5 }} ],
         "people": [ {{ "id": "ana", "name": "Ana", "pos": [-10, 0], "facing": 0,
@@ -154,15 +162,26 @@ fn tree_of(world: &World, kind: TreeKind) -> crate::Tree {
         .expect("test world has one of each tree")
 }
 
+fn vehicle_of(world: &World, kind: VehicleKind) -> crate::Vehicle {
+    world
+        .vehicles()
+        .find(|v| v.kind == kind)
+        .cloned()
+        .expect("test world has one of each vehicle")
+}
+
 fn inside_any_wall(world: &World, p: glam::Vec3) -> bool {
     let in_building = world
         .buildings()
         .any(|b| b.top > p.z + STEP_UP && crate::geom::contains(&b.footprint, p.xy()));
+    let in_vehicle = world.vehicles().any(|v| {
+        world.vehicle_top(v) > p.z + STEP_UP && crate::geom::contains(&v.footprint, p.xy())
+    });
     let ground = world.land_height(p.xy());
     let in_trunk = world.trees().any(|t| {
         p.z < ground + t.trunk_height() && p.xy().distance(t.pos) < RADIUS + t.trunk - 0.02
     });
-    in_building || in_trunk
+    in_building || in_vehicle || in_trunk
 }
 
 // --- phases --------------------------------------------------------------------------------
@@ -348,6 +367,158 @@ fn palms_are_tall_and_tamarisks_low() {
         !blocked(tamarisk, 2.0),
         "above the tamarisk trunk, in its feathery crown"
     );
+}
+
+// --- parked vehicles -------------------------------------------------------------------------
+
+#[test]
+fn walking_into_a_parked_car_stops_you() {
+    let world = test_world();
+    let car = vehicle_of(&world, VehicleKind::Car);
+    // From the south, walking north into its flank (1.78 m wide, so its side is at y = 19.11).
+    let state = exploring_at(&world, 18.0, 16.0, 0.0);
+    let (path, _) = trace(&world, state, Vec2::Y, Pace::Walk, 4.0);
+    let side = car.pos.y - VehicleKind::Car.size().y / 2.0;
+    assert!(
+        path.iter().all(|p| p.pos.y <= side - RADIUS + 0.02),
+        "walked into the car"
+    );
+    let end = path.last().expect("ticks ran").pos;
+    assert!((end.y - (side - RADIUS)).abs() < 0.05, "stopped at {end}");
+    assert_eq!(end.z, 0.0, "still on the ground");
+    // And from the front: the bonnet is solid too.
+    let state = exploring_at(&world, 24.0, 20.0, 0.0);
+    let (state, _) = hold(&world, state, -Vec2::X, Pace::Walk, 4.0);
+    let p = explore(&state).player;
+    assert!(
+        (p.pos.x - (car.pos.x + 2.1 + RADIUS)).abs() < 0.05,
+        "stopped at the bonnet: {}",
+        p.pos
+    );
+}
+
+#[test]
+fn you_can_vault_onto_a_car_and_stand_on_its_roof() {
+    let world = test_world();
+    let car = vehicle_of(&world, VehicleKind::Car);
+    let roof = world.vehicle_top(&car);
+    assert!((roof - 1.5).abs() < 1e-4, "roof at {roof}");
+    assert_eq!(world.roof_under(car.pos, f32::MAX), Some(roof));
+    // Jogging at its flank vaults onto the roof (it is lower than VAULT_HEIGHT).
+    let state = exploring_at(&world, 18.0, 16.0, 0.0);
+    let (path, _) = trace(&world, state, Vec2::Y, Pace::Run, 2.0);
+    assert!(
+        path.iter()
+            .any(|p| matches!(p.motion, Motion::Mantling { .. })),
+        "vaulted"
+    );
+    let on_roof = path
+        .iter()
+        .find(|p| matches!(p.motion, Motion::Grounded { .. }) && (p.pos.z - roof).abs() < 1e-4);
+    assert!(on_roof.is_some(), "never stood on the roof");
+    // Teleported onto it, you stay up there.
+    let state = exploring_at(&world, car.pos.x, car.pos.y, roof);
+    let (state, _) = hold(&world, state, Vec2::ZERO, Pace::Walk, 1.0);
+    let p = explore(&state).player;
+    assert!(matches!(p.motion, Motion::Grounded { .. }));
+    assert!((p.pos.z - roof).abs() < 1e-4, "{}", p.pos);
+}
+
+#[test]
+fn a_van_is_climbed_not_vaulted() {
+    let world = test_world();
+    let van = vehicle_of(&world, VehicleKind::Van);
+    let roof = world.vehicle_top(&van);
+    assert!(roof > crate::movement::VAULT_HEIGHT);
+    // Facing north, so its flank is at x = 18 - 0.93: jogging east only bumps into it.
+    let state = exploring_at(&world, 14.0, 30.0, 0.0);
+    let (jog, _) = trace(&world, state.clone(), Vec2::X, Pace::Run, 2.0);
+    assert!(jog.iter().all(|p| p.pos.z < 0.01), "a jog does not get up");
+    let (sprint, effects) = trace(&world, state, Vec2::X, Pace::Sprint, 3.0);
+    assert!(effects.contains(&Effect::StartedClimbing));
+    assert!(
+        sprint
+            .iter()
+            .any(|p| matches!(p.motion, Motion::Grounded { .. }) && (p.pos.z - roof).abs() < 1e-4),
+        "never stood on the van"
+    );
+}
+
+#[test]
+fn a_scooter_is_small() {
+    let world = test_world();
+    let scooter = vehicle_of(&world, VehicleKind::Scooter);
+    let size = VehicleKind::Scooter.size();
+    assert!(size.x * size.y < 1.5, "footprint {size}");
+    assert!(size.z < crate::movement::VAULT_HEIGHT);
+    // Solid where it stands...
+    let state = exploring_at(&world, scooter.pos.x - 2.0, scooter.pos.y, 0.0);
+    let (state, _) = hold(&world, state, Vec2::X, Pace::Walk, 3.0);
+    let p = explore(&state).player;
+    assert!(
+        p.pos.x < scooter.pos.x - size.x / 2.0,
+        "walked into it: {}",
+        p.pos
+    );
+    // ...but a metre to its side you walk straight past.
+    let state = exploring_at(&world, scooter.pos.x - 2.0, scooter.pos.y + 0.35 + 1.0, 0.0);
+    let (state, _) = hold(&world, state, Vec2::X, Pace::Walk, 3.0);
+    let p = explore(&state).player;
+    assert!(
+        p.pos.x > scooter.pos.x + 2.0,
+        "blocked beside it: {}",
+        p.pos
+    );
+}
+
+#[test]
+fn a_vehicle_footprint_is_its_rectangle_turned_to_its_heading() {
+    let v = crate::Vehicle::new(
+        "v".into(),
+        VehicleKind::Car,
+        Vec2::new(10.0, 5.0),
+        std::f32::consts::FRAC_PI_2,
+    );
+    let (min, max) = v.bounds();
+    assert!(
+        (max - min - Vec2::new(1.78, 4.2)).length() < 1e-4,
+        "{min} {max}"
+    );
+    // The first two corners are the front.
+    assert!(v.footprint[0].y > 7.0 && v.footprint[1].y > 7.0);
+}
+
+#[test]
+fn a_chunk_without_vehicles_still_loads() {
+    let (base, _) = split_world(&test_world_json());
+    let world = World::from_json(&base).expect("base parses");
+    assert_eq!(world.vehicles().count(), 0, "streamed: nothing yet");
+    let id = ChunkId { i: 0, j: 0 };
+    let old =
+        r#"{ "buildings": [], "trees": [ { "kind": "Pine", "pos": [5, 5], "trunk": 0.2 } ] }"#;
+    let world = world.with_chunk(id, old).expect("chunk without vehicles");
+    assert_eq!((world.trees().count(), world.vehicles().count()), (1, 0));
+    let with = r#"{ "vehicles": [ { "id": "a", "kind": "Van", "pos": [5, 9], "heading": 0 } ] }"#;
+    let world = world.with_chunk(id, with).expect("chunk with a vehicle");
+    assert_eq!(world.vehicles().count(), 1);
+    assert!(world.roof_under(Vec2::new(5.0, 9.0), f32::MAX).is_some());
+    let world = world.without_chunk(id);
+    assert_eq!(world.vehicles().count(), 0);
+    assert_eq!(world.roof_under(Vec2::new(5.0, 9.0), f32::MAX), None);
+}
+
+#[test]
+fn a_broadleaf_trunk_is_stout_and_you_can_leap_into_its_crown() {
+    let world = test_world();
+    let tree = tree_of(&world, TreeKind::Broadleaf);
+    let blocked = |z: f32| {
+        let state = exploring_at(&world, tree.pos.x, tree.pos.y + 0.1, z);
+        let (state, _) = update(&world, state, Event::Tick { dt: DT });
+        explore(&state).player.pos.xy().distance(tree.pos) > 0.4
+    };
+    assert!(blocked(0.0), "at the ground");
+    assert!(blocked(2.0), "the trunk forks above head height");
+    assert!(!blocked(3.0), "above the fork, in the crown");
 }
 
 #[test]
@@ -541,6 +712,10 @@ fn parikia_loads_and_everyone_stands_somewhere_sensible() {
         kinds(TreeKind::Tamarisk) > 10,
         "tamarisks behind the beaches"
     );
+    assert!(
+        kinds(TreeKind::Broadleaf) >= 2,
+        "the surveyed shade trees by Little Green Rocket and in the courtyard"
+    );
     let misplaced = [
         "little-green-rocket",
         "cava-tassos",
@@ -567,6 +742,35 @@ fn parikia_loads_and_everyone_stands_somewhere_sensible() {
 }
 
 #[test]
+fn parikia_has_its_parked_cars_on_open_ground() {
+    let world = real_world();
+    let count = world.vehicles().count();
+    assert!(count > 80, "{count} vehicles");
+    world.vehicles().for_each(|v| {
+        let corners = v.footprint.iter().copied().chain([v.pos]);
+        corners.for_each(|p| {
+            assert!(
+                !matches!(world.ground_at(p), Ground::Sea),
+                "{} stands in the sea",
+                v.id
+            );
+            assert!(
+                !world
+                    .buildings_near(p)
+                    .any(|b| crate::geom::contains(&b.footprint, p)),
+                "{} is inside a building",
+                v.id
+            );
+        });
+        assert!(
+            (world.roof_under(v.pos, f32::MAX).unwrap_or(0.0) - world.vehicle_top(v)).abs() < 1e-4,
+            "{} roof",
+            v.id
+        );
+    });
+}
+
+#[test]
 fn parikia_has_every_kind_of_ground() {
     let world = real_world();
     let size = world.max - world.min;
@@ -583,9 +787,11 @@ fn parikia_has_every_kind_of_ground() {
         Cover::Sand,
         Cover::Wood,
         Cover::Rock,
+        Cover::Dirt,
     ]
     .into_iter()
-    .filter(|&c| share(Ground::Land(c)) < 0.001)
+    // The unpaved lots are a few hundred square metres in a town of square kilometres.
+    .filter(|&c| share(Ground::Land(c)) < if c == Cover::Dirt { 1e-5 } else { 0.001 })
     .collect();
     assert!(missing.is_empty(), "no {missing:?}");
     assert!(
@@ -621,8 +827,9 @@ fn point(v: &Value) -> Vec2 {
     Vec2::new(n(0), n(1))
 }
 
-/// Split a full `world.json` the way the asset pipeline does: `base.json` (no buildings, no
-/// trees) and one `{ "buildings", "trees" }` chunk per tile of their anchors, order kept.
+/// Split a full `world.json` the way the asset pipeline does: `base.json` (no buildings, trees or
+/// vehicles) and one `{ "buildings", "trees", "vehicles" }` chunk per tile of their anchors, order
+/// kept.
 fn split_world(text: &str) -> (String, BTreeMap<ChunkId, String>) {
     let world: Value = serde_json::from_str(text).expect("world parses");
     let list = |key: &str| world[key].as_array().cloned().unwrap_or_default();
@@ -643,12 +850,17 @@ fn split_world(text: &str) -> (String, BTreeMap<ChunkId, String>) {
                 .into_iter()
                 .map(|t| (ChunkId::of(point(&t["pos"])), ("trees", t))),
         )
+        .chain(
+            list("vehicles")
+                .into_iter()
+                .map(|v| (ChunkId::of(point(&v["pos"])), ("vehicles", v))),
+        )
         .fold(
             BTreeMap::<ChunkId, Value>::new(),
             |mut tiles, (id, (key, item))| {
                 let chunk = tiles
                     .entry(id)
-                    .or_insert_with(|| json!({ "buildings": [], "trees": [] }));
+                    .or_insert_with(|| json!({ "buildings": [], "trees": [], "vehicles": [] }));
                 chunk[key].as_array_mut().expect("list").push(item);
                 tiles
             },
@@ -657,7 +869,7 @@ fn split_world(text: &str) -> (String, BTreeMap<ChunkId, String>) {
         .as_object()
         .expect("object")
         .iter()
-        .filter(|(k, _)| *k != "buildings" && *k != "trees")
+        .filter(|(k, _)| !matches!(k.as_str(), "buildings" | "trees" | "vehicles"))
         .map(|(k, v)| (k.clone(), v.clone()))
         .collect::<serde_json::Map<_, _>>();
     (
@@ -698,6 +910,7 @@ fn a_streamed_world_answers_like_the_whole_one() {
     let streamed = load(streamed, &chunks, chunks.keys().copied());
     assert_eq!(streamed.buildings().count(), whole.buildings().count());
     assert_eq!(streamed.trees().count(), whole.trees().count());
+    assert_eq!(streamed.vehicles().count(), whole.vehicles().count());
     let size = whole.max - whole.min;
     let samples = (0..(size.x / 3.0) as usize)
         .flat_map(|i| (0..(size.y / 3.0) as usize).map(move |j| (i, j)))
@@ -728,6 +941,12 @@ fn a_streamed_world_answers_like_the_whole_one() {
             .filter(|b| p.cmpge(b.min).all() && p.cmple(b.max).all())
             .filter(|b| crate::geom::contains(&b.footprint, p))
             .map(|b| b.top)
+            .chain(
+                whole
+                    .vehicles()
+                    .filter(|v| crate::geom::contains(&v.footprint, p))
+                    .map(|v| whole.vehicle_top(v)),
+            )
             .reduce(f32::max);
         assert_eq!(whole.roof_under(p, f32::MAX), every, "roof at {p}");
     });
@@ -797,6 +1016,7 @@ fn a_footprint_across_a_tile_border_is_found_from_the_neighbour() {
         let object = world.as_object_mut().expect("object");
         object.remove("buildings");
         object.remove("trees");
+        object.remove("vehicles");
         world.to_string()
     };
     let world = World::from_json(&base).expect("base parses");

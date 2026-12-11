@@ -1,0 +1,1889 @@
+{
+ "schema": "spawn-area/1",
+ "origin": {
+  "lat": 37.0855,
+  "lon": 25.1505
+ },
+ "frame": "local metres, x east, y north (same as world.json); heading = atan2(dy,dx) radians of the vehicle front, as Player.heading",
+ "centre": [
+  395.18,
+  165.86
+ ],
+ "radius": 100,
+ "sources": [
+  "OpenStreetMap (ODbL) extract + live OSM API 2026-12-11",
+  "Bing Maps aerial z19 (capture ≤2024-11, reference only)",
+  "Esri World Imagery z18 + Wayback releases 2023-04-05/2024-02-08/2024-11-18/2025-10-23/2026-05-28 (reference only)"
+ ],
+ "parking": [
+  {
+   "id": "SF-E1-01",
+   "x": 397.7,
+   "y": 247.6,
+   "heading": -0.768,
+   "kind": "car",
+   "layout": "perpendicular",
+   "confidence": "high",
+   "cluster": "SF-E1",
+   "dist": 81.8,
+   "source": "bing19+esri-wayback"
+  },
+  {
+   "id": "SF-E1-02",
+   "x": 396.1,
+   "y": 246.0,
+   "heading": -0.768,
+   "kind": "car",
+   "layout": "perpendicular",
+   "confidence": "high",
+   "cluster": "SF-E1",
+   "dist": 80.1,
+   "source": "bing19+esri-wayback"
+  },
+  {
+   "id": "SF-E1-03",
+   "x": 394.4,
+   "y": 244.2,
+   "heading": -0.768,
+   "kind": "car",
+   "layout": "perpendicular",
+   "confidence": "high",
+   "cluster": "SF-E1",
+   "dist": 78.3,
+   "source": "bing19+esri-wayback"
+  },
+  {
+   "id": "SF-E1-04",
+   "x": 392.8,
+   "y": 242.6,
+   "heading": -0.768,
+   "kind": "car",
+   "layout": "perpendicular",
+   "confidence": "high",
+   "cluster": "SF-E1",
+   "dist": 76.7,
+   "source": "bing19+esri-wayback"
+  },
+  {
+   "id": "SF-E1-05",
+   "x": 391.4,
+   "y": 241.1,
+   "heading": -0.768,
+   "kind": "car",
+   "layout": "perpendicular",
+   "confidence": "high",
+   "cluster": "SF-E1",
+   "dist": 75.3,
+   "source": "bing19+esri-wayback"
+  },
+  {
+   "id": "SF-E1-06",
+   "x": 390.0,
+   "y": 239.7,
+   "heading": -0.768,
+   "kind": "car",
+   "layout": "perpendicular",
+   "confidence": "high",
+   "cluster": "SF-E1",
+   "dist": 74.0,
+   "source": "bing19+esri-wayback"
+  },
+  {
+   "id": "SF-E1-07",
+   "x": 388.5,
+   "y": 238.1,
+   "heading": -0.768,
+   "kind": "car",
+   "layout": "perpendicular",
+   "confidence": "high",
+   "cluster": "SF-E1",
+   "dist": 72.5,
+   "source": "bing19+esri-wayback"
+  },
+  {
+   "id": "SF-E1b-01",
+   "x": 385.1,
+   "y": 236.1,
+   "heading": -1.168,
+   "kind": "car",
+   "layout": "perpendicular",
+   "confidence": "medium",
+   "cluster": "SF-E1b",
+   "dist": 70.9,
+   "source": "bing19+esri-wayback"
+  },
+  {
+   "id": "SF-E2-01",
+   "x": 378.1,
+   "y": 232.4,
+   "heading": -2.339,
+   "kind": "car",
+   "layout": "parallel",
+   "confidence": "medium",
+   "cluster": "SF-E2",
+   "dist": 68.7,
+   "source": "bing19+esri-wayback"
+  },
+  {
+   "id": "SF-E2-02",
+   "x": 374.7,
+   "y": 228.8,
+   "heading": -2.339,
+   "kind": "car",
+   "layout": "parallel",
+   "confidence": "medium",
+   "cluster": "SF-E2",
+   "dist": 66.2,
+   "source": "bing19+esri-wayback"
+  },
+  {
+   "id": "SF-E3-01",
+   "x": 371.5,
+   "y": 227.7,
+   "heading": -0.768,
+   "kind": "car",
+   "layout": "perpendicular",
+   "confidence": "high",
+   "cluster": "SF-E3",
+   "dist": 66.2,
+   "source": "bing19+esri-wayback"
+  },
+  {
+   "id": "SF-E3-02",
+   "x": 368.7,
+   "y": 224.8,
+   "heading": -0.768,
+   "kind": "car",
+   "layout": "perpendicular",
+   "confidence": "high",
+   "cluster": "SF-E3",
+   "dist": 64.6,
+   "source": "bing19+esri-wayback"
+  },
+  {
+   "id": "SF-E3-03",
+   "x": 365.2,
+   "y": 221.2,
+   "heading": -0.768,
+   "kind": "car",
+   "layout": "perpendicular",
+   "confidence": "high",
+   "cluster": "SF-E3",
+   "dist": 62.9,
+   "source": "bing19+esri-wayback"
+  },
+  {
+   "id": "SF-E3-04",
+   "x": 363.2,
+   "y": 219.1,
+   "heading": -0.768,
+   "kind": "car",
+   "layout": "perpendicular",
+   "confidence": "high",
+   "cluster": "SF-E3",
+   "dist": 62.1,
+   "source": "bing19+esri-wayback"
+  },
+  {
+   "id": "SF-E3-05",
+   "x": 360.7,
+   "y": 216.5,
+   "heading": -0.768,
+   "kind": "car",
+   "layout": "perpendicular",
+   "confidence": "high",
+   "cluster": "SF-E3",
+   "dist": 61.3,
+   "source": "bing19+esri-wayback"
+  },
+  {
+   "id": "SF-E3-06",
+   "x": 359.0,
+   "y": 214.7,
+   "heading": -0.768,
+   "kind": "car",
+   "layout": "perpendicular",
+   "confidence": "high",
+   "cluster": "SF-E3",
+   "dist": 60.8,
+   "source": "bing19+esri-wayback"
+  },
+  {
+   "id": "SF-E3-07",
+   "x": 356.5,
+   "y": 212.2,
+   "heading": -0.768,
+   "kind": "car",
+   "layout": "perpendicular",
+   "confidence": "high",
+   "cluster": "SF-E3",
+   "dist": 60.4,
+   "source": "bing19+esri-wayback"
+  },
+  {
+   "id": "SF-E4-01",
+   "x": 349.2,
+   "y": 207.5,
+   "heading": -1.268,
+   "kind": "car",
+   "layout": "angled",
+   "confidence": "high",
+   "cluster": "SF-E4",
+   "dist": 62.0,
+   "source": "bing19+esri-wayback"
+  },
+  {
+   "id": "SF-E4-02",
+   "x": 347.5,
+   "y": 205.7,
+   "heading": -1.268,
+   "kind": "car",
+   "layout": "angled",
+   "confidence": "high",
+   "cluster": "SF-E4",
+   "dist": 62.2,
+   "source": "bing19+esri-wayback"
+  },
+  {
+   "id": "SF-E4-03",
+   "x": 345.7,
+   "y": 203.9,
+   "heading": -1.268,
+   "kind": "car",
+   "layout": "angled",
+   "confidence": "high",
+   "cluster": "SF-E4",
+   "dist": 62.4,
+   "source": "bing19+esri-wayback"
+  },
+  {
+   "id": "SF-E4-04",
+   "x": 344.0,
+   "y": 202.1,
+   "heading": -1.268,
+   "kind": "car",
+   "layout": "angled",
+   "confidence": "high",
+   "cluster": "SF-E4",
+   "dist": 62.7,
+   "source": "bing19+esri-wayback"
+  },
+  {
+   "id": "SF-E4-05",
+   "x": 342.6,
+   "y": 200.7,
+   "heading": -1.268,
+   "kind": "car",
+   "layout": "angled",
+   "confidence": "high",
+   "cluster": "SF-E4",
+   "dist": 63.1,
+   "source": "bing19+esri-wayback"
+  },
+  {
+   "id": "SF-E4-06",
+   "x": 340.9,
+   "y": 198.9,
+   "heading": -1.268,
+   "kind": "car",
+   "layout": "angled",
+   "confidence": "high",
+   "cluster": "SF-E4",
+   "dist": 63.6,
+   "source": "bing19+esri-wayback"
+  },
+  {
+   "id": "SF-E4-07",
+   "x": 338.4,
+   "y": 196.4,
+   "heading": -1.268,
+   "kind": "car",
+   "layout": "angled",
+   "confidence": "high",
+   "cluster": "SF-E4",
+   "dist": 64.4,
+   "source": "bing19+esri-wayback"
+  },
+  {
+   "id": "SF-E5-01",
+   "x": 328.8,
+   "y": 199.4,
+   "heading": -1.624,
+   "kind": "car",
+   "layout": "angled",
+   "confidence": "high",
+   "cluster": "SF-E5",
+   "dist": 74.3,
+   "source": "bing19+esri-wayback"
+  },
+  {
+   "id": "SF-E5-02",
+   "x": 326.1,
+   "y": 198.1,
+   "heading": -1.624,
+   "kind": "car",
+   "layout": "angled",
+   "confidence": "high",
+   "cluster": "SF-E5",
+   "dist": 76.2,
+   "source": "bing19+esri-wayback"
+  },
+  {
+   "id": "SF-E5-03",
+   "x": 323.3,
+   "y": 196.7,
+   "heading": -1.624,
+   "kind": "car",
+   "layout": "angled",
+   "confidence": "high",
+   "cluster": "SF-E5",
+   "dist": 78.2,
+   "source": "bing19+esri-wayback"
+  },
+  {
+   "id": "SF-E5-04",
+   "x": 320.6,
+   "y": 195.4,
+   "heading": -1.624,
+   "kind": "car",
+   "layout": "angled",
+   "confidence": "high",
+   "cluster": "SF-E5",
+   "dist": 80.3,
+   "source": "bing19+esri-wayback"
+  },
+  {
+   "id": "SF-E5-05",
+   "x": 317.8,
+   "y": 194.1,
+   "heading": -1.624,
+   "kind": "car",
+   "layout": "angled",
+   "confidence": "high",
+   "cluster": "SF-E5",
+   "dist": 82.4,
+   "source": "bing19+esri-wayback"
+  },
+  {
+   "id": "SF-E5-06",
+   "x": 315.0,
+   "y": 192.8,
+   "heading": -1.624,
+   "kind": "car",
+   "layout": "angled",
+   "confidence": "high",
+   "cluster": "SF-E5",
+   "dist": 84.5,
+   "source": "bing19+esri-wayback"
+  },
+  {
+   "id": "SF-E5-07",
+   "x": 312.3,
+   "y": 191.5,
+   "heading": -1.624,
+   "kind": "car",
+   "layout": "angled",
+   "confidence": "high",
+   "cluster": "SF-E5",
+   "dist": 86.8,
+   "source": "bing19+esri-wayback"
+  },
+  {
+   "id": "SF-E5-08",
+   "x": 309.5,
+   "y": 190.1,
+   "heading": -1.624,
+   "kind": "car",
+   "layout": "angled",
+   "confidence": "high",
+   "cluster": "SF-E5",
+   "dist": 89.0,
+   "source": "bing19+esri-wayback"
+  },
+  {
+   "id": "SF-E5-09",
+   "x": 306.8,
+   "y": 188.8,
+   "heading": -1.624,
+   "kind": "car",
+   "layout": "angled",
+   "confidence": "high",
+   "cluster": "SF-E5",
+   "dist": 91.3,
+   "source": "bing19+esri-wayback"
+  },
+  {
+   "id": "SF-E5-10",
+   "x": 304.0,
+   "y": 187.5,
+   "heading": -1.624,
+   "kind": "car",
+   "layout": "angled",
+   "confidence": "high",
+   "cluster": "SF-E5",
+   "dist": 93.7,
+   "source": "bing19+esri-wayback"
+  },
+  {
+   "id": "SF-E5-11",
+   "x": 301.2,
+   "y": 186.2,
+   "heading": -1.624,
+   "kind": "car",
+   "layout": "angled",
+   "confidence": "high",
+   "cluster": "SF-E5",
+   "dist": 96.1,
+   "source": "bing19+esri-wayback"
+  },
+  {
+   "id": "SF-E5-12",
+   "x": 298.5,
+   "y": 184.9,
+   "heading": -1.624,
+   "kind": "car",
+   "layout": "angled",
+   "confidence": "high",
+   "cluster": "SF-E5",
+   "dist": 98.5,
+   "source": "bing19+esri-wayback"
+  },
+  {
+   "id": "SF-E5-13",
+   "x": 295.7,
+   "y": 183.5,
+   "heading": -1.624,
+   "kind": "car",
+   "layout": "angled",
+   "confidence": "high",
+   "cluster": "SF-E5",
+   "dist": 101.0,
+   "source": "bing19+esri-wayback"
+  },
+  {
+   "id": "SF-E5-14",
+   "x": 293.0,
+   "y": 182.2,
+   "heading": -1.624,
+   "kind": "car",
+   "layout": "angled",
+   "confidence": "high",
+   "cluster": "SF-E5",
+   "dist": 103.5,
+   "source": "bing19+esri-wayback"
+  },
+  {
+   "id": "SF-E5-15",
+   "x": 290.2,
+   "y": 180.9,
+   "heading": -1.624,
+   "kind": "car",
+   "layout": "angled",
+   "confidence": "high",
+   "cluster": "SF-E5",
+   "dist": 106.0,
+   "source": "bing19+esri-wayback"
+  },
+  {
+   "id": "SF-E5-16",
+   "x": 287.4,
+   "y": 179.6,
+   "heading": -1.624,
+   "kind": "car",
+   "layout": "angled",
+   "confidence": "high",
+   "cluster": "SF-E5",
+   "dist": 108.6,
+   "source": "bing19+esri-wayback"
+  },
+  {
+   "id": "SF-W1-01",
+   "x": 402.0,
+   "y": 265.7,
+   "heading": 2.973,
+   "kind": "car",
+   "layout": "angled",
+   "confidence": "high",
+   "cluster": "SF-W1",
+   "dist": 100.1,
+   "source": "bing19+esri-wayback"
+  },
+  {
+   "id": "SF-W1-02",
+   "x": 399.4,
+   "y": 263.8,
+   "heading": 2.973,
+   "kind": "car",
+   "layout": "angled",
+   "confidence": "high",
+   "cluster": "SF-W1",
+   "dist": 98.0,
+   "source": "bing19+esri-wayback"
+  },
+  {
+   "id": "SF-W1-03",
+   "x": 396.9,
+   "y": 261.9,
+   "heading": 2.973,
+   "kind": "car",
+   "layout": "angled",
+   "confidence": "high",
+   "cluster": "SF-W1",
+   "dist": 96.1,
+   "source": "bing19+esri-wayback"
+  },
+  {
+   "id": "SF-W1-04",
+   "x": 394.4,
+   "y": 260.0,
+   "heading": 2.973,
+   "kind": "car",
+   "layout": "angled",
+   "confidence": "high",
+   "cluster": "SF-W1",
+   "dist": 94.2,
+   "source": "bing19+esri-wayback"
+  },
+  {
+   "id": "SF-W1-05",
+   "x": 391.9,
+   "y": 258.1,
+   "heading": 2.973,
+   "kind": "car",
+   "layout": "angled",
+   "confidence": "high",
+   "cluster": "SF-W1",
+   "dist": 92.3,
+   "source": "bing19+esri-wayback"
+  },
+  {
+   "id": "SF-W1-06",
+   "x": 389.4,
+   "y": 256.3,
+   "heading": 2.973,
+   "kind": "car",
+   "layout": "angled",
+   "confidence": "high",
+   "cluster": "SF-W1",
+   "dist": 90.6,
+   "source": "bing19+esri-wayback"
+  },
+  {
+   "id": "SF-W1-07",
+   "x": 386.8,
+   "y": 254.4,
+   "heading": 2.973,
+   "kind": "car",
+   "layout": "angled",
+   "confidence": "high",
+   "cluster": "SF-W1",
+   "dist": 88.9,
+   "source": "bing19+esri-wayback"
+  },
+  {
+   "id": "SF-W1-08",
+   "x": 384.3,
+   "y": 252.5,
+   "heading": 2.973,
+   "kind": "car",
+   "layout": "angled",
+   "confidence": "high",
+   "cluster": "SF-W1",
+   "dist": 87.3,
+   "source": "bing19+esri-wayback"
+  },
+  {
+   "id": "SF-W1-09",
+   "x": 381.8,
+   "y": 250.6,
+   "heading": 2.973,
+   "kind": "car",
+   "layout": "angled",
+   "confidence": "high",
+   "cluster": "SF-W1",
+   "dist": 85.8,
+   "source": "bing19+esri-wayback"
+  },
+  {
+   "id": "SF-W1-10",
+   "x": 379.3,
+   "y": 248.7,
+   "heading": 2.973,
+   "kind": "car",
+   "layout": "angled",
+   "confidence": "high",
+   "cluster": "SF-W1",
+   "dist": 84.4,
+   "source": "bing19+esri-wayback"
+  },
+  {
+   "id": "SF-W1-11",
+   "x": 376.8,
+   "y": 246.8,
+   "heading": 2.973,
+   "kind": "car",
+   "layout": "angled",
+   "confidence": "high",
+   "cluster": "SF-W1",
+   "dist": 83.0,
+   "source": "bing19+esri-wayback"
+  },
+  {
+   "id": "SF-W1-12",
+   "x": 374.2,
+   "y": 244.9,
+   "heading": 2.973,
+   "kind": "car",
+   "layout": "angled",
+   "confidence": "high",
+   "cluster": "SF-W1",
+   "dist": 81.8,
+   "source": "bing19+esri-wayback"
+  },
+  {
+   "id": "SF-W1-13",
+   "x": 371.7,
+   "y": 243.0,
+   "heading": 2.973,
+   "kind": "car",
+   "layout": "angled",
+   "confidence": "high",
+   "cluster": "SF-W1",
+   "dist": 80.7,
+   "source": "bing19+esri-wayback"
+  },
+  {
+   "id": "SF-W1-14",
+   "x": 369.2,
+   "y": 241.2,
+   "heading": 2.973,
+   "kind": "car",
+   "layout": "angled",
+   "confidence": "high",
+   "cluster": "SF-W1",
+   "dist": 79.7,
+   "source": "bing19+esri-wayback"
+  },
+  {
+   "id": "SF-W1-15",
+   "x": 366.7,
+   "y": 239.3,
+   "heading": 2.973,
+   "kind": "car",
+   "layout": "angled",
+   "confidence": "high",
+   "cluster": "SF-W1",
+   "dist": 78.7,
+   "source": "bing19+esri-wayback"
+  },
+  {
+   "id": "SF-W2-01",
+   "x": 314.6,
+   "y": 206.2,
+   "heading": 2.973,
+   "kind": "car",
+   "layout": "angled",
+   "confidence": "medium",
+   "cluster": "SF-W2",
+   "dist": 90.1,
+   "source": "bing19+esri-wayback"
+  },
+  {
+   "id": "SF-W2-02",
+   "x": 311.3,
+   "y": 204.5,
+   "heading": 2.973,
+   "kind": "car",
+   "layout": "angled",
+   "confidence": "medium",
+   "cluster": "SF-W2",
+   "dist": 92.3,
+   "source": "bing19+esri-wayback"
+  },
+  {
+   "id": "SF-W2-03",
+   "x": 308.0,
+   "y": 202.8,
+   "heading": 2.973,
+   "kind": "car",
+   "layout": "angled",
+   "confidence": "medium",
+   "cluster": "SF-W2",
+   "dist": 94.7,
+   "source": "bing19+esri-wayback"
+  },
+  {
+   "id": "SF-W2-04",
+   "x": 304.8,
+   "y": 201.1,
+   "heading": 2.973,
+   "kind": "car",
+   "layout": "angled",
+   "confidence": "medium",
+   "cluster": "SF-W2",
+   "dist": 97.0,
+   "source": "bing19+esri-wayback"
+  },
+  {
+   "id": "SF-W2-05",
+   "x": 301.5,
+   "y": 199.4,
+   "heading": 2.973,
+   "kind": "car",
+   "layout": "angled",
+   "confidence": "medium",
+   "cluster": "SF-W2",
+   "dist": 99.5,
+   "source": "bing19+esri-wayback"
+  },
+  {
+   "id": "SF-W2-06",
+   "x": 298.2,
+   "y": 197.7,
+   "heading": 2.973,
+   "kind": "car",
+   "layout": "angled",
+   "confidence": "medium",
+   "cluster": "SF-W2",
+   "dist": 102.0,
+   "source": "bing19+esri-wayback"
+  },
+  {
+   "id": "SF-W2-07",
+   "x": 294.9,
+   "y": 196.0,
+   "heading": 2.973,
+   "kind": "car",
+   "layout": "angled",
+   "confidence": "medium",
+   "cluster": "SF-W2",
+   "dist": 104.7,
+   "source": "bing19+esri-wayback"
+  },
+  {
+   "id": "LOT-NE-W-01",
+   "x": 436.6,
+   "y": 222.0,
+   "heading": -0.768,
+   "kind": "car",
+   "layout": "perpendicular",
+   "confidence": "high",
+   "cluster": "LOT-NE-W",
+   "dist": 69.8,
+   "source": "bing19+esri-wayback"
+  },
+  {
+   "id": "LOT-NE-W-02",
+   "x": 435.0,
+   "y": 220.3,
+   "heading": -0.768,
+   "kind": "car",
+   "layout": "perpendicular",
+   "confidence": "high",
+   "cluster": "LOT-NE-W",
+   "dist": 67.4,
+   "source": "bing19+esri-wayback"
+  },
+  {
+   "id": "LOT-NE-W-03",
+   "x": 433.2,
+   "y": 218.4,
+   "heading": -0.768,
+   "kind": "car",
+   "layout": "perpendicular",
+   "confidence": "high",
+   "cluster": "LOT-NE-W",
+   "dist": 64.9,
+   "source": "bing19+esri-wayback"
+  },
+  {
+   "id": "LOT-NE-W-04",
+   "x": 431.5,
+   "y": 216.7,
+   "heading": -0.768,
+   "kind": "car",
+   "layout": "perpendicular",
+   "confidence": "high",
+   "cluster": "LOT-NE-W",
+   "dist": 62.5,
+   "source": "bing19+esri-wayback"
+  },
+  {
+   "id": "LOT-NE-W-05",
+   "x": 429.7,
+   "y": 214.8,
+   "heading": -0.768,
+   "kind": "car",
+   "layout": "perpendicular",
+   "confidence": "high",
+   "cluster": "LOT-NE-W",
+   "dist": 59.9,
+   "source": "bing19+esri-wayback"
+  },
+  {
+   "id": "LOT-NE-W-06",
+   "x": 425.4,
+   "y": 210.4,
+   "heading": -0.768,
+   "kind": "car",
+   "layout": "perpendicular",
+   "confidence": "high",
+   "cluster": "LOT-NE-W",
+   "dist": 53.8,
+   "source": "bing19+esri-wayback"
+  },
+  {
+   "id": "LOT-NE-W-07",
+   "x": 423.9,
+   "y": 208.8,
+   "heading": -0.768,
+   "kind": "car",
+   "layout": "perpendicular",
+   "confidence": "high",
+   "cluster": "LOT-NE-W",
+   "dist": 51.6,
+   "source": "bing19+esri-wayback"
+  },
+  {
+   "id": "LOT-NE-E-01",
+   "x": 446.3,
+   "y": 217.9,
+   "heading": -0.768,
+   "kind": "car",
+   "layout": "perpendicular",
+   "confidence": "high",
+   "cluster": "LOT-NE-E",
+   "dist": 73.0,
+   "source": "bing19+esri-wayback"
+  },
+  {
+   "id": "LOT-NE-E-02",
+   "x": 444.5,
+   "y": 216.1,
+   "heading": -0.768,
+   "kind": "car",
+   "layout": "perpendicular",
+   "confidence": "high",
+   "cluster": "LOT-NE-E",
+   "dist": 70.4,
+   "source": "bing19+esri-wayback"
+  },
+  {
+   "id": "LOT-NE-E-03",
+   "x": 442.7,
+   "y": 214.2,
+   "heading": -0.768,
+   "kind": "car",
+   "layout": "perpendicular",
+   "confidence": "high",
+   "cluster": "LOT-NE-E",
+   "dist": 67.8,
+   "source": "bing19+esri-wayback"
+  },
+  {
+   "id": "LOT-NE-E-04",
+   "x": 440.9,
+   "y": 212.3,
+   "heading": -0.768,
+   "kind": "car",
+   "layout": "perpendicular",
+   "confidence": "high",
+   "cluster": "LOT-NE-E",
+   "dist": 65.2,
+   "source": "bing19+esri-wayback"
+  },
+  {
+   "id": "LOT-NE-E-05",
+   "x": 439.1,
+   "y": 210.5,
+   "heading": -0.768,
+   "kind": "car",
+   "layout": "perpendicular",
+   "confidence": "high",
+   "cluster": "LOT-NE-E",
+   "dist": 62.6,
+   "source": "bing19+esri-wayback"
+  },
+  {
+   "id": "LOT-NE-E-06",
+   "x": 437.3,
+   "y": 208.6,
+   "heading": -0.768,
+   "kind": "car",
+   "layout": "perpendicular",
+   "confidence": "high",
+   "cluster": "LOT-NE-E",
+   "dist": 60.0,
+   "source": "bing19+esri-wayback"
+  },
+  {
+   "id": "LOT-NE-E-07",
+   "x": 435.5,
+   "y": 206.7,
+   "heading": -0.768,
+   "kind": "car",
+   "layout": "perpendicular",
+   "confidence": "high",
+   "cluster": "LOT-NE-E",
+   "dist": 57.4,
+   "source": "bing19+esri-wayback"
+  },
+  {
+   "id": "LOT-NE-E-08",
+   "x": 433.7,
+   "y": 204.9,
+   "heading": -0.768,
+   "kind": "car",
+   "layout": "perpendicular",
+   "confidence": "high",
+   "cluster": "LOT-NE-E",
+   "dist": 54.8,
+   "source": "bing19+esri-wayback"
+  },
+  {
+   "id": "LOT-NE-E-09",
+   "x": 431.9,
+   "y": 203.0,
+   "heading": -0.768,
+   "kind": "car",
+   "layout": "perpendicular",
+   "confidence": "high",
+   "cluster": "LOT-NE-E",
+   "dist": 52.2,
+   "source": "bing19+esri-wayback"
+  },
+  {
+   "id": "LOT-SW-N-01",
+   "x": 322.0,
+   "y": 154.0,
+   "heading": -2.339,
+   "kind": "van",
+   "layout": "perpendicular",
+   "confidence": "high",
+   "cluster": "LOT-SW-N",
+   "dist": 74.2,
+   "source": "bing19+esri-wayback"
+  },
+  {
+   "id": "LOT-SW-N-02",
+   "x": 325.0,
+   "y": 151.1,
+   "heading": -2.339,
+   "kind": "car",
+   "layout": "perpendicular",
+   "confidence": "high",
+   "cluster": "LOT-SW-N",
+   "dist": 71.7,
+   "source": "bing19+esri-wayback"
+  },
+  {
+   "id": "LOT-SW-N-03",
+   "x": 328.0,
+   "y": 149.0,
+   "heading": -2.339,
+   "kind": "car",
+   "layout": "perpendicular",
+   "confidence": "high",
+   "cluster": "LOT-SW-N",
+   "dist": 69.3,
+   "source": "bing19+esri-wayback"
+  },
+  {
+   "id": "LOT-SW-N-04",
+   "x": 329.5,
+   "y": 146.7,
+   "heading": -2.339,
+   "kind": "car",
+   "layout": "perpendicular",
+   "confidence": "high",
+   "cluster": "LOT-SW-N",
+   "dist": 68.4,
+   "source": "bing19+esri-wayback"
+  },
+  {
+   "id": "LOT-SW-01",
+   "x": 319.1,
+   "y": 147.6,
+   "heading": -0.768,
+   "kind": "car",
+   "layout": "informal",
+   "confidence": "medium",
+   "cluster": "LOT-SW",
+   "dist": 78.2,
+   "source": "bing19+esri-wayback"
+  },
+  {
+   "id": "LOT-SW-02",
+   "x": 316.6,
+   "y": 146.7,
+   "heading": -0.768,
+   "kind": "car",
+   "layout": "informal",
+   "confidence": "medium",
+   "cluster": "LOT-SW",
+   "dist": 80.9,
+   "source": "bing19+esri-wayback"
+  },
+  {
+   "id": "LOT-SW-03",
+   "x": 317.9,
+   "y": 144.6,
+   "heading": -0.768,
+   "kind": "car",
+   "layout": "informal",
+   "confidence": "medium",
+   "cluster": "LOT-SW",
+   "dist": 80.2,
+   "source": "bing19+esri-wayback"
+  },
+  {
+   "id": "LOT-SW-04",
+   "x": 313.9,
+   "y": 142.2,
+   "heading": -0.768,
+   "kind": "car",
+   "layout": "informal",
+   "confidence": "medium",
+   "cluster": "LOT-SW",
+   "dist": 84.7,
+   "source": "bing19+esri-wayback"
+  },
+  {
+   "id": "LOT-SW-05",
+   "x": 312.0,
+   "y": 141.1,
+   "heading": -0.768,
+   "kind": "car",
+   "layout": "informal",
+   "confidence": "medium",
+   "cluster": "LOT-SW",
+   "dist": 86.8,
+   "source": "bing19+esri-wayback"
+  },
+  {
+   "id": "LOT-SW-06",
+   "x": 307.3,
+   "y": 144.0,
+   "heading": -0.768,
+   "kind": "car",
+   "layout": "informal",
+   "confidence": "medium",
+   "cluster": "LOT-SW",
+   "dist": 90.6,
+   "source": "bing19+esri-wayback"
+  },
+  {
+   "id": "LOT-SW-S-01",
+   "x": 324,
+   "y": 132.5,
+   "heading": -1.45,
+   "kind": "car",
+   "layout": "perpendicular",
+   "confidence": "high",
+   "cluster": "LOT-SW-S",
+   "dist": 78.6,
+   "source": "bing19+esri-wayback"
+  },
+  {
+   "id": "LOT-SW-S-02",
+   "x": 327,
+   "y": 133,
+   "heading": -1.45,
+   "kind": "car",
+   "layout": "perpendicular",
+   "confidence": "high",
+   "cluster": "LOT-SW-S",
+   "dist": 75.7,
+   "source": "bing19+esri-wayback"
+  },
+  {
+   "id": "LOT-SW-S-03",
+   "x": 330,
+   "y": 133.2,
+   "heading": -1.45,
+   "kind": "car",
+   "layout": "perpendicular",
+   "confidence": "high",
+   "cluster": "LOT-SW-S",
+   "dist": 72.9,
+   "source": "bing19+esri-wayback"
+  },
+  {
+   "id": "LANE-SW-01",
+   "x": 318.5,
+   "y": 129.5,
+   "heading": -1.6,
+   "kind": "car",
+   "layout": "kerbside",
+   "confidence": "medium",
+   "cluster": "LANE-SW",
+   "dist": 84.9,
+   "source": "bing19+esri-wayback"
+  },
+  {
+   "id": "LANE-SW-02",
+   "x": 314.5,
+   "y": 127.5,
+   "heading": -1.9,
+   "kind": "car",
+   "layout": "kerbside",
+   "confidence": "medium",
+   "cluster": "LANE-SW",
+   "dist": 89.3,
+   "source": "bing19+esri-wayback"
+  },
+  {
+   "id": "LANE-SW-03",
+   "x": 315.5,
+   "y": 122.5,
+   "heading": -1.6,
+   "kind": "car",
+   "layout": "kerbside",
+   "confidence": "medium",
+   "cluster": "LANE-SW",
+   "dist": 90.7,
+   "source": "bing19+esri-wayback"
+  },
+  {
+   "id": "LANE-SW-04",
+   "x": 311.5,
+   "y": 116.5,
+   "heading": -1.6,
+   "kind": "car",
+   "layout": "kerbside",
+   "confidence": "medium",
+   "cluster": "LANE-SW",
+   "dist": 97.2,
+   "source": "bing19+esri-wayback"
+  },
+  {
+   "id": "LANE-SW-05",
+   "x": 317,
+   "y": 114.5,
+   "heading": -1.6,
+   "kind": "car",
+   "layout": "kerbside",
+   "confidence": "medium",
+   "cluster": "LANE-SW",
+   "dist": 93.5,
+   "source": "bing19+esri-wayback"
+  },
+  {
+   "id": "LANE-SW-06",
+   "x": 318,
+   "y": 109.5,
+   "heading": -1.6,
+   "kind": "car",
+   "layout": "kerbside",
+   "confidence": "medium",
+   "cluster": "LANE-SW",
+   "dist": 95.6,
+   "source": "bing19+esri-wayback"
+  },
+  {
+   "id": "LANE-SW-07",
+   "x": 314.5,
+   "y": 103.5,
+   "heading": 3.1,
+   "kind": "car",
+   "layout": "kerbside",
+   "confidence": "medium",
+   "cluster": "LANE-SW",
+   "dist": 102.0,
+   "source": "bing19+esri-wayback"
+  },
+  {
+   "id": "SW-YELLOW-01",
+   "x": 297.5,
+   "y": 159.5,
+   "heading": -0.9,
+   "kind": "van",
+   "layout": "kerbside",
+   "confidence": "medium",
+   "cluster": "SW-YELLOW",
+   "dist": 97.9,
+   "source": "bing19+esri-wayback"
+  },
+  {
+   "id": "LOT-SW-Y-01",
+   "x": 309.9,
+   "y": 139.8,
+   "heading": -0.768,
+   "kind": "car",
+   "layout": "informal",
+   "confidence": "medium",
+   "cluster": "LOT-SW-Y",
+   "dist": 89.2,
+   "source": "bing19+esri-wayback"
+  },
+  {
+   "id": "ORL-S-01",
+   "x": 451.4,
+   "y": 144.9,
+   "heading": 0.803,
+   "kind": "car",
+   "layout": "parallel",
+   "confidence": "low",
+   "cluster": "ORL-S",
+   "dist": 60.0,
+   "source": "bing19+esri-wayback"
+  },
+  {
+   "id": "ORL-S-02",
+   "x": 416.8,
+   "y": 100.5,
+   "heading": 0.803,
+   "kind": "car",
+   "layout": "parallel",
+   "confidence": "low",
+   "cluster": "ORL-S",
+   "dist": 68.9,
+   "source": "bing19+esri-wayback"
+  },
+  {
+   "id": "ORL-S-03",
+   "x": 401.2,
+   "y": 82.9,
+   "heading": 0.803,
+   "kind": "car",
+   "layout": "parallel",
+   "confidence": "low",
+   "cluster": "ORL-S",
+   "dist": 83.2,
+   "source": "bing19+esri-wayback"
+  },
+  {
+   "id": "ORL-S-04",
+   "x": 392.5,
+   "y": 73.9,
+   "heading": 0.803,
+   "kind": "car",
+   "layout": "parallel",
+   "confidence": "low",
+   "cluster": "ORL-S",
+   "dist": 92.0,
+   "source": "bing19+esri-wayback"
+  },
+  {
+   "id": "ORL-SC-01",
+   "x": 467.4,
+   "y": 162.9,
+   "heading": -0.768,
+   "kind": "scooter",
+   "layout": "kerbside",
+   "confidence": "low",
+   "cluster": "ORL-SC",
+   "dist": 72.2,
+   "source": "bing19+esri-wayback"
+  },
+  {
+   "id": "ORL-SC-02",
+   "x": 465.6,
+   "y": 160.3,
+   "heading": -0.768,
+   "kind": "scooter",
+   "layout": "kerbside",
+   "confidence": "low",
+   "cluster": "ORL-SC",
+   "dist": 70.7,
+   "source": "bing19+esri-wayback"
+  },
+  {
+   "id": "ORL-SC-03",
+   "x": 471.3,
+   "y": 159.7,
+   "heading": -0.768,
+   "kind": "scooter",
+   "layout": "kerbside",
+   "confidence": "low",
+   "cluster": "ORL-SC",
+   "dist": 76.4,
+   "source": "bing19+esri-wayback"
+  },
+  {
+   "id": "ORL-SC-04",
+   "x": 466.8,
+   "y": 155.1,
+   "heading": -0.768,
+   "kind": "scooter",
+   "layout": "kerbside",
+   "confidence": "low",
+   "cluster": "ORL-SC",
+   "dist": 72.4,
+   "source": "bing19+esri-wayback"
+  },
+  {
+   "id": "M1-01",
+   "x": 423.6,
+   "y": 164.3,
+   "heading": 0.803,
+   "kind": "car",
+   "layout": "parallel",
+   "confidence": "medium",
+   "cluster": "M1",
+   "dist": 28.4,
+   "source": "bing19+esri-wayback"
+  }
+ ],
+ "paths": [
+  {
+   "id": "new-M1",
+   "kind": "Street",
+   "width": 3.5,
+   "surface": "Concrete",
+   "points": [
+    [
+     408.6,
+     151.1
+    ],
+    [
+     470.5,
+     214.8
+    ]
+   ],
+   "confidence": "high",
+   "note": "NE continuation of OSM way 272554744 across Αλκίμαχου to Ευδήμου; tree-lined (dark canopy strip on its west side)"
+  },
+  {
+   "id": "new-M2",
+   "kind": "Street",
+   "width": 4.0,
+   "surface": "Concrete",
+   "points": [
+    [
+     384.1,
+     175.2
+    ],
+    [
+     442.9,
+     237.6
+    ]
+   ],
+   "confidence": "medium",
+   "note": "lane along the west side of the NE dirt car park; 4 m between a planted strip (west) and a kerb line (east). Surface pale; concrete vs compacted earth not verified"
+  },
+  {
+   "id": "new-M3",
+   "kind": "Street",
+   "width": 4.0,
+   "surface": "Concrete",
+   "points": [
+    [
+     317.3,
+     170.2
+    ],
+    [
+     334.0,
+     147.1
+    ]
+   ],
+   "confidence": "medium",
+   "note": "lane along the north edge of the SW gravel car park; cars nose-in on its south side"
+  },
+  {
+   "id": "new-M4",
+   "kind": "Footway",
+   "width": 2.5,
+   "surface": "Concrete",
+   "points": [
+    [
+     382.7,
+     176.7
+    ],
+    [
+     365.6,
+     159.7
+    ],
+    [
+     350.6,
+     146.4
+    ]
+   ],
+   "confidence": "low",
+   "note": "narrow pale passage SW from Αλκίμαχου between buildings; may be private/partly gated"
+  }
+ ],
+ "areas": [
+  {
+   "id": "lot-NE",
+   "kind": "Parking",
+   "surface": "Dirt",
+   "polygon": [
+    [
+     402.2,
+     191.1
+    ],
+    [
+     413.3,
+     180.3
+    ],
+    [
+     452.9,
+     221.3
+    ],
+    [
+     441.8,
+     232.1
+    ]
+   ],
+   "confidence": "high",
+   "note": "informal unpaved car park, brown bare earth; cars only in north half (v 50-74) in both captures"
+  },
+  {
+   "id": "lot-NE2",
+   "kind": "OpenLot",
+   "surface": "Dirt",
+   "polygon": [
+    [
+     449.2,
+     188.7
+    ],
+    [
+     459.7,
+     178.6
+    ],
+    [
+     468.0,
+     187.3
+    ],
+    [
+     457.6,
+     197.3
+    ]
+   ],
+   "confidence": "medium",
+   "note": "small walled bare-earth plot, no cars seen"
+  },
+  {
+   "id": "lot-SW",
+   "kind": "Parking",
+   "surface": "Gravel",
+   "polygon": [
+    [
+     318.2,
+     161.0
+    ],
+    [
+     336.2,
+     139.4
+    ],
+    [
+     326.4,
+     135.0
+    ],
+    [
+     312.4,
+     129.1
+    ],
+    [
+     300.9,
+     140.2
+    ]
+   ],
+   "confidence": "medium",
+   "note": "pale compacted gravel/earth lot, cars parked irregularly in every capture; exact edges approximate"
+  },
+  {
+   "id": "yard-1792",
+   "kind": "WalledYard",
+   "surface": "Concrete",
+   "polygon": [
+    [
+     397.4,
+     159.5
+    ],
+    [
+     405.3,
+     151.9
+    ],
+    [
+     395.6,
+     141.8
+    ],
+    [
+     387.7,
+     149.5
+    ]
+   ],
+   "confidence": "low",
+   "note": "open (unroofed?) walled yard where MS footprint 9000000001792 is; grey-olive ground with wall shadows"
+  }
+ ],
+ "walls": [
+  {
+   "id": "w-lotNE-kerb",
+   "kind": "Kerb",
+   "height": 0.2,
+   "points": [
+    [
+     402.2,
+     191.1
+    ],
+    [
+     441.8,
+     232.1
+    ]
+   ],
+   "confidence": "medium"
+  },
+  {
+   "id": "h-lotNE-east",
+   "kind": "Hedge",
+   "height": 3.0,
+   "points": [
+    [
+     423.7,
+     191.1
+    ],
+    [
+     450.1,
+     218.4
+    ]
+   ],
+   "confidence": "high",
+   "note": "continuous dark-green row of tall shrubs/trees along the east edge of the NE lot (species not verified)"
+  },
+  {
+   "id": "h-M2-west",
+   "kind": "Hedge",
+   "height": 2.0,
+   "points": [
+    [
+     389.5,
+     185.2
+    ],
+    [
+     436.8,
+     234.1
+    ]
+   ],
+   "confidence": "medium",
+   "note": "planted strip on the west side of lane M2"
+  },
+  {
+   "id": "w-yard-1792",
+   "kind": "Wall",
+   "height": 2.0,
+   "points": [
+    [
+     397.4,
+     159.5
+    ],
+    [
+     405.3,
+     151.9
+    ],
+    [
+     395.6,
+     141.8
+    ],
+    [
+     387.7,
+     149.5
+    ],
+    [
+     397.4,
+     159.5
+    ]
+   ],
+   "confidence": "low"
+  },
+  {
+   "id": "g-spawn-NE",
+   "kind": "Hedge",
+   "height": 3.5,
+   "points": [
+    [
+     399.1,
+     163.5
+    ],
+    [
+     415.8,
+     180.7
+    ]
+   ],
+   "confidence": "medium",
+   "note": "dark-green strip (trees/climbers) beside a narrow passage NE of the spawn"
+  },
+  {
+   "id": "g-spawn-SW",
+   "kind": "Hedge",
+   "height": 4.0,
+   "points": [
+    [
+     395.3,
+     161.6
+    ],
+    [
+     380.0,
+     145.8
+    ]
+   ],
+   "confidence": "medium",
+   "note": "dark-green strip (tall shrubs or a tree row) on the south side of Αλκίμαχου opposite the spawn"
+  }
+ ],
+ "trees": [
+  {
+   "id": "t-lgr",
+   "kind": "Broadleaf",
+   "species": "not verified",
+   "canopy_radius": 6.5,
+   "pos": [
+    356.5,
+    193.5
+   ],
+   "confidence": "high",
+   "note": "very large single canopy (about 13 m) beside Little Green Rocket / the NW end of Αλκίμαχου"
+  },
+  {
+   "id": "t-court",
+   "kind": "Broadleaf",
+   "species": "not verified",
+   "canopy_radius": 5.0,
+   "pos": [
+    398.3,
+    232.4
+   ],
+   "confidence": "high",
+   "note": "large canopy in a courtyard east of the seafront road"
+  },
+  {
+   "id": "t-quay",
+   "kind": "Broadleaf",
+   "species": "not verified",
+   "canopy_radius": 1.8,
+   "pos": [
+    357.7,
+    228.5
+   ],
+   "confidence": "medium",
+   "note": "small round tree at the quay edge of the road"
+  },
+  {
+   "id": "t-M1-1",
+   "kind": "Broadleaf",
+   "species": "not verified",
+   "canopy_radius": 2.0,
+   "pos": [
+    412.7,
+    157.3
+   ],
+   "confidence": "low",
+   "note": "tree row along lane M1 (positions spaced, not individually mapped)"
+  },
+  {
+   "id": "t-M1-2",
+   "kind": "Broadleaf",
+   "species": "not verified",
+   "canopy_radius": 2.0,
+   "pos": [
+    419.6,
+    164.5
+   ],
+   "confidence": "low",
+   "note": "tree row along lane M1 (positions spaced, not individually mapped)"
+  },
+  {
+   "id": "t-M1-3",
+   "kind": "Broadleaf",
+   "species": "not verified",
+   "canopy_radius": 2.0,
+   "pos": [
+    426.6,
+    171.7
+   ],
+   "confidence": "low",
+   "note": "tree row along lane M1 (positions spaced, not individually mapped)"
+  },
+  {
+   "id": "t-M1-4",
+   "kind": "Broadleaf",
+   "species": "not verified",
+   "canopy_radius": 2.0,
+   "pos": [
+    433.5,
+    178.9
+   ],
+   "confidence": "low",
+   "note": "tree row along lane M1 (positions spaced, not individually mapped)"
+  },
+  {
+   "id": "t-M1-5",
+   "kind": "Broadleaf",
+   "species": "not verified",
+   "canopy_radius": 2.0,
+   "pos": [
+    440.4,
+    186.1
+   ],
+   "confidence": "low",
+   "note": "tree row along lane M1 (positions spaced, not individually mapped)"
+  },
+  {
+   "id": "t-M1-6",
+   "kind": "Broadleaf",
+   "species": "not verified",
+   "canopy_radius": 2.0,
+   "pos": [
+    450.2,
+    196.2
+   ],
+   "confidence": "low",
+   "note": "tree row along lane M1 (positions spaced, not individually mapped)"
+  },
+  {
+   "id": "t-M1-7",
+   "kind": "Broadleaf",
+   "species": "not verified",
+   "canopy_radius": 2.0,
+   "pos": [
+    458.5,
+    204.8
+   ],
+   "confidence": "low",
+   "note": "tree row along lane M1 (positions spaced, not individually mapped)"
+  }
+ ],
+ "objects": [
+  {
+   "id": "p-quay-1",
+   "kind": "PlanterOrShrub",
+   "size": [
+    2.0,
+    5.0
+   ],
+   "heading": 0.803,
+   "pos": [
+    357.2,
+    238.8
+   ],
+   "confidence": "low",
+   "note": "dark-green rectangles at the same spots in 2 captures years apart, so fixed objects; planter/clipped shrub vs dark cars not verified"
+  },
+  {
+   "id": "p-quay-2",
+   "kind": "PlanterOrShrub",
+   "size": [
+    2.0,
+    5.0
+   ],
+   "heading": 0.803,
+   "pos": [
+    353.0,
+    233.0
+   ],
+   "confidence": "low",
+   "note": "dark-green rectangles at the same spots in 2 captures years apart, so fixed objects; planter/clipped shrub vs dark cars not verified"
+  },
+  {
+   "id": "p-quay-3",
+   "kind": "PlanterOrShrub",
+   "size": [
+    2.0,
+    5.0
+   ],
+   "heading": 0.803,
+   "pos": [
+    348.8,
+    230.1
+   ],
+   "confidence": "low",
+   "note": "dark-green rectangles at the same spots in 2 captures years apart, so fixed objects; planter/clipped shrub vs dark cars not verified"
+  },
+  {
+   "id": "p-quay-4",
+   "kind": "PlanterOrShrub",
+   "size": [
+    2.0,
+    5.0
+   ],
+   "heading": 0.803,
+   "pos": [
+    375.9,
+    256.8
+   ],
+   "confidence": "low",
+   "note": "dark-green rectangles at the same spots in 2 captures years apart, so fixed objects; planter/clipped shrub vs dark cars not verified"
+  },
+  {
+   "id": "p-quay-5",
+   "kind": "PlanterOrShrub",
+   "size": [
+    2.0,
+    5.0
+   ],
+   "heading": 0.803,
+   "pos": [
+    367.6,
+    248.1
+   ],
+   "confidence": "low",
+   "note": "dark-green rectangles at the same spots in 2 captures years apart, so fixed objects; planter/clipped shrub vs dark cars not verified"
+  },
+  {
+   "id": "p-quay-6",
+   "kind": "PlanterOrShrub",
+   "size": [
+    2.0,
+    5.0
+   ],
+   "heading": 0.803,
+   "pos": [
+    382.9,
+    264.0
+   ],
+   "confidence": "low",
+   "note": "dark-green rectangles at the same spots in 2 captures years apart, so fixed objects; planter/clipped shrub vs dark cars not verified"
+  }
+ ],
+ "corrections": [
+  {
+   "target": "building",
+   "id": 1474966084,
+   "field": "height",
+   "value": 1.2,
+   "confidence": "medium",
+   "note": "OSM layer=-1; imagery shows a flat dark-grey surface at ground level (sunken structure / roof at street level), not an 8 m house"
+  },
+  {
+   "target": "building",
+   "id": 1474966083,
+   "field": "height",
+   "value": 1.2,
+   "confidence": "medium",
+   "note": "OSM layer=-1; same as 1474966084"
+  },
+  {
+   "target": "building",
+   "id": 9000000001792,
+   "field": "remove",
+   "value": "replace with area yard-1792",
+   "confidence": "low",
+   "note": "MS footprint over what looks like an open walled yard"
+  },
+  {
+   "target": "path",
+   "id": 30773336,
+   "field": "width",
+   "value": 3.5,
+   "confidence": "medium",
+   "note": "Αλκίμαχου measures about 3.5 m wall to wall at the spawn; no parked cars; no pavements"
+  },
+  {
+   "target": "path",
+   "id": 30773333,
+   "field": "parking",
+   "value": "east kerb: perpendicular/angled bays almost continuous; quay side: angled row",
+   "confidence": "high",
+   "note": "see SF-* clusters"
+  },
+  {
+   "target": "place",
+   "id": "little-green-rocket",
+   "field": "note",
+   "value": "terrace lies under/next to the big canopy t-lgr; harbour view",
+   "confidence": "medium"
+  }
+ ]
+}
