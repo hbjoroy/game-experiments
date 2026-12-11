@@ -18,9 +18,22 @@ to talk to, and places to discover. All of that is in this slice.
 ## Run
 
 ```bash
-cargo test --workspace                 # rules (movement, conversations, discovery, real-map sanity)
+cargo test --workspace                 # rules (movement, conversations, discovery, real-map sanity), server
 npm install && npm run dev             # browser (forwards to web/)
 ```
+
+The game's own server (`crates/server`, what https://games.bjoroy.me/paros/ runs): it serves the built client
+and the streamed world from memory at `http://localhost:8080/paros/`.
+
+```bash
+npm run build                          # web/dist/, with the stream under web/dist/world/
+cargo run --release -p paros_server    # PORT=8080 BASE_PATH=/paros WEB_DIR=web/dist WORLD_DIR=<WEB_DIR>/world
+node crates/server/smoke.mjs           # headless Chromium against it: canvas, tiles streamed, no errors or 404s
+curl -sI 'http://localhost:8080/paros/world/manifest.json'   # cache-control: no-cache, etag, ...
+```
+
+`RUST_LOG=debug` for more than one line per request. Shipping it as an image: `site/build.sh paros` (static
+musl binaries for amd64 and arm64) and `site/Dockerfile.server`; see `site/README.md`.
 
 Controls: **WASD** move (camera-relative) · **mouse** look (click to capture) · **wheel** zoom ·
 **Shift** free-run (run up walls, vault, leap off roof edges) · **Space** jump / kick off a wall ·
@@ -106,6 +119,10 @@ ML Building Footprints inside the bbox, cut from the Greece file for quadkey 122
   - `movement.rs` — the body: `Grounded{gait} | Airborne | Climbing | Mantling | Swimming`
   - `social.rs` — conversations, familiarity (`Stranger → Acquainted → Friend`), discovering places
   - `rules.rs` — `update(&World, State, Event) -> (State, Vec<Effect>)`; `view.rs` — HUD prompt
+- `crates/server` — `paros_server`, the game's HTTP server (axum): `store.rs` (the stream in memory, hashed and
+  precompressed once), `world.rs` (pure: which answer a world request gets: cache policy, ETag/304, encoding,
+  content type), `statics.rs` (client files under the base path), `app.rs` (router, thin handlers), `config.rs`
+  (environment); `tests/http.rs` drives the router end to end; `smoke.mjs` checks a running server in Chromium
 - `crates/web` — wasm-bindgen `Game` (owns `World` + `State`, fixed 60 Hz step, render interpolation)
 - `web/src` — three.js client: `world.ts` (fetches the manifest, base and tiles from `world/`), `streaming.ts`
   (which tiles are detailed: fetch, build, release, memory budget), `render/town.ts` (the base scene built once,
@@ -317,6 +334,29 @@ ML Building Footprints inside the bbox, cut from the Greece file for quadkey 122
   - *Start-up.* The title waits for the 3×3 tiles under the fly-by; the 3×3 at the arrival point (spawn
     or `?at=`) streams in behind the title card. While exploring, the core waits (`ready()`) for missing
     tiles around the player and the HUD shows a small "loading…".
+- 2026-12-11 — **The game gets its own Rust server** (`crates/server`, `docs/streaming.md` "Server"), the first
+  step towards a larger server-side world, interiors and multi-user play. It replaces the nginx image for paros
+  only; the portal and other games keep nginx.
+  - *axum + tokio + tower-http* (not on `docs/libraries.md`): the mainstream Rust HTTP stack, maintained together
+    by the tokio project, pure Rust (no OpenSSL; TLS ends at Cloudflare), and the same stack will carry the
+    planned WebSocket at `/paros/live`. tower-http provides the static file service (with path-traversal
+    protection) and the request log. Also new: `bytes`, `sha2` (content hashes), `flate2` and `brotli`
+    (precompression), `tracing`, and `anyhow` in the binary.
+  - *One in-memory store, shared*: the stream (~9 MB, 162 files) is read once at start into an immutable store
+    behind an `Arc`, with bodies as `Bytes`, so every connection shares one copy and a response is a
+    reference-count bump. Hashes and brotli/gzip variants of the JSON are computed there once (about 1.3 s of
+    CPU), never per request. Measured: 13 MB resident after start, 28 MB peak while compressing.
+  - *Caching follows the contract*: `manifest.json` revalidates; a file requested by its own `?v=<hash>` is
+    immutable for a year, any other version or none is `no-cache`, so a stale URL is never pinned. ETags per
+    encoding, 304 on `If-None-Match`.
+  - *Functional core*: what a request gets (`world::reply`, `statics::cache_for`) is pure and unit-tested;
+    handlers only translate HTTP. Multi-user is decided but not built (see the crate docs).
+  - *Static musl images*: `site/build.sh` cross-compiles `x86_64-` and `aarch64-unknown-linux-musl` with
+    `rust-lld` (works because every dependency is pure Rust), and `site/Dockerfile.server` only copies the
+    binary for the target architecture onto `distroless/static` (non-root, no shell). arm64 needs no emulated
+    compilation, as with the nginx images. The image is 10 MB compressed per architecture. It is a drop-in for
+    the `static-site` chart (port 8080, `/healthz`, read-only root, any non-root uid, nothing written), so the
+    chart is reused unchanged.
 
 ## Businesses
 

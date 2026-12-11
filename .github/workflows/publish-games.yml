@@ -1,5 +1,8 @@
-# Build the published games (site/games.json) and the portal into nginx images, push them to
+# Build the published games (site/games.json) and the portal into images, push them to
 # oci.bjoroy.me/games/<site>:<short sha>, then commit the new tags to site/deploy/ on main.
+# Sites are nginx images (site/Dockerfile), except games marked "server": "rust" in games.json,
+# which ship their own Rust server (site/Dockerfile.server, static musl binaries cross-compiled
+# by site/build.sh).
 # ArgoCD watches site/deploy/ and rolls out to https://games.bjoroy.me: merge to main = deploy.
 # Pull requests only build (no push, no deploy).
 #
@@ -97,10 +100,24 @@ jobs:
         with:
           node-version: 22
 
+      - name: How the site ships (nginx, or its own server)
+        id: kind
+        env:
+          SITE: ${{ matrix.site }}
+        run: |
+          server=$(node -e 'const g = require("./site/games.json").games.find((g) => g.name === process.argv[1]); console.log(g?.server ?? "static")' "$SITE")
+          echo "server=$server" >> "$GITHUB_OUTPUT"
+          echo "$SITE ships as: $server"
+
+      - name: Rust targets for the game server (static musl, amd64 + arm64)
+        if: steps.kind.outputs.server == 'rust'
+        run: rustup target add x86_64-unknown-linux-musl aarch64-unknown-linux-musl
+
       - name: Build and stage the site
         run: site/build.sh "${{ matrix.site }}"
 
-      # The image only copies static files onto nginx, so arm64 needs no emulation.
+      # The images only copy files (static files onto nginx, or prebuilt static binaries onto
+      # distroless), so arm64 needs no emulation.
       - uses: docker/setup-buildx-action@v4
 
       - name: Log in to the OCI registry
@@ -115,7 +132,8 @@ jobs:
         uses: docker/build-push-action@v7
         with:
           context: site/out/${{ matrix.site }}
-          file: site/Dockerfile
+          file: ${{ steps.kind.outputs.server == 'rust' && 'site/Dockerfile.server' || 'site/Dockerfile' }}
+          build-args: ${{ steps.kind.outputs.server == 'rust' && format('GAME={0}', matrix.site) || '' }}
           platforms: linux/amd64,linux/arm64
           push: ${{ needs.plan.outputs.push == 'true' }}
           tags: |

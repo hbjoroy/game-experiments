@@ -1,12 +1,13 @@
 ---
 name: publish-game
-description: Publish a web experiment on https://games.bjoroy.me (portal + /<name>/), or update, roll back or unpublish one. Covers the site/games.json catalogue, nginx images on oci.bjoroy.me, the static-site Helm chart, and site/deploy/ (watched by ArgoCD). Use when the user wants a game online, shared, hosted or deployed, asks why a game isn't live, or changes the hosting setup.
+description: Publish a web experiment on https://games.bjoroy.me (portal + /<name>/), or update, roll back or unpublish one. Covers the site/games.json catalogue, nginx images (or a game's own Rust server image) on oci.bjoroy.me, the static-site Helm chart, and site/deploy/ (watched by ArgoCD). Use when the user wants a game online, shared, hosted or deployed, asks why a game isn't live, or changes the hosting setup.
 ---
 
 # Publish a game on games.bjoroy.me
 
 Each published game is served at `https://games.bjoroy.me/<name>/`, and a portal at `/` lists them.
-All static. **Merging to `main` is the deploy**: nothing else to click.
+Static files on nginx by default; a game can opt in to its own Rust server (below).
+**Merging to `main` is the deploy**: nothing else to click.
 
 ```
 merge to main ──▶ Publish games workflow ──▶ oci.bjoroy.me/games/<site>:<sha7>   (only changed sites)
@@ -40,6 +41,22 @@ never touched again) and the single Cloudflare route above.
 6. **Merge to `main`.** A few minutes later it's live. Check with
    `node site/smoke.mjs https://games.bjoroy.me`.
 
+## A game with its own server
+
+For a game that needs a backend (paros: the streamed world from memory, later multiplayer):
+
+1. A binary crate `crates/server` named `<name>_server` in the experiment's workspace, with
+   pure-Rust dependencies only (axum/tokio/tower-http; no OpenSSL), so it links as a static musl
+   binary with `rust-lld`. It must behave like the nginx image: port 8080 (`PORT`), everything
+   under `/<name>/` (`BASE_PATH`), `/<name>` → `/<name>/`, `GET /healthz` → 200, client files from
+   `WEB_DIR`, no writes to disk, runs as any non-root uid. See `experiments/paros/crates/server`.
+2. Add `"server": "rust"` to its `games.json` entry.
+3. `site/build.sh <name>` then stages `html/<name>/` plus `bin/{amd64,arm64}/server`, and the
+   image comes from `site/Dockerfile.server` (`--build-arg GAME=<name>`, distroless static). The
+   workflow does this by itself; the `static-site` chart and the portal route are unchanged.
+4. Check the image locally: `docker build -f site/Dockerfile.server --build-arg GAME=<name> -t g site/out/<name>`
+   and `docker run --rm -p 8080:8080 --read-only g`.
+
 ## Updating, rolling back, removing
 
 - **Update**: merge game changes to `main`. Only the changed game is rebuilt and redeployed.
@@ -63,5 +80,6 @@ workflow's own `GITHUB_TOKEN`.
   use `^~` locations, so the portal's regex locations can't catch them.
 - The chart (`site/helm/static-site`) is read from `main` by every site, so a chart change rolls
   out to all games on merge. Keep it compatible with the existing `site/deploy/*.yaml` values.
-- Keep games static. Server features (scoreboards, multiplayer) come later as one shared service at
-  `games.bjoroy.me/api/`, with its own file in `site/deploy/`. No per-game backends.
+- Games are static unless they need a backend; then they get their own server as above (one process
+  per game, games stay separate). Features shared by all games (scoreboards) would be one shared
+  service at `games.bjoroy.me/api/`, with its own file in `site/deploy/`.

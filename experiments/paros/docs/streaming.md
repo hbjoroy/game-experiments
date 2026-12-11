@@ -1,9 +1,10 @@
 # World streaming
 
 The full town lives server-side; a device holds only what is near the player. This file is the
-contract between the asset pipeline, the game rules (`crates/core`), and the client. First stage:
-the "server" is static files under `web/public/world/`; a Rust service will later serve the same
-paths (and add interiors and live entities), so the client must not assume files are static.
+contract between the asset pipeline, the game rules (`crates/core`), and the client. The files
+are built into `web/public/world/` and served by the game's Rust server (`crates/server`, see
+"Server" below) at the same paths a static host would use; interiors and live entities will come
+from the same server later, so the client must not assume files are static.
 
 ## Grid
 
@@ -51,3 +52,32 @@ paths (and add interiors and live entities), so the client must not assume files
   releases those beyond `NEAR + 1 tile` (hysteresis), least recently used first when over budget.
   Releasing disposes geometries and calls `drop_chunk`.
 - A tile shows either its detailed chunk or its `far_<i>_<j>` mesh, never both.
+
+## Server
+
+`crates/server` (`paros_server`, axum + tokio + tower-http) serves the client and these files at the
+same paths the static image used, so the client needs no change: `<base>/` (default `/paros/`) is
+the Vite build, `<base>/world/<file>` the stream.
+
+- The stream directory is read **once at start** into an immutable in-memory store shared by every
+  connection (`Arc`, bodies as `bytes::Bytes`): one copy of the world however many players. Each
+  file's hash is computed there (the same 10-hex SHA-256 prefix as the manifest), and JSON files
+  are compressed once to brotli and gzip.
+- `manifest.json`: `no-cache`. Any other file: `public, max-age=31536000, immutable` when requested
+  as `?v=<its hash>`, otherwise `no-cache`. Always a strong `ETag` (per encoding: `"<hash>"`,
+  `"<hash>-br"`, `"<hash>-gz"`); `If-None-Match` with any of them answers 304. Content types
+  `application/json`, `model/gltf-binary`, `image/png`; unknown names 404 (names are looked up in
+  the store, never joined to a path).
+- `index.html` and other client files: `no-cache`; `assets/` (content-hashed by Vite) immutable.
+  `GET /healthz` answers `ok` for the Kubernetes probes.
+- What a request gets is decided by pure functions (`world.rs`, `statics.rs`) with unit tests; the
+  axum handlers only translate.
+
+Decided for later (not built yet):
+
+- **One process per game**; games do not share a server.
+- **Multi-user**: a WebSocket per player at `<base>/live`. Per player the server keeps only a
+  position and an area of interest, the same 3×3 / 5×5 tile sets the client streams by. Entity
+  updates are grouped per tile and broadcast to the players interested in that tile. The server
+  runs the same `paros_core` rules as referee, fed with the players' inputs.
+- **Interiors**: another layer of the same store, keyed by building id, fetched at the door.
