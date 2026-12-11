@@ -1,5 +1,6 @@
 // Plants over the land cover. Trees (Aleppo pines in the grove, olives in parks and on the hills,
-// palms along the seafront road and tamarisks behind the beaches) are solid, so the converter
+// palms along the seafront road, tamarisks behind the beaches and a few surveyed big shade trees)
+// are solid, so the converter
 // places them and they arrive with the tile they stand in (docs/streaming.md). Phrygana bushes and
 // stones are scenery you walk through: hashed from the cell index here, the same every visit, and
 // built once for the whole town since they come from the terrain every device holds.
@@ -90,6 +91,8 @@ const CROWN: Readonly<Record<Tree["kind"], number>> = {
   Palm: 0x98b058,
   // Tamarisk foliage is fine, scale-like and grey-green: paler than the pines.
   Tamarisk: 0x93a482,
+  // Big shade trees: deep, glossy summer green, darker than the olives.
+  Broadleaf: 0x6f9448,
 };
 
 /** A number from a tree's position, to hash its variant and tint by. Its index in the chunk would
@@ -177,6 +180,7 @@ export const planter = (models: Models["trees"], height: HeightField): Planter =
     Olive: card(textures.Olive),
     Palm: card(textures.Palm),
     Tamarisk: card(textures.Tamarisk),
+    Broadleaf: card(textures.Broadleaf),
   };
   const material = (kind: Tree["kind"], part: string): THREE.Material =>
     part === "Bark" ? bark : part === "PalmBark" ? palmBark : cards[kind];
@@ -184,7 +188,7 @@ export const planter = (models: Models["trees"], height: HeightField): Planter =
   const white = new THREE.Color(1, 1, 1);
 
   return (trees) =>
-    (["Pine", "Olive", "Palm", "Tamarisk"] as const).flatMap((kind) => {
+    (["Pine", "Olive", "Palm", "Tamarisk", "Broadleaf"] as const).flatMap((kind) => {
       const variants: readonly Parts[] = models[kind];
       const plants = trees.filter((tr) => tr.kind === kind);
       return variants.flatMap((parts, v) => {

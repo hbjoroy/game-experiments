@@ -3,7 +3,7 @@
   python3 assets/scripts/chunk_world.py split assets/export/world.json assets/export/stream
   python3 assets/scripts/chunk_world.py manifest assets/export/stream
 
-`split` writes base.json (everything but buildings and trees), one c_<i>_<j>.json per non-empty
+`split` writes base.json (everything but buildings, trees and vehicles), one c_<i>_<j>.json per non-empty
 128 m tile and the minimap's map.png. Blender (blender_town.py) then reads those tile files, so a
 house's model always lands in the same chunk as its data. `manifest` runs last, after the chunk
 models exist, and hashes whatever the stream directory holds.
@@ -49,15 +49,27 @@ def compact(value) -> str:
     return json.dumps(value, separators=(",", ":"), ensure_ascii=False)
 
 
+# What a tile file holds; everything else in world.json goes to base.json. Trees and parked
+# vehicles belong to the tile of their position, buildings to that of their anchor.
+CHUNK_KEYS = ("buildings", "trees", "vehicles")
+
+
 def chunks(world: dict) -> dict[tuple[int, int], dict]:
-    """Tile -> {"buildings", "trees"}, each list in world.json's relative order (a stable sort by
-    tile keeps it)."""
-    tagged = [(tile_of(*anchor(b)), "buildings", b) for b in world.get("buildings", [])] + [
-        (tile_of(*t["pos"]), "trees", t) for t in world.get("trees", [])
-    ]
+    """Tile -> {"buildings", "trees", "vehicles"}, each list in world.json's relative order (a stable
+    sort by tile keeps it). A key whose list would be empty is left out (readers default it)."""
+    tagged = (
+        [(tile_of(*anchor(b)), "buildings", b) for b in world.get("buildings", [])]
+        + [(tile_of(*t["pos"]), "trees", t) for t in world.get("trees", [])]
+        + [(tile_of(*v["pos"]), "vehicles", v) for v in world.get("vehicles", [])]
+    )
     by_tile = sorted(tagged, key=lambda item: item[0])
     return {
-        tile: {kind: [obj for _, k, obj in items if k == kind] for kind in ("buildings", "trees")}
+        tile: {
+            kind: objs
+            for kind in CHUNK_KEYS
+            for objs in [[obj for _, k, obj in items if k == kind]]
+            if objs or kind != "vehicles"
+        }
         for tile, items in ((tile, list(group)) for tile, group in groupby(by_tile, key=lambda item: item[0]))
     }
 
@@ -82,13 +94,16 @@ def split(world_path: Path, stream: Path) -> None:
     for stale in (f for f in stream.iterdir() if f.is_file() and STREAM_FILE.match(f.name)):
         stale.unlink()
 
-    base = {k: v for k, v in world.items() if k not in ("buildings", "trees")}
+    base = {k: v for k, v in world.items() if k not in CHUNK_KEYS}
     (stream / "base.json").write_text(compact(base), encoding="utf-8")
     tiles = chunks(world)
     for (i, j), content in tiles.items():
         (stream / f"c_{i}_{j}.json").write_text(compact(content), encoding="utf-8")
     minimap(world, stream / "map.png")
-    print(f"split {len(world['buildings'])} buildings, {len(world['trees'])} trees into {len(tiles)} tiles")
+    print(
+        f"split {len(world['buildings'])} buildings, {len(world['trees'])} trees, "
+        f"{len(world.get('vehicles', []))} vehicles into {len(tiles)} tiles"
+    )
 
 
 def file_hash(path: Path) -> str:

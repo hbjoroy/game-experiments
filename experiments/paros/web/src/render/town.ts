@@ -1,8 +1,8 @@
 // Builds Parikia's meshes from the world data and the Blender models (models.ts). Two layers
 // (docs/streaming.md): what every device holds is built once from base.json (ground, streets,
 // shore, seafront, businesses, piers, bushes and stones, the low-detail town and every shared
-// material); a tile's whitewashed houses with painted shutters and doors, church domes, windmills
-// and trees are built when its chunk streams in, and freed again when it is released.
+// material); a tile's whitewashed houses with painted shutters and doors, church domes, windmills,
+// trees and parked vehicles are built when its chunk streams in, and freed again when it is released.
 
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
@@ -13,6 +13,7 @@ import { seafront } from "./seafront";
 import { shore } from "./shore";
 import { streets } from "./streets";
 import { planter, scenery } from "./vegetation";
+import { garage } from "./vehicles";
 import type { Models, Parts } from "./models";
 import { heightField, type HeightField } from "./terrain";
 import { masonry, plaster, shutters } from "./textures";
@@ -319,6 +320,7 @@ export const buildTown = (world: BaseData, models: Models): Town => {
     propMaterials[name.startsWith("Shutter") ? "Shutter" : name] ?? propMaterials["Trim"] ?? wallMat;
   const domes = domeKit();
   const plant = planter(models.trees, height);
+  const park = garage(models.vehicles, height);
 
   // The low-detail town: plain footprints, so no baked AO (a vertex-colour material would turn
   // them black); the same whitewash and roof deck as the detailed houses, so a tile changing over
@@ -372,6 +374,7 @@ export const buildTown = (world: BaseData, models: Models): Town => {
       ...instancedParts(models.window, propMaterial, tileOpenings.flatMap((o) => o.windows)),
       ...instancedParts(models.door, propMaterial, tileOpenings.flatMap((o) => o.doors)),
       ...plant(data.trees ?? []),
+      ...park(data.vehicles ?? []),
     ];
     const churchDomes = buildings
       .filter((b) => b.kind === "Church")

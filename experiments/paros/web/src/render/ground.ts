@@ -1,6 +1,7 @@
 // The land surface: one mesh over the elevation, its material blended per vertex between town
-// paving and the natural covers (scrub, grass, sand, pine needles) from the terrain raster, with
-// bare rock on armour-stone cells and on faces too steep to hold soil (the cliffs).
+// paving and the natural covers (scrub, grass, sand, pine needles, the bare earth of unpaved lots)
+// from the terrain raster, with bare rock on armour-stone cells and on faces too steep to hold soil
+// (the cliffs).
 
 import * as THREE from "three";
 import { CELL, type Terrain } from "../types";
@@ -10,23 +11,26 @@ import { grass, needles, sand, scrub } from "./textures";
 
 const SEABED = -3.5;
 
-/** Blend weights for one cell: (scrub, grass, sand, wood); paving is what is left over. */
-const weightsOf = (v: number): readonly [number, number, number, number] => {
+/** Blend weights for one cell: (scrub, grass, sand, wood, dirt); paving is what is left over. */
+const weightsOf = (v: number): readonly [number, number, number, number, number] => {
   switch (v) {
     case CELL.Scrub:
-      return [1, 0, 0, 0];
+      return [1, 0, 0, 0, 0];
     case CELL.Grass:
-      return [0, 1, 0, 0];
+      return [0, 1, 0, 0, 0];
     // The seabed shows through the shallows: sand.
     case CELL.Sand:
     case CELL.Sea:
-      return [0, 0, 1, 0];
+      return [0, 0, 1, 0, 0];
     case CELL.Wood:
-      return [0, 0, 0, 1];
+      return [0, 0, 0, 1, 0];
+    case CELL.Dirt:
+      return [0, 0, 0, 0, 1];
     default:
-      return [0, 0, 0, 0];
+      return [0, 0, 0, 0, 0];
   }
 };
+const CHANNELS = 5;
 
 const splatMaterial = (): THREE.MeshStandardMaterial => {
   // Town ground (squares, yards, lane edges) is paved like the lanes: flags with lime joints.
@@ -41,21 +45,23 @@ const splatMaterial = (): THREE.MeshStandardMaterial => {
     shader.uniforms["earthBump"] = { value: covers.scrub.bump };
     shader.uniforms["laneRough"] = { value: scanTexture(SCANS.lane.rough, false) };
     shader.uniforms["rockMap"] = { value: scanTexture(SCANS.rock.diff, true) };
+    shader.uniforms["dirtMap"] = { value: scanTexture(SCANS.dirt.diff, true) };
     shader.vertexShader = shader.vertexShader
       .replace(
         "#include <common>",
-        "#include <common>\nattribute vec4 splat;\nattribute float rock;\nvarying vec4 vSplat;\nvarying float vRock;\nvarying vec3 vGround;\nvarying vec3 vGroundNormal;",
+        "#include <common>\nattribute vec4 splat;\nattribute float rock;\nattribute float dirt;\nvarying vec4 vSplat;\nvarying float vRock;\nvarying float vDirt;\nvarying vec3 vGround;\nvarying vec3 vGroundNormal;",
       )
-      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvSplat = splat;\nvRock = rock;\nvGround = position;\nvGroundNormal = normal;");
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvSplat = splat;\nvRock = rock;\nvDirt = dirt;\nvGround = position;\nvGroundNormal = normal;");
     shader.fragmentShader = shader.fragmentShader
       .replace(
         "#include <common>",
         `#include <common>
 varying vec4 vSplat;
 varying float vRock;
+varying float vDirt;
 varying vec3 vGround;
 varying vec3 vGroundNormal;
-uniform sampler2D scrubMap, grassMap, sandMap, woodMap, earthBump, laneRough, rockMap;
+uniform sampler2D scrubMap, grassMap, sandMap, woodMap, earthBump, laneRough, rockMap, dirtMap;
 // Rock is projected from three sides (cliff faces are near vertical), 6 m to a tile.
 vec4 rockColour() {
   vec3 w = pow(abs(normalize(vGroundNormal)), vec3(4.0));
@@ -65,7 +71,7 @@ vec4 rockColour() {
 }
 // The lane scan covers 5 m; the ground's UVs are in units of 4 m.
 const float PAVED_SCALE = 0.8;
-float pavedWeight() { return clamp(1.0 - vSplat.x - vSplat.y - vSplat.z - vSplat.w, 0.0, 1.0); }
+float pavedWeight() { return clamp(1.0 - vSplat.x - vSplat.y - vSplat.z - vSplat.w - vDirt, 0.0, 1.0); }
 // Each natural texture at two scales, so its tiling does not show across a hillside.
 vec4 twoScale(sampler2D t, vec2 uv) { return mix(texture2D(t, uv * 0.6), texture2D(t, uv * 0.13), 0.4); }`,
       )
@@ -86,6 +92,9 @@ vec4 twoScale(sampler2D t, vec2 uv) { return mix(texture2D(t, uv * 0.6), texture
   if (vSplat.y > 0.004) groundColour += twoScale(grassMap, vMapUv) * vSplat.y;
   if (vSplat.z > 0.004) groundColour += twoScale(sandMap, vMapUv) * vSplat.z;
   if (vSplat.w > 0.004) groundColour += twoScale(woodMap, vMapUv) * vSplat.w;
+  // The dirt scan covers about 2.5 m: finer than the procedural covers, mixed with a coarse
+  // read of itself so the lot does not show a grid.
+  if (vDirt > 0.004) groundColour += mix(texture2D(dirtMap, vMapUv * 1.6), texture2D(dirtMap, vMapUv * 0.37), 0.35) * vDirt;
   if (vRock > 0.004) groundColour = mix(groundColour, rockColour(), vRock);
   diffuseColor *= groundColour;
 #endif`,
@@ -123,7 +132,7 @@ export const groundMesh = (t: Terrain, cells: Uint8Array, height: HeightField): 
   const positions = new Float32Array(vcols * vrows * 3);
   const uvs = new Float32Array(vcols * vrows * 2);
   // Per vertex: the mean of the cells around it, then one box blur, so covers meet in soft edges.
-  const raw = new Float32Array(vcols * vrows * 4);
+  const raw = new Float32Array(vcols * vrows * CHANNELS);
   for (let j = 0; j < vrows; j++) {
     for (let i = 0; i < vcols; i++) {
       const x = t.origin[0] + i * t.cell;
@@ -133,14 +142,14 @@ export const groundMesh = (t: Terrain, cells: Uint8Array, height: HeightField): 
       const onLand = near.some((v) => solid(v) && v !== CELL.Pier);
       positions.set([x, onLand ? height(x, y) : SEABED, -y], k * 3);
       uvs.set([x / 4, y / 4], k * 2);
-      near.forEach((v) => weightsOf(v).forEach((w, n) => void (raw[k * 4 + n] = (raw[k * 4 + n] ?? 0) + w / 4)));
+      near.forEach((v) => weightsOf(v).forEach((w, n) => void (raw[k * CHANNELS + n] = (raw[k * CHANNELS + n] ?? 0) + w / 4)));
     }
   }
-  const splat = new Float32Array(vcols * vrows * 4);
+  const blurred = new Float32Array(vcols * vrows * CHANNELS);
   for (let j = 0; j < vrows; j++) {
     for (let i = 0; i < vcols; i++) {
       const k = j * vcols + i;
-      for (let n = 0; n < 4; n++) {
+      for (let n = 0; n < CHANNELS; n++) {
         let sum = 0;
         let count = 0;
         for (let dj = -1; dj <= 1; dj++) {
@@ -148,14 +157,17 @@ export const groundMesh = (t: Terrain, cells: Uint8Array, height: HeightField): 
             const ii = i + di;
             const jj = j + dj;
             if (ii < 0 || jj < 0 || ii >= vcols || jj >= vrows) continue;
-            sum += raw[(jj * vcols + ii) * 4 + n] ?? 0;
+            sum += raw[(jj * vcols + ii) * CHANNELS + n] ?? 0;
             count++;
           }
         }
-        splat[k * 4 + n] = sum / count;
+        blurred[k * CHANNELS + n] = sum / count;
       }
     }
   }
+  // Four natural covers go in one vec4 attribute, dirt in its own.
+  const splat = Float32Array.from({ length: vcols * vrows * 4 }, (_, q) => blurred[Math.floor(q / 4) * CHANNELS + (q % 4)] ?? 0);
+  const dirt = Float32Array.from({ length: vcols * vrows }, (_, k) => blurred[k * CHANNELS + 4] ?? 0);
   const indices: number[] = [];
   for (let j = 0; j < t.rows; j++) {
     for (let i = 0; i < t.cols; i++) {
@@ -185,6 +197,7 @@ export const groundMesh = (t: Terrain, cells: Uint8Array, height: HeightField): 
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
   geometry.setAttribute("rock", new THREE.BufferAttribute(rock, 1));
+  geometry.setAttribute("dirt", new THREE.BufferAttribute(dirt, 1));
   geometry.setAttribute("uv", new THREE.BufferAttribute(uvs, 2));
   geometry.setAttribute("splat", new THREE.BufferAttribute(splat, 4));
   geometry.setIndex(indices);

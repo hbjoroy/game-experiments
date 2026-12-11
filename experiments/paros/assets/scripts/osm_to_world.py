@@ -40,7 +40,7 @@ import xml.etree.ElementTree as ET
 import zlib
 from pathlib import Path
 
-from shapely.geometry import LineString, Polygon, box
+from shapely.geometry import LineString, Point, Polygon, box
 from shapely.ops import nearest_points, unary_union
 
 HERE = Path(__file__).resolve().parent
@@ -170,6 +170,10 @@ def storeys(key: str, area: float) -> int:
 
 def has_height(tags: dict[str, str]) -> bool:
     return "height" in tags or "building:levels" in tags
+
+
+def below_ground(tags: dict[str, str]) -> bool:
+    return tags.get("layer", "0").strip().startswith("-")
 
 
 def building_kind(tags: dict[str, str]) -> str:
@@ -405,7 +409,7 @@ def split_block(b: dict) -> list:
 
 CELL = 2.0
 # Cell values. Land is split by what covers it; 1 stays "paved town ground" so older readers still work.
-SEA, PAVED, PIER, SCRUB, GRASS, SAND, WOOD, ROCK = 0, 1, 2, 3, 4, 5, 6, 7
+SEA, PAVED, PIER, SCRUB, GRASS, SAND, WOOD, ROCK, DIRT = 0, 1, 2, 3, 4, 5, 6, 7, 8
 LAND = PAVED
 # Untagged land this close to a building is town ground (yards, lanes, terraces); further out it is
 # the dry phrygana scrub that covers the hills around Parikia.
@@ -762,7 +766,7 @@ def densify_line(pts: list, step: float) -> list:
 # renderer read the same list. Chance per 2 m cell, by cover:
 TREE_CHANCE = {WOOD: {"Pine": 0.11}, GRASS: {"Olive": 0.02}, SCRUB: {"Olive": 0.003}}
 TREE_CLEARANCE = 2.0  # from building bounds, people and the spawn point
-TRUNK_RADIUS = {"Pine": 0.22, "Olive": 0.26, "Palm": 0.24, "Tamarisk": 0.2}
+TRUNK_RADIUS = {"Pine": 0.22, "Olive": 0.26, "Palm": 0.24, "Tamarisk": 0.2, "Broadleaf": 0.4}
 
 
 def plant_trees(terrain: dict, buildings: list, keep_clear: list) -> list:
@@ -1246,6 +1250,155 @@ def seat_building(b: dict, elev: dict) -> dict:
     return {**b, "base": round(min(ground) - 0.5, 2), "top": round(top, 2)}
 
 
+# --- surveyed detail ---------------------------------------------------------------------------
+#
+# OSM is thin in places that matter for the game (no parking, no lot surfaces, missing lanes), so
+# small areas get surveyed by hand from aerial imagery and photos (see docs/spawn-area.md): one
+# JSON file per area in assets/source/, all in the game's local frame. Add a file to SURVEYS to
+# bring in another area; every reader below takes the whole list. Only what a survey is fairly
+# sure of is used: "low" confidence items stay suggestions.
+SURVEYS = [ASSETS / "source" / "spawn-area.json"]
+TRUSTED = ("high", "medium")
+SURVEY_PATH_ID_BASE = 8_000_000_000_000  # clear of OSM way ids and below the ML footprints' base
+VEHICLE_KINDS = {"car": "Car", "van": "Van", "scooter": "Scooter"}
+# Length along the heading and width, metres. Must match VehicleKind::size in crates/core/src/world.rs
+# (and SIZE in blender_vehicles.py), so what is checked here is what the player bumps into.
+VEHICLE_SIZE = {"Car": (4.2, 1.78), "Van": (4.5, 1.86), "Scooter": (1.85, 0.7)}
+# Bare earth and pale gravel look alike from above and both read as "unpaved lot": one cover.
+SURVEY_COVER = {"Dirt": DIRT, "Gravel": DIRT}
+
+
+def load_surveys(paths: list) -> list:
+    """Each existing survey file, tagged with its name (the prefix of the ids made from it)."""
+    return [{**json.loads(p.read_text(encoding="utf-8")), "_name": p.stem} for p in paths if p.exists()]
+
+
+def trusted(surveys: list, key: str) -> list:
+    """(survey name, item) for every trusted item of one kind across the surveys."""
+    return [(s["_name"], item) for s in surveys for item in s.get(key, []) if item.get("confidence") in TRUSTED]
+
+
+def survey_paths(surveys: list) -> list:
+    """Lanes OSM is missing, in world.json's path shape, so they cut buildings, pave the terrain and
+    level the ground exactly like the OSM ones. Ids are a stable hash of the survey's string id."""
+    return [
+        {
+            "id": SURVEY_PATH_ID_BASE + int(hashlib.sha256(f"{name}/{p['id']}".encode()).hexdigest()[:9], 16),
+            "kind": p["kind"],
+            "width": p["width"],
+            "surface": p["surface"],
+            "sidewalk": "None",
+            "markings": "None",
+            "points": [tuple(q) for q in p["points"]],
+        }
+        for name, p in trusted(surveys, "paths")
+    ]
+
+
+def survey_corrections(surveys: list, paths: list) -> list:
+    """Apply the trusted path width corrections; say which corrections are not applied and why."""
+    corrections = [c for _, c in trusted(surveys, "corrections")]
+    widths = {c["id"]: c["value"] for c in corrections if c["target"] == "path" and c["field"] == "width"}
+    for c in corrections:
+        if not (c["target"] == "path" and c["field"] == "width"):
+            print(f"survey: correction of {c['target']} {c['id']} ({c['field']}) not applied: no rule for it")
+    found = {p["id"] for p in paths} & set(widths)
+    for missing in sorted(set(widths) - found):
+        print(f"survey: path {missing} to correct is not in the map")
+    for pid in sorted(found):
+        print(f"survey: path {pid} width -> {widths[pid]} m")
+    return [{**p, "width": widths[p["id"]]} if p["id"] in widths else p for p in paths]
+
+
+def survey_areas(surveys: list) -> list:
+    """(cover, polygon) for the trusted ground patches whose surface the game has a cover for."""
+    return [
+        (SURVEY_COVER[a["surface"]], ccw([tuple(q) for q in a["polygon"]]))
+        for _, a in trusted(surveys, "areas")
+        if a["surface"] in SURVEY_COVER
+    ]
+
+
+# Crown radius of a Broadleaf model at size 1 (blender_trees.py BROADLEAF_CANOPY): a surveyed canopy
+# of radius R is planted at size R / 5.
+BROADLEAF_CANOPY = 5.0
+SURVEY_TREE_KINDS = {"Broadleaf": "Broadleaf"}
+
+
+def survey_trees(surveys: list, buildings: list) -> list:
+    """The trusted surveyed trees, sized to their measured canopy. A trunk that would stand inside
+    a building is left out and reported."""
+    houses = [(solid(b["footprint"]), b["id"]) for b in buildings]
+
+    def tree(name: str, t: dict) -> dict:
+        kind = SURVEY_TREE_KINDS[t["kind"]]
+        size = t["canopy_radius"] / BROADLEAF_CANOPY
+        key = f"{name}/{t['id']}"
+        return {
+            "kind": kind,
+            "pos": [round(t["pos"][0], 2), round(t["pos"][1], 2)],
+            "size": round(size, 3),
+            "trunk": round(TRUNK_RADIUS[kind] * size, 3),
+            "turn": round(stable_unit(key + ":turn") * math.tau, 3),
+        }
+
+    candidates = [(f"{name}/{t['id']}", tree(name, t)) for name, t in trusted(surveys, "trees") if t["kind"] in SURVEY_TREE_KINDS]
+    clashes = {
+        key: [bid for poly, bid in houses if poly.intersects(Point(t["pos"]).buffer(t["trunk"]))] for key, t in candidates
+    }
+    for key, hit in clashes.items():
+        if hit:
+            print(f"survey: tree {key} left out: trunk inside building {', '.join(map(str, hit))}")
+    print(f"survey: {sum(1 for h in clashes.values() if not h)} trees planted")
+    return [t for key, t in candidates if not clashes[key]]
+
+
+def vehicle_rectangle(x: float, y: float, heading: float, kind: str) -> Polygon:
+    length, width = VEHICLE_SIZE[kind]
+    ax, ay = math.cos(heading) * length / 2, math.sin(heading) * length / 2
+    cx, cy = -math.sin(heading) * width / 2, math.cos(heading) * width / 2
+    return Polygon([(x + ax - cx, y + ay - cy), (x + ax + cx, y + ay + cy), (x - ax + cx, y - ay + cy), (x - ax - cx, y - ay - cy)])
+
+
+def survey_vehicles(surveys: list, buildings: list, terrain: dict, trees: list) -> list:
+    """Parked vehicles at the trusted parking spots. Nothing is moved: a vehicle whose body would
+    overlap a building, a tree trunk or another vehicle, or stand over the sea, is left out and
+    reported, so a bad spot shows up instead of being quietly fixed."""
+    grid, cell, (ox, oy) = terrain["_grid"], terrain["cell"], terrain["origin"]
+    rows, cols = len(grid), len(grid[0])
+    houses = [(solid(b["footprint"]), b["id"]) for b in buildings]
+    trunks = [(Point(t["pos"]).buffer(t["trunk"]), t["kind"], t["pos"]) for t in trees]
+
+    def at(x, y) -> int:
+        c, r = int((x - ox) / cell), int((y - oy) / cell)
+        return grid[r][c] if 0 <= r < rows and 0 <= c < cols else SEA
+
+    def clashes(body, spot, placed) -> list:
+        probes = list(body.exterior.coords)[:4] + [(spot["x"], spot["y"])]
+        return (
+            [f"building {bid}" for poly, bid in houses if poly.intersects(body)]
+            + [f"{kind} trunk at {pos}" for trunk, kind, pos in trunks if trunk.intersects(body)]
+            + [f"vehicle {v['id']}" for v, other in placed if other.intersects(body)]
+            + (["the sea"] if any(at(*q) == SEA for q in probes) else [])
+        )
+
+    # A fold over the spots: each one is checked against the vehicles placed before it.
+    placed, dropped = [], []
+    for name, spot in trusted(surveys, "parking"):
+        kind = VEHICLE_KINDS[spot["kind"]]
+        body = vehicle_rectangle(spot["x"], spot["y"], spot["heading"], kind)
+        vehicle = {"id": f"{name}/{spot['id']}", "kind": kind, "pos": [spot["x"], spot["y"]], "heading": round(spot["heading"], 4)}
+        reasons = clashes(body, spot, placed)
+        if reasons:
+            dropped.append((vehicle["id"], reasons))
+        else:
+            placed.append((vehicle, body))
+    for vid, reasons in dropped:
+        print(f"survey: vehicle {vid} left out: overlaps {', '.join(reasons)}")
+    print(f"survey: {len(placed)} vehicles placed, {len(dropped)} left out")
+    return [v for v, _ in placed]
+
+
 # --- main ---------------------------------------------------------------------------------
 
 
@@ -1272,9 +1425,21 @@ def convert(osm_path: Path, story_path: Path, dem_dir: Path) -> dict:
     def inside(p) -> bool:
         return rect[0] <= p[0] <= rect[2] and rect[1] <= p[1] <= rect[3]
 
+    surveys = load_surveys(SURVEYS)
+    # A building on a negative layer is below street level (a sunken court or a basement roof, seen
+    # from above as a flat grey surface), not a house standing in the street. Its outline still
+    # keeps the ML footprints away, so they cannot put a house back on the same spot.
+    underground = [
+        {"footprint": poly}
+        for _, tags, pts in ways
+        if "building" in tags and len(pts) >= 4 and below_ground(tags)
+        for poly in [ccw(dedupe([to_local(*p) for p in pts]))]
+        if len(poly) >= 3 and inside(centroid(poly))
+    ]
+    print(f"{len(underground)} buildings left out: below ground (layer < 0)")
     buildings = []
     for wid, tags, pts in ways:
-        if "building" not in tags or len(pts) < 4:
+        if "building" not in tags or len(pts) < 4 or below_ground(tags):
             continue
         poly = ccw(dedupe([to_local(*p) for p in pts]))
         if len(poly) < 3 or not inside(centroid(poly)):
@@ -1317,6 +1482,9 @@ def convert(osm_path: Path, story_path: Path, dem_dir: Path) -> dict:
         if name:
             p["name"] = name
         paths.append(p)
+    extra_paths = survey_paths(surveys)
+    print(f"survey: {len(extra_paths)} paths added")
+    paths = survey_corrections(surveys, paths + extra_paths)
 
     piers = []
     for wid, tags, pts in ways:
@@ -1361,8 +1529,8 @@ def convert(osm_path: Path, story_path: Path, dem_dir: Path) -> dict:
         if len(pts) >= 4 and pts[0] == pts[-1] and (cover := cover_of(tags)) is not None
         for poly in [ccw(dedupe([to_local(*p) for p in pts]))]
         if len(poly) >= 3 and any(inside(p) for p in poly)
-    ]
-    extra = ml_buildings(ML_BUILDINGS, buildings, paths, terrain_grid(rect, land, buildings, paths, piers, areas), rect, inside)
+    ] + survey_areas(surveys)
+    extra = ml_buildings(ML_BUILDINGS, buildings + underground, paths, terrain_grid(rect, land, buildings, paths, piers, areas), rect, inside)
     print(f"{len(extra)} buildings added from the ML footprints")
     whole = buildings + extra
     buildings = [
@@ -1443,6 +1611,8 @@ def convert(osm_path: Path, story_path: Path, dem_dir: Path) -> dict:
     keep_clear = [p["pos"] for p in people] + [to_local(home["lat"], home["lon"])] + [b["pos"] for b in businesses]
     trees = plant_trees(terrain, buildings, keep_clear)
     trees += plant_seafront(terrain, paths, buildings, keep_clear)
+    trees += survey_trees(surveys, buildings)
+    vehicles = survey_vehicles(surveys, buildings, terrain, trees)
 
     return {
         "attribution": "Map data © OpenStreetMap contributors, ODbL 1.0 · Buildings: Microsoft, ODbL 1.0 · Elevation: Terrain Tiles (Mapzen, AWS), SRTM, EU-DEM © Copernicus",
@@ -1452,6 +1622,7 @@ def convert(osm_path: Path, story_path: Path, dem_dir: Path) -> dict:
         "elevation": elevation,
         "buildings": buildings,
         "trees": trees,
+        "vehicles": vehicles,
         "paths": paths,
         "piers": piers,
         "seawalls": walls,
@@ -1491,7 +1662,7 @@ def preview(world: dict, out: Path) -> None:
                 dzdy = (height_at(elev, (x, y + 4)) - height_at(elev, (x, y - 4))) / 8
                 light = max(0.55, min(1.15, 1 + (-dzdx + dzdy) * 1.5))
                 base = {PAVED: (214, 200, 170), PIER: (120, 120, 120), SCRUB: (150, 140, 96), GRASS: (130, 160, 80),
-                        SAND: (232, 214, 170), WOOD: (70, 105, 60)}[value]
+                        SAND: (232, 214, 170), WOOD: (70, 105, 60), ROCK: (150, 140, 130), DIRT: (176, 140, 100)}[value]
                 tint = min(1.0, h / 50)
                 col = tuple(int(min(255, (v * (1 - tint * 0.25) + 60 * tint * (i == 1)) * light)) for i, v in enumerate(base))
                 a, b = px((x, y + t["cell"])), px((x + t["cell"], y))
@@ -1551,7 +1722,7 @@ def main() -> None:
     args.out.write_text(json.dumps(public, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     print(
         f"{args.out}: {len(world['buildings'])} buildings, {len(world['paths'])} paths, "
-        f"{len(world['piers'])} piers, {len(world['trees'])} trees, {world['terrain']['cols']}x{world['terrain']['rows']} terrain, "
+        f"{len(world['piers'])} piers, {len(world['trees'])} trees, {len(world['vehicles'])} vehicles, {world['terrain']['cols']}x{world['terrain']['rows']} terrain, "
         f"{world['elevation']['cols']}x{world['elevation']['rows']} elevation "
         f"({min(map(min, world['elevation']['_heights'])):.1f}–{max(map(max, world['elevation']['_heights'])):.1f} m)"
     )

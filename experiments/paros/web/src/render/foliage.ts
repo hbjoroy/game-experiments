@@ -144,11 +144,49 @@ const leaflets = (ctx: CanvasRenderingContext2D, rand: () => number): void => {
   ctx.stroke();
 };
 
-export type Foliage = { readonly Pine: THREE.Texture; readonly Olive: THREE.Texture; readonly Tamarisk: THREE.Texture; readonly Palm: THREE.Texture };
+/** Broadleaf shade tree: dense twigs of broad, rounded leaves (ficus or plane-like), overlapping
+ * in a mat with only small gaps, light and dark sides mixed. */
+const broadLeaves = (ctx: CanvasRenderingContext2D, rand: () => number): void => {
+  Array.from({ length: 10 }).forEach(() => {
+    const a = rand() * Math.PI * 2;
+    const x0 = SIZE / 2 + (rand() - 0.5) * 60;
+    const y0 = SIZE / 2 + (rand() - 0.5) * 60;
+    const len = 80 + rand() * 40;
+    ctx.strokeStyle = "rgb(90,76,60)";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(x0, y0);
+    ctx.lineTo(x0 + Math.cos(a) * len, y0 + Math.sin(a) * len);
+    ctx.stroke();
+    Array.from({ length: 9 }).forEach((_, i) => {
+      const t = (i + 1) / 10;
+      const la = a + (i % 2 === 0 ? 1 : -1) * (0.6 + rand() * 0.6);
+      const x = x0 + Math.cos(a) * len * t;
+      const y = y0 + Math.sin(a) * len * t;
+      ctx.save();
+      ctx.translate(x + Math.cos(la) * 14, y + Math.sin(la) * 14);
+      ctx.rotate(la);
+      ctx.fillStyle = rand() < 0.25 ? grey(rand, 175, 215) : grey(rand, 95, 150);
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 15 + rand() * 5, 9 + rand() * 3, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    });
+  });
+};
+
+export type Foliage = {
+  readonly Pine: THREE.Texture;
+  readonly Olive: THREE.Texture;
+  readonly Tamarisk: THREE.Texture;
+  readonly Palm: THREE.Texture;
+  readonly Broadleaf: THREE.Texture;
+};
 
 export const foliage = (): Foliage => ({
   Pine: canvas(needles, 11),
   Olive: canvas(leaves, 23),
   Tamarisk: canvas(sprays, 37),
   Palm: canvas(leaflets, 41),
+  Broadleaf: canvas(broadLeaves, 53),
 });

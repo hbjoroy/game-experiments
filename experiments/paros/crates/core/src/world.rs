@@ -1,15 +1,15 @@
 //! The static world of Parikia: terrain, buildings, places and people.
 //!
 //! Built from `assets/export/world.json` (generated from OpenStreetMap by
-//! `assets/scripts/osm_to_world.py`) or streamed: `base.json` first, then buildings and trees in
-//! 128 m chunks as the player nears them (see `docs/streaming.md`). The rules never change it;
+//! `assets/scripts/osm_to_world.py`) or streamed: `base.json` first, then buildings, trees and
+//! parked vehicles in 128 m chunks as the player nears them (see `docs/streaming.md`). The rules never change it;
 //! the shell swaps chunks in and out with [`World::with_chunk`] and [`World::without_chunk`].
 //! Coordinates are metres: `x` east, `y` north, `z` up, origin near the harbour.
 
 use std::collections::BTreeMap;
 use std::fmt;
 
-use glam::Vec2;
+use glam::{Vec2, Vec3};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
@@ -41,7 +41,7 @@ pub enum WorldError {
     },
     #[error("terrain has {got} rows, expected {expected}")]
     TerrainRows { got: usize, expected: usize },
-    #[error("terrain cell value {0} is not a known ground (0 to 7)")]
+    #[error("terrain cell value {0} is not a known ground (0 to 8)")]
     TerrainValue(u32),
     #[error("building {0} has fewer than three corners")]
     Footprint(i64),
@@ -77,6 +77,8 @@ pub enum Cover {
     Wood,
     /// Armour stone below the seafront road and bare rock: rough, but you can clamber over it.
     Rock,
+    /// Bare earth and gravel: the unpaved lots used as car parks.
+    Dirt,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -98,6 +100,86 @@ pub struct Building {
     pub max: Vec2,
 }
 
+/// Something solid with a flat top: a building's roof or a parked vehicle's roof. The movement
+/// rules see only this, so a car is walked into, vaulted, climbed and stood on like a low wall.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Solid<'a> {
+    /// Closed ring without the repeated first point.
+    pub footprint: &'a [Vec2],
+    /// Absolute height of the top (metres above sea level).
+    pub top: f32,
+}
+
+impl<'a> From<&'a Building> for Solid<'a> {
+    fn from(b: &'a Building) -> Solid<'a> {
+        Solid {
+            footprint: &b.footprint,
+            top: b.top,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum VehicleKind {
+    /// A small hatchback or saloon (the renderer picks the body style).
+    Car,
+    /// A small panel van or minibus.
+    Van,
+    /// A step-through scooter on its stand.
+    Scooter,
+}
+
+impl VehicleKind {
+    /// Body size in metres: length along the heading, width, height. The models in
+    /// `assets/scripts/blender_vehicles.py` (`SIZE`) are built to exactly these; change both.
+    pub const fn size(self) -> Vec3 {
+        match self {
+            VehicleKind::Car => Vec3::new(4.2, 1.78, 1.5),
+            VehicleKind::Van => Vec3::new(4.5, 1.86, 1.9),
+            VehicleKind::Scooter => Vec3::new(1.85, 0.7, 1.15),
+        }
+    }
+}
+
+/// A parked vehicle: a solid box on the ground, its footprint an oriented rectangle.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Vehicle {
+    /// Stable across rebuilds (the renderer hashes it for the body colour).
+    pub id: String,
+    pub kind: VehicleKind,
+    /// Centre of the footprint, on the ground.
+    pub pos: Vec2,
+    /// Direction of the front, radians counter-clockwise from east (like `Player::heading`).
+    pub heading: f32,
+    /// Corners, counter-clockwise from the front right.
+    pub footprint: [Vec2; 4],
+}
+
+impl Vehicle {
+    pub fn new(id: String, kind: VehicleKind, pos: Vec2, heading: f32) -> Vehicle {
+        let size = kind.size();
+        let along = Vec2::from_angle(heading) * size.x / 2.0;
+        let across = along.perp().normalize_or_zero() * size.y / 2.0;
+        Vehicle {
+            id,
+            kind,
+            pos,
+            heading,
+            footprint: [
+                pos + along - across,
+                pos + along + across,
+                pos - along + across,
+                pos - along - across,
+            ],
+        }
+    }
+
+    /// Axis-aligned bounds of the footprint: `(min, max)`.
+    pub fn bounds(&self) -> (Vec2, Vec2) {
+        geom::bounds(&self.footprint)
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum TreeKind {
     /// Aleppo pine: tall trunk, umbrella crown.
@@ -108,6 +190,9 @@ pub enum TreeKind {
     Palm,
     /// Tamarisk behind the beaches: a low leaning trunk under a feathery crown.
     Tamarisk,
+    /// A big broadleaf shade tree over a terrace or a courtyard (surveyed; species not known): a
+    /// stout trunk forking at head height under a wide, dense crown.
+    Broadleaf,
 }
 
 /// A tree you bump into: its trunk is a solid circle up to `TRUNK_HEIGHT` above the ground.
@@ -128,6 +213,7 @@ impl Tree {
             TreeKind::Olive => 1.8,
             TreeKind::Palm => 6.0,
             TreeKind::Tamarisk => 1.5,
+            TreeKind::Broadleaf => 2.6,
         }
     }
 }
@@ -231,14 +317,16 @@ impl fmt::Display for ChunkId {
     }
 }
 
-/// The buildings and trees anchored in one tile, with their spatial indexes. Parse one with
-/// [`Chunk::from_json`]; [`World::with_chunk`] does both steps at once.
+/// The buildings, trees and parked vehicles anchored in one tile, with their spatial indexes.
+/// Parse one with [`Chunk::from_json`]; [`World::with_chunk`] does both steps at once.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Chunk {
     buildings: Vec<Building>,
     trees: Vec<Tree>,
+    vehicles: Vec<Vehicle>,
     index: Index,
     tree_index: Index,
+    vehicle_index: Index,
 }
 
 /// An empty streamed world with no land: only a placeholder for `std::mem::take` in shells.
@@ -273,7 +361,7 @@ impl Default for World {
     }
 }
 
-/// Where the buildings and trees come from.
+/// Where the buildings, trees and vehicles come from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Extent {
     /// Everything came in one `world.json`: the world is always ready.
@@ -305,6 +393,7 @@ struct WorldFile {
     /// Absent from `base.json`: then the world is streamed.
     buildings: Option<Vec<BuildingFile>>,
     trees: Option<Vec<Tree>>,
+    vehicles: Option<Vec<VehicleFile>>,
     places: Vec<Place>,
     people: Vec<Person>,
     spawn: Spawn,
@@ -317,6 +406,22 @@ struct ChunkFile {
     buildings: Vec<BuildingFile>,
     #[serde(default)]
     trees: Vec<Tree>,
+    #[serde(default)]
+    vehicles: Vec<VehicleFile>,
+}
+
+#[derive(Deserialize)]
+struct VehicleFile {
+    id: String,
+    kind: VehicleKind,
+    pos: Vec2,
+    heading: f32,
+}
+
+impl From<VehicleFile> for Vehicle {
+    fn from(v: VehicleFile) -> Vehicle {
+        Vehicle::new(v.id, v.kind, v.pos, v.heading)
+    }
 }
 
 #[derive(Deserialize)]
@@ -357,7 +462,7 @@ struct BuildingFile {
 
 impl World {
     /// Build a world from a full `world.json` ("whole": every chunk counts as loaded) or from
-    /// `base.json` without `buildings` and `trees` ("streamed": load chunks with
+    /// `base.json` without `buildings`, `trees` and `vehicles` ("streamed": load chunks with
     /// [`World::with_chunk`]).
     pub fn from_json(json: &str) -> Result<World, WorldError> {
         let file: WorldFile = serde_json::from_str(json)?;
@@ -375,13 +480,18 @@ impl World {
             })
             .collect::<Result<Vec<_>, _>>()?;
         let elevation = decode_elevation(&file.elevation)?;
-        let (extent, chunks) = match (file.buildings, file.trees) {
-            (None, None) => (Extent::Streamed, BTreeMap::new()),
-            (buildings, trees) => (
+        let (extent, chunks) = match (file.buildings, file.trees, file.vehicles) {
+            (None, None, None) => (Extent::Streamed, BTreeMap::new()),
+            (buildings, trees, vehicles) => (
                 Extent::Whole,
                 distribute(
                     decode_buildings(buildings.unwrap_or_default())?,
                     trees.unwrap_or_default(),
+                    vehicles
+                        .unwrap_or_default()
+                        .into_iter()
+                        .map(Vehicle::from)
+                        .collect(),
                 ),
             ),
         };
@@ -448,6 +558,11 @@ impl World {
         self.chunks.values().flat_map(|c| c.trees.iter())
     }
 
+    /// Every loaded parked vehicle, chunk by chunk.
+    pub fn vehicles(&self) -> impl Iterator<Item = &Vehicle> {
+        self.chunks.values().flat_map(|c| c.vehicles.iter())
+    }
+
     /// Loaded chunks in the 3×3 tiles around `p`.
     fn chunks_around(&self, p: Vec2) -> impl Iterator<Item = &Chunk> {
         ChunkId::of(p)
@@ -494,11 +609,37 @@ impl World {
         })
     }
 
-    /// The highest roof under `p` whose top is at most `max_z`.
-    pub fn roof_under(&self, p: Vec2, max_z: f32) -> Option<f32> {
+    /// Parked vehicles whose bodies could be within reach of `p`.
+    pub fn vehicles_near(&self, p: Vec2) -> impl Iterator<Item = &Vehicle> {
+        self.chunks_around(p).flat_map(move |c| {
+            c.vehicle_index
+                .bucket(p)
+                .into_iter()
+                .flatten()
+                .filter_map(|&i| c.vehicles.get(i))
+        })
+    }
+
+    /// Where a vehicle's roof is: its body height above the ground at its centre.
+    pub fn vehicle_top(&self, v: &Vehicle) -> f32 {
+        self.land_height(v.pos) + v.kind.size().z
+    }
+
+    /// Everything solid within reach of `p`: buildings, then parked vehicles.
+    pub fn solids_near(&self, p: Vec2) -> impl Iterator<Item = Solid<'_>> {
         self.buildings_near(p)
-            .filter(|b| b.top <= max_z && geom::contains(&b.footprint, p))
-            .map(|b| b.top)
+            .map(Solid::from)
+            .chain(self.vehicles_near(p).map(|v| Solid {
+                footprint: &v.footprint,
+                top: self.vehicle_top(v),
+            }))
+    }
+
+    /// The highest roof (of a building or a vehicle) under `p` whose top is at most `max_z`.
+    pub fn roof_under(&self, p: Vec2, max_z: f32) -> Option<f32> {
+        self.solids_near(p)
+            .filter(|s| s.top <= max_z && geom::contains(s.footprint, p))
+            .map(|s| s.top)
             .reduce(f32::max)
     }
 
@@ -559,26 +700,36 @@ impl Building {
     }
 }
 
-/// Sort a whole world's buildings and trees into the tiles of their anchors, keeping their order.
-fn distribute(buildings: Vec<Building>, trees: Vec<Tree>) -> BTreeMap<ChunkId, Chunk> {
-    type Parts = (Vec<Building>, Vec<Tree>);
+/// Sort a whole world's buildings, trees and vehicles into the tiles of their anchors, keeping
+/// their order.
+fn distribute(
+    buildings: Vec<Building>,
+    trees: Vec<Tree>,
+    vehicles: Vec<Vehicle>,
+) -> BTreeMap<ChunkId, Chunk> {
+    type Parts = (Vec<Building>, Vec<Tree>, Vec<Vehicle>);
     let by_tile = buildings
         .into_iter()
         .fold(BTreeMap::<ChunkId, Parts>::new(), |tiles, b| {
             let id = ChunkId::of(b.anchor());
-            insert_with(tiles, id, |(bs, ts)| {
-                (bs.into_iter().chain([b]).collect(), ts)
+            insert_with(tiles, id, |(bs, ts, vs)| {
+                (bs.into_iter().chain([b]).collect(), ts, vs)
             })
         });
-    trees
+    let by_tile = trees.into_iter().fold(by_tile, |tiles, t| {
+        insert_with(tiles, ChunkId::of(t.pos), |(bs, ts, vs)| {
+            (bs, ts.into_iter().chain([t]).collect(), vs)
+        })
+    });
+    vehicles
         .into_iter()
-        .fold(by_tile, |tiles, t| {
-            insert_with(tiles, ChunkId::of(t.pos), |(bs, ts)| {
-                (bs, ts.into_iter().chain([t]).collect())
+        .fold(by_tile, |tiles, v| {
+            insert_with(tiles, ChunkId::of(v.pos), |(bs, ts, vs)| {
+                (bs, ts, vs.into_iter().chain([v]).collect())
             })
         })
         .into_iter()
-        .map(|(id, (bs, ts))| (id, Chunk::new(bs, ts)))
+        .map(|(id, (bs, ts, vs))| (id, Chunk::new(bs, ts, vs)))
         .collect()
 }
 
@@ -601,10 +752,14 @@ impl Chunk {
     pub fn from_json(id: ChunkId, json: &str) -> Result<Chunk, WorldError> {
         let file: ChunkFile =
             serde_json::from_str(json).map_err(|source| WorldError::Chunk { id, source })?;
-        Ok(Chunk::new(decode_buildings(file.buildings)?, file.trees))
+        Ok(Chunk::new(
+            decode_buildings(file.buildings)?,
+            file.trees,
+            file.vehicles.into_iter().map(Vehicle::from).collect(),
+        ))
     }
 
-    fn new(buildings: Vec<Building>, trees: Vec<Tree>) -> Chunk {
+    fn new(buildings: Vec<Building>, trees: Vec<Tree>, vehicles: Vec<Vehicle>) -> Chunk {
         let index = build_index(&buildings.iter().map(|b| (b.min, b.max)).collect::<Vec<_>>());
         let tree_index = build_index(
             &trees
@@ -612,11 +767,14 @@ impl Chunk {
                 .map(|t| (t.pos - t.trunk, t.pos + t.trunk))
                 .collect::<Vec<_>>(),
         );
+        let vehicle_index = build_index(&vehicles.iter().map(Vehicle::bounds).collect::<Vec<_>>());
         Chunk {
             buildings,
             trees,
+            vehicles,
             index,
             tree_index,
+            vehicle_index,
         }
     }
 }
@@ -647,6 +805,7 @@ fn decode_terrain(t: &TerrainFile) -> Result<Terrain, WorldError> {
                         5 => Ok(Ground::Land(Cover::Sand)),
                         6 => Ok(Ground::Land(Cover::Wood)),
                         7 => Ok(Ground::Land(Cover::Rock)),
+                        8 => Ok(Ground::Land(Cover::Dirt)),
                         other => Err(WorldError::TerrainValue(other)),
                     }?;
                     Ok(std::iter::repeat_n(ground, pair[1] as usize))

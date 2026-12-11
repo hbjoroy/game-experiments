@@ -417,40 +417,39 @@ fn mantle_onto(world: &World, from: Vec3, h: Hit) -> Option<(Motion, Vec<Effect>
     ))
 }
 
-/// Move to `want`, pushed out of every building taller than `solid_above`, every person and tree
+/// Move to `want`, pushed out of every building or vehicle taller than `solid_above`, every person and tree
 /// trunk (when low enough to meet them) and the map edge. Returns the first wall hit.
 fn collide(world: &World, want: Vec2, solid_above: f32, feet: f32) -> (Vec2, Option<Hit>) {
-    let resolve = |(p, hit): (Vec2, Option<Hit>)| {
-        let (p, hit) = world
-            .buildings_near(p)
-            .filter(|b| b.top > solid_above)
-            .fold((p, hit), |(p, hit), b| {
-                match geom::push_out(&b.footprint, p, RADIUS) {
+    let resolve =
+        |(p, hit): (Vec2, Option<Hit>)| {
+            let (p, hit) = world.solids_near(p).filter(|s| s.top > solid_above).fold(
+                (p, hit),
+                |(p, hit), s| match geom::push_out(s.footprint, p, RADIUS) {
                     Some(contact) => (
                         p + contact.push,
                         hit.or(Some(Hit {
                             contact,
-                            top: b.top,
+                            top: s.top,
                         })),
                     ),
                     None => (p, hit),
-                }
-            });
-        let ground = world.land_height(p);
-        let p = if feet < ground + 1.0 {
-            world
-                .people
-                .iter()
-                .fold(p, |p, person| push_off_circle(p, person.pos, PERSON_RADIUS))
-        } else {
-            p
+                },
+            );
+            let ground = world.land_height(p);
+            let p = if feet < ground + 1.0 {
+                world
+                    .people
+                    .iter()
+                    .fold(p, |p, person| push_off_circle(p, person.pos, PERSON_RADIUS))
+            } else {
+                p
+            };
+            let p = world
+                .trees_near(p)
+                .filter(|t| feet < ground + t.trunk_height())
+                .fold(p, |p, t| push_off_circle(p, t.pos, t.trunk));
+            (p.clamp(world.min, world.max), hit)
         };
-        let p = world
-            .trees_near(p)
-            .filter(|t| feet < ground + t.trunk_height())
-            .fold(p, |p, t| push_off_circle(p, t.pos, t.trunk));
-        (p.clamp(world.min, world.max), hit)
-    };
     // Two passes settle corners where two walls meet.
     resolve(resolve((want, None)))
 }
@@ -469,12 +468,12 @@ fn push_off_circle(p: Vec2, centre: Vec2, radius: f32) -> Vec2 {
 fn probe_wall(world: &World, p: Vec2, z: f32, normal: Vec2) -> Option<Hit> {
     let reach = p - normal * 0.12;
     world
-        .buildings_near(reach)
-        .filter(|b| b.top > z)
-        .filter_map(|b| {
-            geom::push_out(&b.footprint, reach, RADIUS).map(|contact| Hit {
+        .solids_near(reach)
+        .filter(|s| s.top > z)
+        .filter_map(|s| {
+            geom::push_out(s.footprint, reach, RADIUS).map(|contact| Hit {
                 contact,
-                top: b.top,
+                top: s.top,
             })
         })
         .filter(|h| h.contact.normal.dot(normal) > 0.3)
