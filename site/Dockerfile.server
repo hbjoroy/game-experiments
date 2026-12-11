@@ -1,0 +1,21 @@
+# Image for a game with its own server ("server": "rust" in site/games.json), from site/build.sh:
+#   site/build.sh paros && docker build -f site/Dockerfile.server --build-arg GAME=paros site/out/paros
+# The folder holds html/<game>/ (the web client, with the world under world/) and
+# bin/<amd64|arm64>/server (static musl binaries cross-compiled by build.sh). Only COPY steps, so
+# multi-arch (amd64 + arm64) builds need no emulation. Same contract as the nginx image:
+# port 8080, GET /healthz, files under /<game>/, nothing written to disk.
+FROM gcr.io/distroless/static-debian13:nonroot
+
+ARG TARGETARCH
+ARG GAME
+
+ENV PORT=8080 \
+    BASE_PATH=/${GAME} \
+    WEB_DIR=/srv/html/${GAME}
+
+COPY bin/${TARGETARCH}/server /usr/local/bin/server
+COPY html/ /srv/html/
+
+USER 65532:65532
+EXPOSE 8080
+ENTRYPOINT ["/usr/local/bin/server"]

@@ -10,6 +10,7 @@
     },
     {
       "name": "paros",
+      "server": "rust",
       "title": "Paros",
       "blurb": "A third-person stroll through Parikia, built from real map data: free-run over whitewashed rooftops and get to know the locals.",
       "controls": "WASD move · mouse look · Shift free-run · Space jump · E talk · J journal"
