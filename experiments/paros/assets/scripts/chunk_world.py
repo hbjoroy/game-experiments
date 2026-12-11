@@ -3,7 +3,7 @@
   python3 assets/scripts/chunk_world.py split assets/export/world.json assets/export/stream
   python3 assets/scripts/chunk_world.py manifest assets/export/stream
 
-`split` writes base.json (everything but buildings, trees and vehicles), one c_<i>_<j>.json per non-empty
+`split` writes base.json (everything but buildings, trees, vehicles and barriers), one c_<i>_<j>.json per non-empty
 128 m tile and the minimap's map.png. Blender (blender_town.py) then reads those tile files, so a
 house's model always lands in the same chunk as its data. `manifest` runs last, after the chunk
 models exist, and hashes whatever the stream directory holds.
@@ -45,22 +45,33 @@ def anchor(building: dict) -> tuple[float, float]:
     return (sum(p[0] for p in fp) / len(fp), sum(p[1] for p in fp) / len(fp))
 
 
+def barrier_anchor(barrier: dict) -> tuple[float, float]:
+    """Mean of a surveyed wall's, hedge's or kerb's points: core cuts it into pieces of its own
+    tile, none more than half its length away, so the 3x3 tiles round the anchor hold it."""
+    pts = barrier["points"]
+    return (sum(p[0] for p in pts) / len(pts), sum(p[1] for p in pts) / len(pts))
+
+
 def compact(value) -> str:
     return json.dumps(value, separators=(",", ":"), ensure_ascii=False)
 
 
 # What a tile file holds; everything else in world.json goes to base.json. Trees and parked
-# vehicles belong to the tile of their position, buildings to that of their anchor.
-CHUNK_KEYS = ("buildings", "trees", "vehicles")
+# vehicles belong to the tile of their position, buildings and barriers to that of their anchor.
+CHUNK_KEYS = ("buildings", "trees", "vehicles", "barriers")
+# Keys a tile file leaves out when it has none (older readers know only buildings and trees).
+OPTIONAL_KEYS = ("vehicles", "barriers")
 
 
 def chunks(world: dict) -> dict[tuple[int, int], dict]:
-    """Tile -> {"buildings", "trees", "vehicles"}, each list in world.json's relative order (a stable
-    sort by tile keeps it). A key whose list would be empty is left out (readers default it)."""
+    """Tile -> {"buildings", "trees", "vehicles", "barriers"}, each list in world.json's relative
+    order (a stable sort by tile keeps it). An optional key whose list would be empty is left out
+    (readers default it)."""
     tagged = (
         [(tile_of(*anchor(b)), "buildings", b) for b in world.get("buildings", [])]
         + [(tile_of(*t["pos"]), "trees", t) for t in world.get("trees", [])]
         + [(tile_of(*v["pos"]), "vehicles", v) for v in world.get("vehicles", [])]
+        + [(tile_of(*barrier_anchor(w)), "barriers", w) for w in world.get("barriers", [])]
     )
     by_tile = sorted(tagged, key=lambda item: item[0])
     return {
@@ -68,7 +79,7 @@ def chunks(world: dict) -> dict[tuple[int, int], dict]:
             kind: objs
             for kind in CHUNK_KEYS
             for objs in [[obj for _, k, obj in items if k == kind]]
-            if objs or kind != "vehicles"
+            if objs or kind not in OPTIONAL_KEYS
         }
         for tile, items in ((tile, list(group)) for tile, group in groupby(by_tile, key=lambda item: item[0]))
     }
@@ -102,7 +113,7 @@ def split(world_path: Path, stream: Path) -> None:
     minimap(world, stream / "map.png")
     print(
         f"split {len(world['buildings'])} buildings, {len(world['trees'])} trees, "
-        f"{len(world.get('vehicles', []))} vehicles into {len(tiles)} tiles"
+        f"{len(world.get('vehicles', []))} vehicles, {len(world.get('barriers', []))} barriers into {len(tiles)} tiles"
     )
 
 

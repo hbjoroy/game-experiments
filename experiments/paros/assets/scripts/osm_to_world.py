@@ -9,11 +9,9 @@ Inputs
         curl -o parikia.osm "https://api.openstreetmap.org/api/0.6/map?bbox=25.1395,37.0785,25.1570,37.0895"
         gzip -9 parikia.osm
     assets/source/story.json       hand-authored places and people (real-world coordinates)
-    assets/source/dem/terrarium-15-<x>-<y>.png
-                                   elevation tiles ("Terrain Tiles" on AWS Open Data, Terrarium encoding):
-        curl -o terrarium-15-18672-12744.png https://s3.amazonaws.com/elevation-tiles-prod/terrarium/15/18672/12744.png
-        curl -o terrarium-15-18673-12744.png https://s3.amazonaws.com/elevation-tiles-prod/terrarium/15/18673/12744.png
-        (and the same for 18672/12745 and 18673/12745)
+    assets/source/dem/copernicus-glo30.png, .json
+                                   elevation: the map's piece of the Copernicus GLO-30 surface model in the
+                                   Terrarium RGB encoding, cut out by assets/scripts/crop_dem.py
     assets/source/ms-buildings.geojsonl.gz
                                    Microsoft Global ML Building Footprints inside the bbox (one GeoJSON
                                    feature per line), from the Greece file for quadkey 122100233 listed in
@@ -23,8 +21,9 @@ Output
     assets/export/world.json       local metric coordinates: x = east, y = north, metres from ORIGIN.
 
 Map data (c) OpenStreetMap contributors, ODbL 1.0. Extra building footprints: Microsoft Global ML
-Building Footprints, ODbL 1.0. Elevation: Terrain Tiles (Mapzen, AWS Open Data),
-built from SRTM, EU-DEM (Copernicus), GMTED2010 and ETOPO1. Needs shapely (polygon cutting); see requirements.txt.
+Building Footprints, ODbL 1.0. Elevation: produced using Copernicus WorldDEM-30 © DLR e.V.
+2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European
+Union and ESA; all rights reserved. Needs shapely (polygon cutting); see requirements.txt.
 """
 
 from __future__ import annotations
@@ -53,11 +52,12 @@ PARAPET = 0.45
 M_PER_DEG_LAT = 110_574.0
 M_PER_DEG_LON = 111_320.0 * math.cos(math.radians(ORIGIN[0]))
 
-# Elevation: heights are metres above the sea surface (z = 0). Quays and streets never go below
-# LAND_MIN, so the sea always sits a little below the waterfront.
+# Elevation: heights are metres above the sea surface (z = 0). Quays, piers and streets never go
+# below QUAY_LEVEL (the top of Parikia's harbour quays, about 1-1.5 m above the water); only beach
+# sand and armour stone run down to the water. web/src/types.ts PIER_TOP repeats it.
 DEM_CELL = 4.0
-DEM_ZOOM = 15
-LAND_MIN = 0.9
+DEM_NAME = "copernicus-glo30"
+QUAY_LEVEL = 1.2
 HEIGHT_OFFSET = -50.0  # stored as centimetres above this, in u16
 # Roofs on a slope: the uphill wall keeps at least this much height above its ground.
 MIN_UPHILL_WALL = 2.4
@@ -821,7 +821,9 @@ SEAFRONT_STEP = 9.0
 SEAFRONT_KINDS = ("Road", "Street")
 
 
-def plant_seafront(terrain: dict, paths: list, buildings: list, keep_clear: list) -> list:
+def plant_seafront(terrain: dict, paths: list, buildings: list, keep_clear: list, bays: list) -> list:
+    """bays: the bodies of the surveyed parked vehicles. A palm is not planted in a parking bay: the
+    aerial survey sees cars along the harbour road's land kerb and no palm row there."""
     grid, cell, (ox, oy) = terrain["_grid"], terrain["cell"], terrain["origin"]
     rows, cols = len(grid), len(grid[0])
 
@@ -861,6 +863,7 @@ def plant_seafront(terrain: dict, paths: list, buildings: list, keep_clear: list
             and all(math.hypot(x - px, y - py) > TREE_CLEARANCE + 1.0 for px, py in keep_clear)
             and all(math.hypot(x - t["pos"][0], y - t["pos"][1]) > SEAFRONT_STEP * 0.6 for t in planted)
             and off_paths(x, y)
+            and all(bay.distance(Point(x, y)) > TRUNK_RADIUS["Palm"] + 0.3 for bay in bays)
         )
 
     def candidates(path):
@@ -1027,29 +1030,20 @@ def read_png_rgb(path: Path) -> tuple[int, int, list[bytes]]:
 
 
 def dem_sampler(dem_dir: Path):
-    """Elevation (m) at a lat/lon, bilinear over the Terrarium tiles found in dem_dir."""
-    tiles = {}
-    for f in sorted(dem_dir.glob(f"terrarium-{DEM_ZOOM}-*-*.png")):
-        _, _, x, y = f.stem.split("-")
-        width, channels, rows = read_png_rgb(f)
-        tiles[(int(x), int(y))] = (width, channels, rows)
-    assert tiles, f"no elevation tiles in {dem_dir}"
+    """Elevation (m) at a lat/lon, bilinear over the Copernicus GLO-30 crop in dem_dir (a PNG in the
+    Terrarium encoding on the model's own 1 arc-second lat/lon grid; crop_dem.py makes it)."""
+    meta = json.loads((dem_dir / f"{DEM_NAME}.json").read_text(encoding="utf-8"))
+    width, channels, rows = read_png_rgb(dem_dir / f"{DEM_NAME}.png")
+    assert width == meta["width"] and len(rows) == meta["height"], f"{DEM_NAME}.png does not match its .json"
 
-    def pixel(gx: int, gy: int) -> float:
-        tx, px_ = divmod(gx, 256)
-        ty, py_ = divmod(gy, 256)
-        tile = tiles.get((tx, ty))
-        if tile is None:
-            return 0.0
-        _, ch, rows = tile
-        r, g, b = rows[py_][px_ * ch : px_ * ch + 3]
+    def pixel(i: int, j: int) -> float:
+        i, j = min(width - 1, max(0, i)), min(len(rows) - 1, max(0, j))
+        r, g, b = rows[j][i * channels : i * channels + 3]
         return r * 256 + g + b / 256 - 32768
 
-    n = 2**DEM_ZOOM * 256
-
     def at(lat: float, lon: float) -> float:
-        fx = (lon + 180) / 360 * n - 0.5
-        fy = (1 - math.asinh(math.tan(math.radians(lat))) / math.pi) / 2 * n - 0.5
+        fx = (lon - meta["west"]) / meta["step"]
+        fy = (meta["north"] - lat) / meta["step"]
         x0, y0 = math.floor(fx), math.floor(fy)
         tx, ty = fx - x0, fy - y0
         top = pixel(x0, y0) * (1 - tx) + pixel(x0 + 1, y0) * tx
@@ -1063,8 +1057,41 @@ def to_latlon(x: float, y: float) -> tuple[float, float]:
     return ORIGIN[0] + y / M_PER_DEG_LAT, ORIGIN[1] + x / M_PER_DEG_LON
 
 
+# --- elevation: from a surface model to the ground ------------------------------------------------
+#
+# Every free elevation model at 30 m is a surface model: it sees roofs, not streets, and it blurs the
+# step between the town and the sea over a pixel or two (about 30-45 m). Measured against the waterfront
+# (README, Decisions 2026-12-11) that put the harbour quays 3-5 m above the water and the town behind
+# them several metres too high. So the converter rebuilds the ground in steps:
+#   1. rooftops and tree tops: the buildings' share of the surface (ROOF_BIAS x their height x the
+#      share of ground they cover, blurred as the model blurs) is taken off, and CANOPY_BIAS where the
+#      pine grove stands; the rest is smoothed (GROUND_BLUR), as the model's noise is metres at its pixel;
+#   2. the shore: quays, streets and squares are never below QUAY_LEVEL; behind the harbour quay
+#      walls the broad level of the land is brought down to a flat harbour plain (harbour_plain), and
+#      within the model's blur of the water the ground is no higher than a coastal plain rising from
+#      QUAY_LEVEL at the edge (shore_cap); beach sand runs down to BEACH_FOOT and armour stone to ROCK_FOOT;
+#   3. cliffs: where the coast is natural ground with no quay, road, beach or armour, and the land
+#      just inland is high (the rocky coast south-west of the town), the top is held up to the
+#      water's edge instead (hold_cliffs);
+#   4. piers and quays at QUAY_LEVEL, roads levelled across (level_roads).
+ROOF_BIAS = 0.75  # the model reads a built-up area this share of its building volume too high (fitted)
+ROOF_BLUR = 15.0  # metres (Gaussian sigma): how far the model spreads a roof or a crown
+CANOPY_BIAS = 4.0  # and reads the pine grove (wood cover) this much too high
+GROUND_BLUR = 10.0  # metres (Gaussian sigma): what is left is smoothed, the model is noisy at its pixel size
+SHORE_GRADE = 0.03  # within the model's blur of the water the ground rises 3 % from the quay ...
+SHORE_CURVE = 0.0009  # ... and ever more steeply inland (9 % at 35 m, 21 % at 100 m), so hills keep their shape
+HARBOUR_GRADE = 0.02  # behind the harbour quay walls a flat plain: 2 % for HARBOUR_PLAIN metres,
+HARBOUR_PLAIN = 110.0  # about 3 m at the start, 110 m from the marina quay wall, as someone who knows the town puts it,
+HARBOUR_CURVE = 0.0006  # then steepening (7 % at 150 m, 13 % at 200 m), so the hills behind keep their shape
+HARBOUR_TREND = 40.0  # metres (Gaussian sigma): the broad level of the land that the harbour plain lowers
+BEACH_FOOT = 0.3  # sand meets the sea this high
+BEACH_GRADE = 0.06  # and rises this much per metre up the beach
 CLIFF_REACH = 20.0  # metres inland over which a cliff top is held up to the water's edge
+CLIFF_RISE = 4.0  # a natural shore is a cliff if the ground within CLIFF_REACH is at least this high
 CLIFF_ROAD_CLEAR = 25.0  # no cliffs where a seafront road (one with a promenade) runs along the shore
+CLIFF_PATH_CLEAR = 12.0  # nor where any road, street or lane runs this close to the water, low down
+CLIFF_RELIEF = 20.0  # near a cliff the shore cap is lifted by this much, fading out over CLIFF_FADE
+CLIFF_FADE = 80.0
 ROAD_LEVEL_KINDS = ("Road", "Street", "Alley")
 ROAD_BLEND = 2.5  # metres beyond a road's edge over which levelling fades out
 
@@ -1088,23 +1115,201 @@ def distance_field(grid, seeds, limit: int) -> list:
     return dist
 
 
-def hold_cliffs(heights, raw, rect, terrain: dict, paths: list) -> list:
-    """The 30 m DEM smooths the rocky coast south of the town into a slope down to the sea, but it
-    ends in a cliff (someone who knows the town; aerial imagery). Away from the seafront roads, beaches
-    rock armour and piers, land within CLIFF_REACH of the sea is held at the highest ground just inland,
-    so the drop happens at the water's edge, where the renderer and the rules already put a face."""
+def chamfer(seed, step: float) -> list:
+    """Distance in metres from the nearest True cell of `seed` (two-pass chamfer, 1 and sqrt 2 per
+    step: within 8 % of the straight-line distance, and round enough that a cap built on it has no
+    corners). Far from every seed it is large, not infinite."""
+    rows, cols = len(seed), len(seed[0])
+    far = 1e6
+    d = [[0.0 if seed[r][c] else far for c in range(cols)] for r in range(rows)]
+    diag = math.sqrt(2) * step
+    # Mutating one buffer in place is what makes a chamfer pass linear; it never leaves this function.
+    for r in range(rows):
+        row, up = d[r], d[r - 1] if r else None
+        for c in range(cols):
+            v = row[c]
+            if c:
+                v = min(v, row[c - 1] + step)
+            if up is not None:
+                v = min(v, up[c] + step, up[c - 1] + diag if c else far, up[c + 1] + diag if c + 1 < cols else far)
+            row[c] = v
+    for r in range(rows - 1, -1, -1):
+        row, down = d[r], d[r + 1] if r + 1 < rows else None
+        for c in range(cols - 1, -1, -1):
+            v = row[c]
+            if c + 1 < cols:
+                v = min(v, row[c + 1] + step)
+            if down is not None:
+                v = min(v, down[c] + step, down[c - 1] + diag if c else far, down[c + 1] + diag if c + 1 < cols else far)
+            row[c] = v
+    return d
+
+
+def blur(heights, sigma: float) -> list:
+    """Separable Gaussian blur of a node grid (sigma in nodes), edges extended."""
+    radius = int(3 * sigma) + 1
+    weights = [math.exp(-0.5 * (k / sigma) ** 2) for k in range(-radius, radius + 1)]
+    total = sum(weights)
+
+    def line(v: list) -> list:
+        n = len(v)
+        return [sum(w * v[min(n - 1, max(0, i + k - radius))] for k, w in enumerate(weights)) / total for i in range(n)]
+
+    across = [line(row) for row in heights]
+    return transpose([line(col) for col in transpose(across)])
+
+
+def roof_volume(buildings: list, rect, cols: int, rows: int) -> list:
+    """Building height times the share of ground buildings cover, per elevation node (0 to cols, 0 to
+    rows), counted on a 1 m raster: what the surface model sees above the ground there."""
+    acc: dict = {}
+    for b in buildings:
+        for ci, cj in polygon_cells(b["footprint"], rect, 1.0):
+            key = (int((cj + 0.5) / DEM_CELL + 0.5), int((ci + 0.5) / DEM_CELL + 0.5))
+            acc[key] = acc.get(key, 0.0) + b["height"]
+    area = DEM_CELL * DEM_CELL
+    return [[acc.get((j, i), 0.0) / area for i in range(cols + 1)] for j in range(rows + 1)]
+
+
+def shore_kinds(terrain: dict, bare, rect, paths: list, walls: list) -> tuple:
+    """Split the water's edge into soft shore (quays, harbour edges, promenades, beaches, armour stone,
+    town ground running down to the water), the harbour part of it (along the quay walls) and
+    cliffs, as three seed masks of sea cells next to land.
+
+    A shore is a cliff only where nothing built or sandy reaches the water (no seafront road within
+    CLIFF_ROAD_CLEAR, no road, street or lane running low (bare ground under CLIFF_RISE) within
+    CLIFF_PATH_CLEAR, no quay wall, beach, armour stone
+    or pier) and the bare ground within CLIFF_REACH is at least CLIFF_RISE high. The old rule had only
+    the first and third tests, so it held the harbour edges north of the ferry quay and by the
+    marina at the height of the town behind them: walls of ground 3-5 m high at the quays."""
     grid, cell, (ox, oy) = terrain["_grid"], terrain["cell"], terrain["origin"]
     rows, cols = len(grid), len(grid[0])
-    reach = int(CLIFF_REACH / cell)
-    sea = distance_field(grid, [(r, c) for r in range(rows) for c in range(cols) if grid[r][c] == SEA], reach + 1)
-    road_cells = [
-        (int((y - oy) / cell), int((x - ox) / cell))
-        for p in paths
-        if p.get("promenade", "None") != "None"
-        for x, y in densify_line(p["points"], cell)
+
+    def cells_along(lines) -> list:
+        return [(int((y - oy) / cell), int((x - ox) / cell)) for pts in lines for x, y in densify_line(pts, cell * 0.5)]
+
+    def bare_at(x: float, y: float) -> float:
+        j = min(len(bare) - 1, max(0, int((y - rect[1]) / DEM_CELL + 0.5)))
+        return bare[j][min(len(bare[0]) - 1, max(0, int((x - rect[0]) / DEM_CELL + 0.5)))]
+
+    prom = distance_field(grid, cells_along([p["points"] for p in paths if p.get("promenade", "None") != "None"]), int(CLIFF_ROAD_CLEAR / cell) + 1)
+    # Only the low stretches of a lane keep a shore soft: the lanes along the SW cliff tops run high
+    # above the water, and counting them notched the cliff with V-shaped gaps.
+    low_lanes = [[(x, y) for x, y in densify_line(p["points"], cell * 0.5) if bare_at(x, y) < CLIFF_RISE] for p in paths if p["kind"] in ROAD_LEVEL_KINDS]
+    lanes = distance_field(grid, [(int((y - oy) / cell), int((x - ox) / cell)) for pts in low_lanes for x, y in pts], int(CLIFF_PATH_CLEAR / cell) + 1)
+    built = distance_field(
+        grid,
+        cells_along(walls) + [(r, c) for r in range(rows) for c in range(cols) if grid[r][c] in (SAND, ROCK, PIER)],
+        5,
+    )
+    reach = int(CLIFF_REACH / DEM_CELL)
+
+    def rise(r: int, c: int) -> float:
+        i, j = int((ox + (c + 0.5) * cell - rect[0]) / DEM_CELL + 0.5), int((oy + (r + 0.5) * cell - rect[1]) / DEM_CELL + 0.5)
+        return max(
+            bare[jj][ii]
+            for jj in range(max(0, j - reach), min(len(bare), j + reach + 1))
+            for ii in range(max(0, i - reach), min(len(bare[0]), i + reach + 1))
+        )
+
+    def neighbours(r: int, c: int):
+        return ((rr, cc) for rr in (r - 1, r, r + 1) for cc in (c - 1, c, c + 1) if 0 <= rr < rows and 0 <= cc < cols)
+
+    shore = [(r, c) for r in range(rows) for c in range(cols) if grid[r][c] != SEA and any(grid[rr][cc] == SEA for rr, cc in neighbours(r, c))]
+    cliff = {
+        (r, c)
+        for r, c in shore
+        if prom[r][c] > int(CLIFF_ROAD_CLEAR / cell)
+        and lanes[r][c] > int(CLIFF_PATH_CLEAR / cell)
+        and built[r][c] >= 4
+        and rise(r, c) >= CLIFF_RISE
+    }
+    soft_sea = [[False] * cols for _ in range(rows)]
+    cliff_sea = [[False] * cols for _ in range(rows)]
+    for r, c in shore:
+        target = cliff_sea if (r, c) in cliff else soft_sea
+        for rr, cc in neighbours(r, c):
+            if grid[rr][cc] == SEA:
+                target[rr][cc] = True
+    # A sea cell between a cliff and a soft stretch counts for the cliff, so the cap stays off its top.
+    soft_sea = [[s and not k for s, k in zip(srow, krow)] for srow, krow in zip(soft_sea, cliff_sea)]
+    # Harbour edges: the water along the quay walls (seawalls: promenade quays near the harbour piers).
+    # Not every jetty: the little ones along the west seafront stand below the old town's hill.
+    quay = distance_field(grid, cells_along(walls), 4)
+    harbour_sea = [[s and quay[r][c] <= 3 for c, s in enumerate(srow)] for r, srow in enumerate(soft_sea)]
+    print(f"shore: {len(shore)} land cells at the water, {len(cliff)} of them cliff")
+    return soft_sea, harbour_sea, cliff_sea
+
+
+def at_nodes(field, terrain: dict, rect, cols: int, rows: int) -> list:
+    """A terrain-raster field sampled at the elevation nodes."""
+    cell, (ox, oy) = terrain["cell"], terrain["origin"]
+    r_max, c_max = len(field) - 1, len(field[0]) - 1
+    return [
+        [field[min(r_max, max(0, int((rect[1] + j * DEM_CELL - oy) / cell)))][min(c_max, max(0, int((rect[0] + i * DEM_CELL - ox) / cell)))] for i in range(cols + 1)]
+        for j in range(rows + 1)
     ]
-    road = distance_field(grid, road_cells, int(CLIFF_ROAD_CLEAR / cell) + 1)
-    beach = distance_field(grid, [(r, c) for r in range(rows) for c in range(cols) if grid[r][c] in (SAND, ROCK, PIER)], 4)
+
+
+def near_cover(terrain: dict, rect, j: int, i: int, covers: tuple, radius: int = 1) -> bool:
+    """Whether a terrain cell within radius cells of node (j, i) has one of the covers."""
+    grid, cell, (ox, oy) = terrain["_grid"], terrain["cell"], terrain["origin"]
+    r, c = int((rect[1] + j * DEM_CELL - oy) / cell), int((rect[0] + i * DEM_CELL - ox) / cell)
+    return any(
+        grid[rr][cc] in covers
+        for rr in range(r - radius, r + radius + 1)
+        for cc in range(c - radius, c + radius + 1)
+        if 0 <= rr < len(grid) and 0 <= cc < len(grid[0])
+    )
+
+
+def ground_floor(heights, rect, terrain: dict) -> list:
+    """Land is never below the quays, except beach sand and armour stone, which run down to the sea."""
+    return [
+        [
+            max(BEACH_FOOT if near_cover(terrain, rect, j, i, (SAND,), 2) else ROCK_FOOT if near_cover(terrain, rect, j, i, (ROCK,), 2) else QUAY_LEVEL, h)
+            for i, h in enumerate(row)
+        ]
+        for j, row in enumerate(heights)
+    ]
+
+
+def shore_cap(heights, soft, cliff) -> list:
+    """Near soft shore the ground is no higher than a coastal plain rising from the quay
+    (QUAY_LEVEL + SHORE_GRADE d + SHORE_CURVE d^2 at d metres from the water). Close to a cliff the
+    cap is lifted out of the way (CLIFF_RELIEF, fading over CLIFF_FADE), so a cliff top beside a
+    little harbour keeps its height and the lift never makes a step. soft and cliff are distances
+    in metres at each node."""
+
+    def cap(d: float, dc: float) -> float:
+        relief = CLIFF_RELIEF * max(0.0, 1.0 - max(0.0, dc - CLIFF_REACH) / CLIFF_FADE)
+        return QUAY_LEVEL + SHORE_GRADE * d + SHORE_CURVE * d * d + relief
+
+    return [[min(h, cap(d, dc)) for h, d, dc in zip(row, srow, crow)] for row, srow, crow in zip(heights, soft, cliff)]
+
+
+def harbour_plain(heights, harbour) -> list:
+    """Behind the harbour quay walls the land is a flat plain: its broad level (the heights blurred
+    over HARBOUR_TREND) is brought down to QUAY_LEVEL + HARBOUR_GRADE d, steepening by HARBOUR_CURVE
+    beyond HARBOUR_PLAIN metres. Only the broad level is lowered, by a smooth amount, so a rise on the
+    plain such as the Kastro keeps its height above its surroundings (harbour: metres from the quay
+    walls at each node)."""
+
+    def plain(d: float) -> float:
+        return QUAY_LEVEL + HARBOUR_GRADE * d + HARBOUR_CURVE * max(0.0, d - HARBOUR_PLAIN) ** 2
+
+    trend = blur(heights, HARBOUR_TREND / DEM_CELL)
+    excess = blur([[max(0.0, t - plain(d)) for t, d in zip(trow, drow)] for trow, drow in zip(trend, harbour)], ROOF_BLUR / DEM_CELL)
+    return [[h - e for h, e in zip(row, erow)] for row, erow in zip(heights, excess)]
+
+
+def hold_cliffs(heights, ground, rect, terrain: dict, cliff) -> list:
+    """The 30 m model smooths the rocky coast south of the town into a slope down to the sea, but it
+    ends in a cliff (someone who knows the town; aerial imagery). Land within CLIFF_REACH of a cliff
+    shore (shore_kinds) is held at the highest ground just inland, so the drop happens at the
+    water's edge, where the renderer and the rules already put a face."""
+    grid, cell, (ox, oy) = terrain["_grid"], terrain["cell"], terrain["origin"]
+    rows, cols = len(grid), len(grid[0])
     nodes = int(CLIFF_REACH / DEM_CELL)
 
     def cell_of(i: int, j: int) -> tuple[int, int]:
@@ -1113,12 +1318,12 @@ def hold_cliffs(heights, raw, rect, terrain: dict, paths: list) -> list:
 
     def held(j: int, i: int) -> float:
         r, c = cell_of(i, j)
-        if grid[r][c] == SEA or sea[r][c] > reach or road[r][c] <= int(CLIFF_ROAD_CLEAR / cell) or beach[r][c] < 4:
+        if grid[r][c] == SEA or cliff[j][i] > CLIFF_REACH:
             return heights[j][i]
         inland = [
-            raw[jj][ii]
-            for jj in range(max(0, j - nodes), min(len(raw), j + nodes + 1))
-            for ii in range(max(0, i - nodes), min(len(raw[0]), i + nodes + 1))
+            ground[jj][ii]
+            for jj in range(max(0, j - nodes), min(len(ground), j + nodes + 1))
+            for ii in range(max(0, i - nodes), min(len(ground[0]), i + nodes + 1))
             if grid[cell_of(ii, jj)[0]][cell_of(ii, jj)[1]] != SEA
         ]
         return max([heights[j][i]] + inland)
@@ -1199,22 +1404,48 @@ def level_roads(heights, rect, paths: list) -> list:
     return [[levelled(j, i) for i in range(cols)] for j in range(rows)]
 
 
-def elevation_grid(rect, dem, terrain: dict, paths: list) -> dict:
-    """Heights at grid nodes every DEM_CELL metres, lightly smoothed and kept above LAND_MIN, with
-    cliffs held up to the water (hold_cliffs) and roads levelled across (level_roads).
+def slope_beaches(heights, rect, terrain: dict, sea) -> list:
+    """Beach sand runs down into the water: near sand the ground is no higher than BEACH_FOOT plus
+    BEACH_GRADE per metre from the sea (sea: distance in metres at each node)."""
+    return [
+        [min(h, BEACH_FOOT + BEACH_GRADE * d) if near_cover(terrain, rect, j, i, (SAND,)) else h for i, (h, d) in enumerate(zip(row, srow))]
+        for j, (row, srow) in enumerate(zip(heights, sea))
+    ]
+
+
+def flatten_piers(heights, rect, terrain: dict) -> list:
+    """Piers and moles are decks at QUAY_LEVEL: the renderer draws them flat there (PIER_TOP in the
+    client), so the rules must stand the player at the same height."""
+    return [[QUAY_LEVEL if near_cover(terrain, rect, j, i, (PIER,)) else h for i, h in enumerate(row)] for j, row in enumerate(heights)]
+
+
+def elevation_grid(rect, dem, terrain: dict, paths: list, buildings: list, walls: list) -> dict:
+    """Heights at grid nodes every DEM_CELL metres: the surface model with the rooftops taken off,
+    the shore rebuilt (ground_floor, shore_cap, hold_cliffs, slope_rocks, slope_beaches,
+    flatten_piers) and roads levelled across (level_roads). See "elevation: from a surface model to
+    the ground" above.
 
     The grid describes the land surface everywhere; whether a point is sea is the terrain raster's
     business. That keeps interpolated heights on the waterfront from dipping under the sea."""
     cols = int(math.ceil((rect[2] - rect[0]) / DEM_CELL))
     rows = int(math.ceil((rect[3] - rect[1]) / DEM_CELL))
     raw = [[dem(*to_latlon(rect[0] + i * DEM_CELL, rect[1] + j * DEM_CELL)) for i in range(cols + 1)] for j in range(rows + 1)]
-
-    def box(j, i):
-        vals = [raw[jj][ii] for jj in range(j - 1, j + 2) for ii in range(i - 1, i + 2) if 0 <= jj <= rows and 0 <= ii <= cols]
-        return sum(vals) / len(vals)
-
-    smooth = [[max(LAND_MIN, box(j, i)) for i in range(cols + 1)] for j in range(rows + 1)]
-    heights = level_roads(slope_rocks(hold_cliffs(smooth, raw, rect, terrain, paths), rect, terrain), rect, paths)
+    cell = terrain["cell"]
+    grid = terrain["_grid"]
+    roofs = blur(roof_volume(buildings, rect, cols, rows), ROOF_BLUR / DEM_CELL)
+    crowns = blur(at_nodes([[float(v == WOOD) for v in row] for row in grid], terrain, rect, cols, rows), ROOF_BLUR / DEM_CELL)
+    bare = [
+        [h - ROOF_BIAS * v - CANOPY_BIAS * w for h, v, w in zip(hrow, vrow, wrow)] for hrow, vrow, wrow in zip(raw, roofs, crowns)
+    ]
+    smooth = ground_floor(blur(bare, GROUND_BLUR / DEM_CELL), rect, terrain)
+    soft_sea, harbour_sea, cliff_sea = shore_kinds(terrain, smooth, rect, paths, walls)
+    soft = at_nodes(chamfer(soft_sea, cell), terrain, rect, cols, rows)
+    harbour = at_nodes(chamfer(harbour_sea, cell), terrain, rect, cols, rows)
+    cliff = at_nodes(chamfer(cliff_sea, cell), terrain, rect, cols, rows)
+    sea = at_nodes(chamfer([[v == SEA for v in row] for row in grid], cell), terrain, rect, cols, rows)
+    lowered = ground_floor(harbour_plain(smooth, harbour), rect, terrain)
+    shore = hold_cliffs(shore_cap(lowered, soft, cliff), smooth, rect, terrain, cliff)
+    heights = level_roads(flatten_piers(slope_beaches(slope_rocks(shore, rect, terrain), rect, terrain, sea), rect, terrain), rect, paths)
     packed = b"".join(
         struct.pack("<H", max(0, min(65535, round((h - HEIGHT_OFFSET) * 100)))) for row in heights for h in row
     )
@@ -1295,19 +1526,83 @@ def survey_paths(surveys: list) -> list:
     ]
 
 
+CENTRELINE_STEP = 4.0  # metres between the vertices of a moved centreline, so its offset can vary smoothly
+
+
+def shifted_centreline(points: list, anchors: list) -> list:
+    """A surveyed centreline: each vertex of the OSM line moved sideways by an offset that varies
+    along it (anchors: [x, y, offset], a point on the line and metres to the left of the way's
+    direction). Between anchors the offset eases in and out (smoothstep), so the road bends gently
+    away from the OSM line and back; before the first and after the last anchor it is 0, which is
+    why the anchors at both ends are 0. Returns (old vertex, new vertex) pairs, densified to
+    CENTRELINE_STEP, the original vertices among them."""
+    raw = densify_line(list(points), CENTRELINE_STEP)
+    dense = [q for k, q in enumerate(raw) if k == 0 or math.dist(q, raw[k - 1]) > 1e-6]
+    along = [0.0]
+    for a, b in zip(dense, dense[1:]):
+        along.append(along[-1] + math.dist(a, b))
+
+    def station(x: float, y: float) -> float:
+        # Arc length of the nearest point of the line to (x, y).
+        best = min(
+            range(len(dense) - 1),
+            key=lambda k: point_segment_distance((x, y), dense[k], dense[k + 1]),
+        )
+        a, b = dense[best], dense[best + 1]
+        seg = math.dist(a, b)
+        t = max(0.0, min(1.0, ((x - a[0]) * (b[0] - a[0]) + (y - a[1]) * (b[1] - a[1])) / (seg * seg)))
+        return along[best] + t * seg
+
+    marks = sorted((station(x, y), offset) for x, y, offset in anchors)
+
+    def offset_at(s: float) -> float:
+        spans = [(s0, o0, s1, o1) for (s0, o0), (s1, o1) in zip(marks, marks[1:]) if s0 <= s <= s1]
+        if not spans:
+            return 0.0
+        s0, o0, s1, o1 = spans[0]
+        t = (s - s0) / (s1 - s0) if s1 > s0 else 0.0
+        return o0 + (o1 - o0) * t * t * (3 - 2 * t)
+
+    def normal(k: int) -> tuple[float, float]:
+        # Left normal of the line at vertex k: the mean of the two segments' directions.
+        a, b = dense[max(0, k - 1)], dense[min(len(dense) - 1, k + 1)]
+        dx, dy = b[0] - a[0], b[1] - a[1]
+        n = math.hypot(dx, dy) or 1.0
+        return -dy / n, dx / n
+
+    return [(q, (q[0] + normal(k)[0] * offset_at(s), q[1] + normal(k)[1] * offset_at(s))) for k, (q, s) in enumerate(zip(dense, along))]
+
+
 def survey_corrections(surveys: list, paths: list) -> list:
-    """Apply the trusted path width corrections; say which corrections are not applied and why."""
+    """Apply the trusted path corrections (width, and a surveyed centreline); say which corrections
+    are not applied and why. A moved road takes the ends of the side streets that meet it along, so
+    junctions stay joined."""
     corrections = [c for _, c in trusted(surveys, "corrections")]
     widths = {c["id"]: c["value"] for c in corrections if c["target"] == "path" and c["field"] == "width"}
+    lines = {c["id"]: c["value"] for c in corrections if c["target"] == "path" and c["field"] == "centreline"}
     for c in corrections:
-        if not (c["target"] == "path" and c["field"] == "width"):
+        if not (c["target"] == "path" and c["field"] in ("width", "centreline")):
             print(f"survey: correction of {c['target']} {c['id']} ({c['field']}) not applied: no rule for it")
-    found = {p["id"] for p in paths} & set(widths)
-    for missing in sorted(set(widths) - found):
+    found = {p["id"] for p in paths} & (set(widths) | set(lines))
+    for missing in sorted((set(widths) | set(lines)) - found):
         print(f"survey: path {missing} to correct is not in the map")
-    for pid in sorted(found):
+    for pid in sorted(found & set(widths)):
         print(f"survey: path {pid} width -> {widths[pid]} m")
-    return [{**p, "width": widths[p["id"]]} if p["id"] in widths else p for p in paths]
+    moved = {p["id"]: shifted_centreline(p["points"], lines[p["id"]]) for p in paths if p["id"] in lines}
+    for pid, pairs in moved.items():
+        print(f"survey: path {pid} centreline moved by up to {max(math.dist(a, b) for a, b in pairs):.1f} m")
+    # Old vertex -> new vertex of every moved road, to carry the junctions with it.
+    shift = {(round(a[0], 3), round(a[1], 3)): b for pairs in moved.values() for a, b in pairs}
+
+    def joined(q):
+        return shift.get((round(q[0], 3), round(q[1], 3)), q)
+
+    return [
+        p
+        | ({"width": widths[p["id"]]} if p["id"] in widths else {})
+        | ({"points": [b for _, b in moved[p["id"]]]} if p["id"] in moved else {"points": [joined(q) for q in p["points"]]})
+        for p in paths
+    ]
 
 
 def survey_areas(surveys: list) -> list:
@@ -1353,6 +1648,70 @@ def survey_trees(surveys: list, buildings: list) -> list:
     return [t for key, t in candidates if not clashes[key]]
 
 
+# Surveyed walls, hedges and kerbs. Thickness across the drawn line, metres: must match
+# BarrierKind::thickness in crates/core/src/world.rs, which cuts the same lines into the solids the
+# player bumps into. Kerbs are drawn but stepped over (BarrierKind::contact).
+BARRIER_THICKNESS = {"Wall": 0.45, "Hedge": 1.0, "Kerb": 0.25}
+SOLID_BARRIERS = ("Wall", "Hedge")
+HEDGE_GIVE = 0.25
+
+
+BARRIER_MIN = 2.0  # a trimmed stretch of hedge or wall shorter than this is dropped
+
+
+def survey_barriers(surveys: list, buildings: list) -> list:
+    """The trusted walls, hedges and kerbs, in world.json's shape ({id, kind, height, points}).
+    Not moved: where a wall or hedge runs into a building (the survey drew it across a house the
+    map has there), it stops at the building and goes on beyond it, as separate stretches. The
+    ones the survey trusts too little are listed and left out."""
+    for name, w in ((s["_name"], w) for s in surveys for w in s.get("walls", [])):
+        if w.get("confidence") not in TRUSTED:
+            print(f"survey: {w['kind'].lower()} {name}/{w['id']} left out: {w.get('confidence')} confidence")
+    houses = [(solid(b["footprint"]), b["id"]) for b in buildings]
+
+    def stretches(w: dict) -> list:
+        line = LineString(w["points"])
+        if w["kind"] not in SOLID_BARRIERS:
+            return [list(line.coords)]
+        hit = [(poly, bid) for poly, bid in houses if poly.buffer(BARRIER_THICKNESS[w["kind"]] / 2).intersects(line)]
+        if not hit:
+            return [list(line.coords)]
+        rest = line.difference(unary_union([poly.buffer(BARRIER_THICKNESS[w["kind"]] / 2) for poly, _ in hit]))
+        parts = [g for g in getattr(rest, "geoms", [rest]) if g.length >= BARRIER_MIN]
+        print(
+            f"survey: {w['kind'].lower()} {w['id']} stops at building {', '.join(str(b) for _, b in hit)}: "
+            f"{len(parts)} stretches, {line.length - sum(g.length for g in parts):.1f} of {line.length:.1f} m left out"
+        )
+        return [list(g.coords) for g in parts]
+
+    kept = [
+        {
+            "id": f"{name}/{w['id']}" + (f"-{k + 1}" if len(parts) > 1 else ""),
+            "kind": w["kind"],
+            "height": w["height"],
+            "points": [[round(x, 2), round(y, 2)] for x, y in part],
+        }
+        for name, w in trusted(surveys, "walls")
+        for parts in [stretches(w)]
+        for k, part in enumerate(parts)
+    ]
+    print(f"survey: {len(kept)} stretches of wall, hedge and kerb built")
+    return kept
+
+
+def barrier_body(w: dict) -> Polygon:
+    return LineString(w["points"]).buffer(BARRIER_THICKNESS[w["kind"]] / 2, cap_style="flat", join_style="mitre")
+
+
+def clear_of_barriers(trees: list, barriers: list) -> list:
+    """Generated trees whose trunk would stand inside a wall or hedge are not planted there."""
+    bodies = [barrier_body(w) for w in barriers if w["kind"] in SOLID_BARRIERS]
+    inside = [t for t in trees if any(b.intersects(Point(t["pos"]).buffer(t["trunk"])) for b in bodies)]
+    if inside:
+        print(f"survey: {len(inside)} trees not planted: inside a surveyed wall or hedge")
+    return [t for t in trees if t not in inside]
+
+
 def vehicle_rectangle(x: float, y: float, heading: float, kind: str) -> Polygon:
     length, width = VEHICLE_SIZE[kind]
     ax, ay = math.cos(heading) * length / 2, math.sin(heading) * length / 2
@@ -1360,14 +1719,19 @@ def vehicle_rectangle(x: float, y: float, heading: float, kind: str) -> Polygon:
     return Polygon([(x + ax - cx, y + ay - cy), (x + ax + cx, y + ay + cy), (x - ax + cx, y - ay + cy), (x - ax - cx, y - ay - cy)])
 
 
-def survey_vehicles(surveys: list, buildings: list, terrain: dict, trees: list) -> list:
+def survey_vehicles(surveys: list, buildings: list, terrain: dict, trees: list, barriers: list) -> list:
     """Parked vehicles at the trusted parking spots. Nothing is moved: a vehicle whose body would
-    overlap a building, a tree trunk or another vehicle, or stand over the sea, is left out and
-    reported, so a bad spot shows up instead of being quietly fixed."""
+    overlap a building, a tree trunk, a wall or hedge or another vehicle, or stand over the sea, is
+    left out and reported, so a bad spot shows up instead of being quietly fixed."""
     grid, cell, (ox, oy) = terrain["_grid"], terrain["cell"], terrain["origin"]
     rows, cols = len(grid), len(grid[0])
     houses = [(solid(b["footprint"]), b["id"]) for b in buildings]
     trunks = [(Point(t["pos"]).buffer(t["trunk"]), t["kind"], t["pos"]) for t in trees]
+    # A car nosed in against a hedge pushes into its foliage (the NE lot's east row, in the
+    # imagery): only a hedge's core, HEDGE_GIVE in from each face, keeps a vehicle out.
+    fences = [
+        (barrier_body(w).buffer(-HEDGE_GIVE if w["kind"] == "Hedge" else 0.0), w["id"]) for w in barriers if w["kind"] in SOLID_BARRIERS
+    ]
 
     def at(x, y) -> int:
         c, r = int((x - ox) / cell), int((y - oy) / cell)
@@ -1378,6 +1742,7 @@ def survey_vehicles(surveys: list, buildings: list, terrain: dict, trees: list) 
         return (
             [f"building {bid}" for poly, bid in houses if poly.intersects(body)]
             + [f"{kind} trunk at {pos}" for trunk, kind, pos in trunks if trunk.intersects(body)]
+            + [f"barrier {bid}" for fence, bid in fences if fence.intersects(body)]
             + [f"vehicle {v['id']}" for v, other in placed if other.intersects(body)]
             + (["the sea"] if any(at(*q) == SEA for q in probes) else [])
         )
@@ -1545,7 +1910,7 @@ def convert(osm_path: Path, story_path: Path, dem_dir: Path) -> dict:
     terrain = pave_promenades(terrain, paths)
     walls = seawalls([to_local(*p) for p in coast], paths, piers)
     terrain = close_quays(terrain, walls)
-    elevation = elevation_grid(rect, dem_sampler(dem_dir), terrain, paths)
+    elevation = elevation_grid(rect, dem_sampler(dem_dir), terrain, paths, buildings, walls)
     buildings = [seat_building(b, elevation) for b in buildings]
 
     def place_pos(place) -> tuple[float, float]:
@@ -1610,12 +1975,15 @@ def convert(osm_path: Path, story_path: Path, dem_dir: Path) -> dict:
 
     keep_clear = [p["pos"] for p in people] + [to_local(home["lat"], home["lon"])] + [b["pos"] for b in businesses]
     trees = plant_trees(terrain, buildings, keep_clear)
-    trees += plant_seafront(terrain, paths, buildings, keep_clear)
+    bays = [vehicle_rectangle(spot["x"], spot["y"], spot["heading"], VEHICLE_KINDS[spot["kind"]]) for _, spot in trusted(surveys, "parking")]
+    trees += plant_seafront(terrain, paths, buildings, keep_clear, bays)
     trees += survey_trees(surveys, buildings)
-    vehicles = survey_vehicles(surveys, buildings, terrain, trees)
+    barriers = survey_barriers(surveys, buildings)
+    trees = clear_of_barriers(trees, barriers)
+    vehicles = survey_vehicles(surveys, buildings, terrain, trees, barriers)
 
     return {
-        "attribution": "Map data © OpenStreetMap contributors, ODbL 1.0 · Buildings: Microsoft, ODbL 1.0 · Elevation: Terrain Tiles (Mapzen, AWS), SRTM, EU-DEM © Copernicus",
+        "attribution": "Map data © OpenStreetMap contributors, ODbL 1.0 · Buildings: Microsoft, ODbL 1.0 · Elevation: produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA",
         "origin": {"lat": ORIGIN[0], "lon": ORIGIN[1]},
         "bounds": {"min": [rect[0], rect[1]], "max": [rect[2], rect[3]]},
         "terrain": terrain,
@@ -1623,6 +1991,7 @@ def convert(osm_path: Path, story_path: Path, dem_dir: Path) -> dict:
         "buildings": buildings,
         "trees": trees,
         "vehicles": vehicles,
+        "barriers": barriers,
         "paths": paths,
         "piers": piers,
         "seawalls": walls,
@@ -1671,7 +2040,7 @@ def preview(world: dict, out: Path) -> None:
     for j in range(0, len(elev["_heights"]) - 1):
         for i in range(0, len(elev["_heights"][0]) - 1):
             h0, h1, h2 = elev["_heights"][j][i], elev["_heights"][j][i + 1], elev["_heights"][j + 1][i]
-            if any(math.floor(h0 / 5) != math.floor(hh / 5) for hh in (h1, h2)) and h0 > LAND_MIN + 0.5:
+            if any(math.floor(h0 / 5) != math.floor(hh / 5) for hh in (h1, h2)) and h0 > QUAY_LEVEL + 0.5:
                 x = elev["origin"][0] + i * elev["cell"]
                 y = elev["origin"][1] + j * elev["cell"]
                 d.point(px((x, y)), fill=(120, 90, 50))

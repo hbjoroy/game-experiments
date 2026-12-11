@@ -275,6 +275,8 @@ almost empty of cars; scooters are probably under-counted (too small to see at 0
 4. **Αλκίμαχου width 4.0 → 3.5 m**, no pavement. *medium*
 5. **Replace MS building 9000000001792** with a walled yard (2 m walls). *low*: check before deleting.
 6. **Shift the harbour road path 3–5 m NW** between (288, 180) and (408, 260). *medium*
+   *Done 2026-12-11*, measured along the whole road: the offset is +5.2 m at most (at (367, 224)), and west of
+   (250, 160) the asphalt is 2–4 m *inland* of OSM. See `corrections` (field `centreline`) and the README.
 7. Footprints near the spawn: the OSM footprints fit well. The MS ones are approximate (1–3 m) but acceptable.
    Building heights: **not verified** per building. Typical is 2 storeys (about 6–7 m to the parapet) with some 3-storey
    blocks; the game's 7–8 m extrusions are in range.
@@ -313,9 +315,26 @@ almost empty of cars; scooters are probably under-counted (too small to see at 0
 * Tree species (no ground photos of those trees). Whether the quay rectangles are planters.
 * Whether lane M2 is a paved public street or part of the lot; surface material of any inner lane.
 * Whether 9000000001792 is roofed; individual building heights.
-* The harbour road palms in the game data.
+* The harbour road palms in the game data. (Since 2026-12-11 the converter plants no palm in a surveyed parking bay.)
 * Exact date of the old Esri capture; the Bing capture date (inferred to equal Esri's 2024-06-13).
 * Commons photos `Paros Parikia7 tango7174.jpg` and `Paros island - panoramio.jpg` (rate-limited, not viewed).
+
+## 8a. Status of the proposals (2026-12-11)
+
+Done: lanes M1–M3, the two `layer=-1` structures (left out, not flattened), the lot surfaces, Αλκίμαχου's width,
+parked vehicles (93 placed), broadleaf trees, the harbour road's centreline (measured along its whole length), the
+SF-E5 and SF-W2 clusters (moved 3.9 m SE onto their cars in the imagery), the inner streets' pale concrete, and the
+trusted walls, hedges and kerbs (w-lotNE-kerb, h-lotNE-east, h-M2-west, g-spawn-NE, g-spawn-SW; the two long
+hedges stop where they run into a mapped building).
+
+Left open:
+* Low confidence, not built: wall w-yard-1792 (and replacing MS footprint 9000000001792 with that yard), the six quay
+  planters p-quay-1..6, footway M4, the M1 tree row, the four scooter spots (no better evidence found: too small at
+  0.24 m/px), the ORL-S/ORL-SC parking.
+* SF-E4-05 (1.7 m from SF-E4-04), LOT-SW-03 (overlaps LOT-SW-02), LANE-SW-03..07 and SW-YELLOW-01 (overlap OSM
+  footprints): the spots or the footprints need re-measuring.
+* Courtyard walls and gates, utility poles, street furniture (§7.2 items 4, 6, 7); façade colours (§7.3).
+* The harbour road's width (kept at OSM's 6 m; kerb to kerb it is 7–8 m at the start, with a parking aisle).
 
 ---
 
@@ -332,3 +351,6 @@ Top level: `origin`, `frame`, `centre`, `radius`, `sources`, then arrays.
 * `trees[]`: `{id, kind, species, canopy_radius, pos[x,y], confidence, note}`.
 * `objects[]`: other fixtures: `{id, kind, size[w,l], heading, pos, confidence, note}`.
 * `corrections[]`: `{target: building|path|place, id, field, value, confidence, note}`; `id` is the world.json id.
+  The converter applies path `width` and path `centreline` (`value`: `[x, y, offset]` anchors on the OSM line,
+  offset metres to the left of the way's direction, eased between anchors, 0 before the first and after the
+  last); it reports the others as not applied.

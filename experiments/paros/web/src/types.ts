@@ -227,12 +227,26 @@ export type BaseData = {
   readonly spawn: { readonly name: string; readonly pos: Vec2; readonly facing: number };
 };
 
-/** `c_<i>_<j>.json`: the buildings, trees and parked vehicles anchored in one tile. Any key may
- * be missing (a tile absent from the manifest is loaded as `{}`). */
+/** Surveyed walls, hedges and kerbs (spawn-area.json). Walls and hedges are solid in core (cut into
+ * pieces of `BARRIER_PIECE`); kerbs are stepped over. Mirrors core's `BarrierKind`. */
+export type BarrierKind = "Wall" | "Hedge" | "Kerb";
+
+export type Barrier = {
+  readonly id: string;
+  readonly kind: BarrierKind;
+  /** Metres above the ground. */
+  readonly height: number;
+  /** The centre line, as surveyed. */
+  readonly points: readonly Vec2[];
+};
+
+/** `c_<i>_<j>.json`: the buildings, trees, parked vehicles and barriers anchored in one tile. Any
+ * key may be missing (a tile absent from the manifest is loaded as `{}`). */
 export type ChunkData = {
   readonly buildings?: readonly Building[];
   readonly trees?: readonly Tree[];
   readonly vehicles?: readonly Vehicle[];
+  readonly barriers?: readonly Barrier[];
 };
 
 /** `manifest.json`: content hashes of every streamed file; `model` is null for a tile with no
@@ -250,8 +264,8 @@ export type TileId = { readonly i: number; readonly j: number };
 export const tileKey = (t: TileId): string => `${t.i}_${t.j}`;
 
 export const SEA_LEVEL = 0;
-/** Quays and piers: never lower than this (matches LAND_MIN in osm_to_world.py). */
-export const PIER_TOP = 0.9;
+/** Quays and pier decks stand this high (QUAY_LEVEL in osm_to_world.py and in core). */
+export const PIER_TOP = 1.2;
 
 export const assertNever = (value: never): never => {
   throw new Error(`Unhandled variant: ${JSON.stringify(value)}`);

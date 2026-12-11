@@ -264,7 +264,9 @@ export const streets = (paths: readonly Path[], height: HeightField): THREE.Grou
   const lane = scanned(SCANS.lane, { roughness: 1, color: 0xf2f2f2 }, 3);
   const asphalt = scanned(SCANS.asphalt, { roughness: 1, color: 0xd8d8d6 }, 1);
   const concrete = scanned(SCANS.concrete, { roughness: 1, color: 0xe4e0d8 }, 2);
-  const earth = scanned(SCANS.concrete, { roughness: 1, color: 0xd6c4a4 }, 1);
+  // Earth tracks take the lots' dirt scan: they used to borrow the concrete scan, whose dark brown
+  // made concrete lanes look like earth (make_textures.py now greys the concrete).
+  const earth = scanned(SCANS.dirt, { roughness: 1, color: 0xd6c4a4 }, 1);
   // Kerbs in Parikia are usually limewashed, like the steps' nosings.
   const kerb = new THREE.MeshStandardMaterial({ color: 0xe9e7e0, roughness: 0.95, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
   const lime = new THREE.MeshStandardMaterial({ color: 0xf1efe8, roughness: 0.95, polygonOffset: true, polygonOffsetFactor: -5, polygonOffsetUnits: -5 });
