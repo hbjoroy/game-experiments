@@ -1,0 +1,433 @@
+{
+ "schema": "harbours/1",
+ "date": "2026-12-12",
+ "frame": "local metres, x east, y north (world.json frame); heading = atan2(dy, dx) radians of the bow",
+ "note": "Boats in Parikia's harbours and the fishing-harbour mole, read from aerial imagery (Bing z19 = Esri 2024-06-13, 0.24-0.31 m/px; reference only, no pixels kept) and checked against the project owner's 2015 photos of the seafront from across the bay (reference only, not committed). A row is a line of boats moored side by side: `from`/`to` run along the quay where the sterns are, `heading` is the bow direction (stern-to, Greek practice, unless noted), `count` boats of `length` [min, max] metres, kinds weighted by `kinds`. The converter (osm_to_world.py moor_boats) spaces them evenly, varies length, kind, heading (+-3 deg) and position (+-0.3 m) by a hash of the boat id, then slides each boat out along its heading until its hull is clear of quays, piers, land and the boats already placed. Only high and medium confidence items are used.",
+ "sources": [
+  "Bing Maps aerial z19 (capture 2024-06-13, reference only)",
+  "Esri World Imagery and Wayback (reference only)",
+  "Project owner's photos 2015-04-04 from the Livadia shore (reference only, not committed)",
+  "Wikimedia Commons photos of Parikia harbour, CC BY-SA (looked at for boat types and colours, none copied)"
+ ],
+ "moles": [
+  {
+   "id": "fishing-harbour-mole",
+   "osm": 504438261,
+   "confidence": "high",
+   "line": [
+    [
+     262,
+     227
+    ],
+    [
+     323,
+     274
+    ]
+   ],
+   "deck_width": 8.0,
+   "side": "right",
+   "note": "The fishing harbour's mole (OSM breakwater 504438261), 14 m wide: a quay road on top (cars park there) and a bank of pale marble boulders on the sea side (NW). OSM's polygon hugs the harbour road and has no path on it, so the converter took it for a revetment and made it all armour stone down to the water. The deck is drawn from the line along the rock bank's inner edge, deck_width to its right (SE, the basin side) at quay level; the boulder bank stays outside. deck_width 8.0 (2026-12-12): the rows of moored boats read off the imagery have their sterns 5-6.5 m from the line and the land OSM gives the mole reaches about 8 m, so the deck covers that and the boats lie just off it; with the boulder bank the mole is 14-16 m wide."
+  },
+  {
+   "id": "marina-finger",
+   "osm": null,
+   "confidence": "medium",
+   "line": [[160, 198], [175, 152]],
+   "deck_width": 5.0,
+   "side": "left",
+   "note": "The marina's finger pier (2026-12-12): OSM has no pier here, but the imagery survey found a row of about ten motor boats moored perpendicular to a finger pier along this line (MA-finger-W, bows W), so the pier is drawn 5 m wide on their stern side (E). Its exact width and its relation to the narrow jetty mapped further east (x 185-195) are not verified; the small boats said to lie on its east side (MA-finger-E) mostly do not fit and are left out by the converter."
+  }
+ ],
+ "rows": [
+  {
+   "id": "FH-mole-W",
+   "harbour": "fishing-harbour",
+   "from": [
+    259,
+    224
+   ],
+   "to": [
+    300,
+    248
+   ],
+   "count": 7,
+   "heading": -0.977,
+   "length": [
+    4,
+    8
+   ],
+   "kinds": {
+    "Varka": 3,
+    "Caique": 1
+   },
+   "layout": "perpendicular, stern to mole",
+   "seen": "small open boats and 1-2 small kaikia, white",
+   "confidence": "medium"
+  },
+  {
+   "id": "FH-mole-E",
+   "harbour": "fishing-harbour",
+   "from": [
+    293,
+    245
+   ],
+   "to": [
+    322,
+    265
+   ],
+   "count": 14,
+   "heading": -0.977,
+   "length": [
+    5,
+    7
+   ],
+   "kinds": {
+    "Varka": 3,
+    "Caique": 2
+   },
+   "layout": "perpendicular, tightly packed (about 2.5 m pitch)",
+   "seen": "white open boats/kaikia",
+   "confidence": "medium"
+  },
+  {
+   "id": "FH-head",
+   "harbour": "fishing-harbour",
+   "from": [
+    325,
+    262
+   ],
+   "to": [
+    336,
+    272
+   ],
+   "count": 3,
+   "heading": "along",
+   "length": [
+    7,
+    9
+   ],
+   "kinds": {
+    "Caique": 2,
+    "Cruiser": 1
+   },
+   "layout": "mixed: one alongside (axis E-W), two perpendicular",
+   "seen": "larger kaiki/motor boats",
+   "confidence": "medium",
+   "note": "low in the imagery survey; the 2015 photos from across the bay show larger caiques at the mole head"
+  },
+  {
+   "id": "FH-west",
+   "harbour": "fishing-harbour",
+   "from": [
+    262,
+    198
+   ],
+   "to": [
+    264,
+    216
+   ],
+   "count": 5,
+   "heading": 0.0,
+   "length": [
+    5,
+    7
+   ],
+   "kinds": {
+    "Varka": 1
+   },
+   "layout": "perpendicular to the west quay",
+   "seen": "white boats",
+   "confidence": "medium"
+  },
+  {
+   "id": "FH-south",
+   "harbour": "fishing-harbour",
+   "from": [
+    272,
+    203
+   ],
+   "to": [
+    330,
+    234
+   ],
+   "count": 16,
+   "heading": 2.059,
+   "length": [
+    4,
+    7
+   ],
+   "kinds": {
+    "Varka": 1
+   },
+   "layout": "perpendicular, stern to the land quay, bows NNW",
+   "seen": "small open boats (varkes) with outboards, white with blue trim",
+   "confidence": "medium"
+  },
+  {
+   "id": "SQ",
+   "harbour": "spawn-quay",
+   "from": [
+    343,
+    250
+   ],
+   "to": [
+    374,
+    272
+   ],
+   "count": 8,
+   "heading": 2.286,
+   "length": [
+    6,
+    9
+   ],
+   "kinds": {
+    "Caique": 3,
+    "Cruiser": 1
+   },
+   "layout": "stern-to",
+   "seen": "kaikia and small motor boats; one with a wood-coloured deck (343-349,250-256)",
+   "confidence": "high"
+  },
+  {
+   "id": "MA-N",
+   "harbour": "marina",
+   "from": [
+    120,
+    231
+   ],
+   "to": [
+    182,
+    231
+   ],
+   "count": 6,
+   "heading": 1.571,
+   "length": [
+    12,
+    16
+   ],
+   "kinds": {
+    "Yacht": 2,
+    "Cruiser": 1
+   },
+   "layout": "stern-to the jetty, bows N",
+   "seen": "sailing and motor yachts, white; the one at x 162 with a dark-blue cockpit cover",
+   "confidence": "high"
+  },
+  {
+   "id": "MA-S",
+   "harbour": "marina",
+   "from": [
+    103,
+    209
+   ],
+   "to": [
+    146,
+    209
+   ],
+   "count": 6,
+   "heading": -1.571,
+   "length": [
+    11,
+    13
+   ],
+   "kinds": {
+    "Yacht": 1
+   },
+   "layout": "stern-to the jetty, bows S",
+   "seen": "sailing yachts (one dark-red bow at x 145)",
+   "confidence": "high"
+  },
+  {
+   "id": "MA-finger-W",
+   "harbour": "marina",
+   "from": [
+    160,
+    198
+   ],
+   "to": [
+    175,
+    152
+   ],
+   "count": 10,
+   "heading": 2.967,
+   "length": [
+    7,
+    10
+   ],
+   "kinds": {
+    "Cruiser": 3,
+    "Rib": 1
+   },
+   "layout": "perpendicular to the finger pier",
+   "seen": "motor boats, charter boats",
+   "confidence": "medium"
+  },
+  {
+   "id": "MA-finger-E",
+   "harbour": "marina",
+   "from": [
+    183,
+    190
+   ],
+   "to": [
+    192,
+    150
+   ],
+   "count": 10,
+   "heading": 0.175,
+   "length": [
+    5,
+    7
+   ],
+   "kinds": {
+    "Rib": 3,
+    "Varka": 2
+   },
+   "layout": "perpendicular",
+   "seen": "small motor boats/RIBs",
+   "confidence": "medium"
+  },
+  {
+   "id": "MA-east",
+   "harbour": "marina",
+   "from": [
+    200,
+    207
+   ],
+   "to": [
+    213,
+    168
+   ],
+   "count": 10,
+   "heading": 3.403,
+   "length": [
+    4,
+    8
+   ],
+   "kinds": {
+    "Rib": 3,
+    "Varka": 1
+   },
+   "layout": "stern-to the east quay, bows WSW",
+   "seen": "sport boats, RIBs, small motor boats",
+   "confidence": "medium"
+  },
+  {
+   "id": "MA-road",
+   "harbour": "marina",
+   "from": [
+    105,
+    125
+   ],
+   "to": [
+    158,
+    150
+   ],
+   "count": 8,
+   "heading": 2.094,
+   "length": [
+    8,
+    14
+   ],
+   "kinds": {
+    "Cruiser": 1
+   },
+   "layout": "stern-to along the harbour-road quay",
+   "seen": "large motor boats / day-cruise boats (several at 138-155,140-153)",
+   "confidence": "medium"
+  }
+ ],
+ "boats": [
+  {
+   "id": "excursion-mole",
+   "kind": "Cruiser",
+   "berth": "Afloat",
+   "pos": [
+    70,
+    203
+   ],
+   "heading": 0.646,
+   "length": 22,
+   "seen": "excursion boat or catamaran (day cruises)",
+   "confidence": "medium"
+  },
+  {
+   "id": "seawall-W",
+   "kind": "Cruiser",
+   "berth": "Afloat",
+   "pos": [
+    -55,
+    91
+   ],
+   "heading": 0.0,
+   "length": 12,
+   "seen": "motor/excursion boat",
+   "confidence": "medium"
+  },
+  {
+   "id": "anchored-1",
+   "kind": "Cruiser",
+   "berth": "Afloat",
+   "pos": [
+    166,
+    452
+   ],
+   "heading": 0.8,
+   "length": 10,
+   "seen": "motor yacht at anchor",
+   "confidence": "medium"
+  },
+  {
+   "id": "anchored-2",
+   "kind": "Cruiser",
+   "berth": "Afloat",
+   "pos": [
+    238,
+    462
+   ],
+   "heading": 0.8,
+   "length": 20,
+   "seen": "large yacht at anchor",
+   "confidence": "medium"
+  },
+  {
+   "id": "anchored-3",
+   "kind": "Varka",
+   "berth": "Afloat",
+   "pos": [
+    375,
+    447
+   ],
+   "heading": 0.8,
+   "length": 6,
+   "seen": "small boat at anchor/mooring",
+   "confidence": "medium"
+  },
+  {
+   "id": "hauled-1",
+   "kind": "Caique",
+   "berth": "Ashore",
+   "pos": [
+    234,
+    197
+   ],
+   "heading": 1.571,
+   "length": 9,
+   "seen": "boat on a cradle/trailer in the boatyard SE of the marina (215-260,170-215); white/grey hull",
+   "confidence": "medium"
+  },
+  {
+   "id": "hauled-2",
+   "kind": "Yacht",
+   "berth": "Ashore",
+   "pos": [
+    215,
+    184
+   ],
+   "heading": -1.396,
+   "length": 14,
+   "seen": "long object under a dark-blue cover along the boatyard edge: a covered boat or container",
+   "confidence": "low"
+  }
+ ]
+}

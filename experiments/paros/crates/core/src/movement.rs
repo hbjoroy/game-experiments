@@ -38,6 +38,8 @@ const MANTLE_BASE: f32 = 0.3;
 const MANTLE_PER_METRE: f32 = 0.12;
 /// A fall of more than this from a sprint becomes an automatic leap.
 const LEAP_DROP: f32 = 1.0;
+/// Where a mantle onto a thin wall puts the body's centre: this far behind the wall's face.
+const MANTLE_ON_WALL: f32 = 0.15;
 const PERSON_RADIUS: f32 = 0.35;
 /// Steepest downhill slope (rise over run) walked without leaving the ground.
 const GROUND_SNAP_SLOPE: f32 = 0.8;
@@ -401,20 +403,29 @@ fn start_climb(h: Hit) -> (Motion, Vec<Effect>) {
     )
 }
 
-/// A mantle onto the top of the wall in `h`, if there is room to stand up there.
+/// A mantle onto the top of the wall in `h`, if there is room to stand up there: a step past
+/// its face, or else (a thin wall, a roof terrace's parapet, with lower ground behind it) on the
+/// wall's own top just behind its face.
 fn mantle_onto(world: &World, from: Vec3, h: Hit) -> Option<(Motion, Vec<Effect>)> {
-    let target = from.xy() - h.contact.normal * (RADIUS + 0.45);
-    let lands = world
-        .roof_under(target, h.top + 0.01)
-        .is_some_and(|roof| (roof - h.top).abs() < 0.05);
-    lands.then_some((
-        Motion::Mantling {
-            from,
-            to: Vec3::new(target.x, target.y, h.top),
-            t: 0.0,
-        },
-        vec![],
-    ))
+    let lands = |target: Vec2| {
+        world
+            .roof_under(target, h.top + 0.01)
+            .is_some_and(|roof| (roof - h.top).abs() < 0.05)
+    };
+    [RADIUS + 0.45, RADIUS + MANTLE_ON_WALL]
+        .into_iter()
+        .map(|reach| from.xy() - h.contact.normal * reach)
+        .find(|&target| lands(target))
+        .map(|target| {
+            (
+                Motion::Mantling {
+                    from,
+                    to: Vec3::new(target.x, target.y, h.top),
+                    t: 0.0,
+                },
+                vec![],
+            )
+        })
 }
 
 /// Move to `want`, pushed out of every building or vehicle taller than `solid_above`, every person and tree

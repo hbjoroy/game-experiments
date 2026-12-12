@@ -20,27 +20,48 @@ from the same server later, so the client must not assume files are static.
 | File | Contents |
 |------|----------|
 | `manifest.json` | `{ "tile": 128, "base": "<hash>", "map": "<hash>", "far": "<hash>", "tiles": { "<i>_<j>": { "data": "<hash>", "model": "<hash>" or null } } }` |
-| `base.json` | `world.json` without `buildings`, `trees`, `vehicles` and `barriers` (terrain, elevation, paths, piers, seawalls, places, people, spawn, bounds, origin, attribution) |
-| `c_<i>_<j>.json` | `{ "buildings": [...], "trees": [...], "vehicles": [...], "barriers": [...] }`: the same objects as in `world.json`, in the same relative order. `vehicles` and `barriers` are left out when the tile has none; a reader treats any missing key as an empty list |
+| `base.json` | `world.json` without `buildings`, `trees`, `vehicles`, `barriers`, `boats`, `shopfronts` and `terraces` (terrain, elevation, paths, piers, seawalls, places, people, spawn, landmarks, bounds, origin, attribution) |
+| `c_<i>_<j>.json` | `{ "buildings": [...], "trees": [...], "vehicles": [...], "barriers": [...], "boats": [...], "shopfronts": [...], "terraces": [...] }`: the same objects as in `world.json`, in the same relative order. Every key but `buildings` and `trees` is left out when the tile has none; a reader treats any missing key as an empty list |
 | `c_<i>_<j>.glb` | Detailed house bodies of that tile (meshopt-compressed; materials Plaster, PlasterBase, Roof, Stone, Reveal, Marble, Trim; vertex-colour AO; no UVs). Absent when the tile has no modelled building |
 | `far.glb` | Low-detail town: one mesh node per tile named `far_<i>_<j>` (plain extruded footprints, materials Plaster and Roof, no AO, no bevel). Shown for tiles whose detailed chunk is not loaded |
 | `map.png` | Building footprints for the minimap: transparent background, 1 px per metre, covering `bounds` (north up). House `#fbfaf6`, Church `#9fb7dc`, Castle `#b49a78`, 1 px outline `#9c9688` |
 
 - Hashes are the first 10 hex characters of the SHA-256 of the file. The client requests
   `<file>?v=<hash>`, so every file but `manifest.json` can be cached forever.
-- Only tiles with at least one building, tree or vehicle are listed. A tile not in the manifest is empty.
+- Only tiles with at least one building, tree, vehicle, barrier, boat, shopfront or terrace are listed. A tile not in the manifest is empty.
 - A vehicle is `{ "id": "<survey>/<spot>", "kind": "Car" | "Van" | "Scooter", "pos": [x, y], "heading": radians }`:
   `pos` is the centre of its footprint on the ground, `heading` the direction of its front
   (counter-clockwise from east, like the player's). Its body is a box of the per-kind size in
   `VehicleKind::size` (`crates/core/src/world.rs`), which `osm_to_world.py` (`VEHICLE_SIZE`) and
   `blender_vehicles.py` (`SIZE`) repeat; the three must agree.
-- A barrier is `{ "id": "<survey>/<item>[-<n>]", "kind": "Wall" | "Hedge" | "Kerb", "height": metres,
-  "points": [[x, y], ...] }`: the surveyed centre line (spawn-area.json `walls`, trusted items only;
-  a stretch that ran into a building is cut there and numbered). Core cuts each segment into
-  pieces of at most `BARRIER_PIECE` (6 m), each an oriented rectangle `BarrierKind::thickness`
-  wide (Wall 0.45, Hedge 1.0, Kerb 0.25 m) whose top is the ground at its centre plus `height`; the
-  client (`render/barriers.ts`) draws exactly those pieces. A barrier is at most half its length
-  from its anchor, far less than a tile, so the 3×3 rule above still finds it.
+- A barrier is `{ "id": "<survey>/<item>[-<n>]" | "yards/<k>-<n>", "kind": "Wall" | "Hedge" | "Kerb",
+  "height": metres, "points": [[x, y], ...] }`: a surveyed centre line (spawn-area.json `walls`, trusted
+  items only; a stretch that ran into a building is cut there and numbered) or one of the low walls the
+  converter draws round private yards (`yards/...`, 1.3–1.8 m, with gate gaps). No barrier stands on a
+  road, street, lane or steps: the converter clips each where its body would reach a path's surface
+  (suffix `-s<n>` on the stretches left). Core cuts each segment into pieces of at most `BARRIER_PIECE`
+  (2 m since 2026-12-12; 6 m before), each an oriented rectangle `BarrierKind::thickness` wide (Wall
+  0.45, Hedge 1.0, Kerb 0.25 m) whose top is the ground at its centre plus `height`. The client
+  (`render/barriers.ts`) draws each barrier as one continuous body sampled every metre or less, its top
+  following the ground; it differs from core's pieces by at most the slope over a metre. A barrier is at
+  most half its length from its anchor, far less than a tile, so the 3×3 rule above still finds it.
+- A boat (2026-12-12) is `{ "id": "<row>/<k>" | "<boat>", "kind": "Varka" | "Caique" | "Rib" | "Yacht" |
+  "Cruiser", "berth": "Afloat" | "Ashore", "pos": [x, y], "heading": radians, "length": metres }`, in the tile
+  of `pos` (midships). Its outline and deck height scale with `length` from `BoatKind::hull` (core), which
+  `osm_to_world.py` (`BOAT_HULL`), `blender_boats.py` (`HULL`) and `web/src/render/boats.ts` (`HULL`) repeat.
+  It is solid: its deck is `SEA_LEVEL` + deck height afloat, or the ground + `CRADLE` (0.45 m) + draft + deck
+  height ashore. A boat is at most 22 m long, far less than a tile, so the 3×3 rule finds it.
+- A shopfront is `{ "id", "kind", "name" | null, "source": "OpenStreetMap" | "Overture" | null, "pos", "z",
+  "facing", "width", "height", "terrace", "colour", "awning": "Plain" | "Stripes" | "Cream" | "None" }` in the
+  tile of `pos` (the middle of the front on its wall); a covered terrace is `{ "id", "style": "Reeds" | "Vine",
+  "polygon", "z", "height" }` in the tile of the mean of its outline. Both are drawn only (the rules do not see
+  them), per tile in at most three merged meshes (`render/shopfronts.ts`), the signs on one canvas atlas per tile.
+- `landmarks` in `base.json` (2026-12-12): `[{ "kind": "Araucaria", "pos", "size", "turn" }]`, trees seen from
+  everywhere. The client draws them from the base, in every tile near or far; each is also in its tile's
+  `trees`, where the rules find its trunk (the client skips it there).
+- A building may carry `parts` (`[{ "kind": "Parapet" | "Rooftop", "top", "footprint" }]`: solids on its roof,
+  the home's parapet walls, rooftop rooms and chimneys) and `detail` (what Blender needs to model a hand-described
+  house: terrace finishes, rooms, openings, balcony, furniture; the client reads only `detail.door`).
 - **Why barriers are streamed like vehicles** (2026-12-11): they are solid, so the rules need them
   wherever the player can be, and the 3×3 chunk lookup is already how the rules find solids. Putting
   them in `base.json` would make every query scan them all (or need a second index) and grow the
@@ -69,13 +90,17 @@ from the same server later, so the client must not assume files are static.
 
 ## Client
 
-- Loads `manifest.json`, `base.json`, `far.glb`, `map.png`, shared props, tree and vehicle models up front.
+- Loads `manifest.json`, `base.json`, `far.glb`, `map.png`, shared props, tree, vehicle and boat models up front.
 - Vehicles are instanced per tile from `models/vehicles.glb` (objects Hatchback, Saloon, Van,
   Scooter; front along +x, origin at the ground centre, so a model turns by the core heading about
   three's y axis unchanged; materials Body, Glass, Tyre, Trim, Light, TailLight, Rim). The body
   colour is hashed from the vehicle id.
-- Barriers are built per tile as one merged mesh per material (whitewashed wall and coping, hedge
-  and its paler top, kerb) and disposed with the tile.
+- Boats are instanced per tile from `models/boats.glb` (objects Varka, Caique, Rib, Yacht, Cruiser and
+  Cradle; bow along +x, origin midships on the waterline; scaled by length over the hull length; the Band,
+  and on caiques the Hull and Cabin, tinted per boat from its id). Shopfronts and covered terraces are built
+  per tile (see above) and disposed with it; the sign material and its atlas belong to the tile.
+- Barriers are built per tile as one merged mesh per material (whitewashed wall and coping,
+  vertex-coloured hedge foliage, kerb) and disposed with the tile.
 - Keeps detailed chunks within `NEAR` metres of the player (start with 2 tiles in every direction),
   releases those beyond `NEAR + 1 tile` (hysteresis), least recently used first when over budget.
   Releasing disposes geometries and calls `drop_chunk`.

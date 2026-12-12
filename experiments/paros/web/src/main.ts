@@ -106,7 +106,8 @@ const main = async (): Promise<void> => {
 
   const scene = new THREE.Scene();
   const env = buildEnvironment(renderer, scene);
-  const town = buildTown(world, models);
+  const quality = qualityFrom(window.location.search, coarse);
+  const town = buildTown(world, models, quality === "Lite");
   scene.add(town.group);
   const streaming = createStreaming(manifest, town, game, streamingOptions(params));
 
@@ -120,7 +121,7 @@ const main = async (): Promise<void> => {
     return c;
   });
 
-  const post = createPost(renderer, scene, rig.camera, qualityFrom(window.location.search, coarse));
+  const post = createPost(renderer, scene, rig.camera, quality);
   const resizeAll = (): void => {
     resize();
     post.resize(container.clientWidth, container.clientHeight);

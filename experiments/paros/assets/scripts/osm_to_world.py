@@ -39,8 +39,8 @@ import xml.etree.ElementTree as ET
 import zlib
 from pathlib import Path
 
-from shapely.geometry import LineString, Point, Polygon, box
-from shapely.ops import nearest_points, unary_union
+from shapely.geometry import LineString, MultiLineString, MultiPoint, Point, Polygon, box
+from shapely.ops import linemerge, nearest_points, polygonize, substring, unary_union, voronoi_diagram
 
 HERE = Path(__file__).resolve().parent
 ASSETS = HERE.parent
@@ -53,11 +53,11 @@ M_PER_DEG_LAT = 110_574.0
 M_PER_DEG_LON = 111_320.0 * math.cos(math.radians(ORIGIN[0]))
 
 # Elevation: heights are metres above the sea surface (z = 0). Quays, piers and streets never go
-# below QUAY_LEVEL (the top of Parikia's harbour quays, about 1-1.5 m above the water); only beach
+# below QUAY_LEVEL (the top of Parikia's harbour quays, about 0.5-1 m above the water, photos); only beach
 # sand and armour stone run down to the water. web/src/types.ts PIER_TOP repeats it.
 DEM_CELL = 4.0
 DEM_NAME = "copernicus-glo30"
-QUAY_LEVEL = 1.2
+QUAY_LEVEL = 0.8
 HEIGHT_OFFSET = -50.0  # stored as centimetres above this, in u16
 # Roofs on a slope: the uphill wall keeps at least this much height above its ground.
 MIN_UPHILL_WALL = 2.4
@@ -170,10 +170,6 @@ def storeys(key: str, area: float) -> int:
 
 def has_height(tags: dict[str, str]) -> bool:
     return "height" in tags or "building:levels" in tags
-
-
-def below_ground(tags: dict[str, str]) -> bool:
-    return tags.get("layer", "0").strip().startswith("-")
 
 
 def building_kind(tags: dict[str, str]) -> str:
@@ -409,7 +405,7 @@ def split_block(b: dict) -> list:
 
 CELL = 2.0
 # Cell values. Land is split by what covers it; 1 stays "paved town ground" so older readers still work.
-SEA, PAVED, PIER, SCRUB, GRASS, SAND, WOOD, ROCK, DIRT = 0, 1, 2, 3, 4, 5, 6, 7, 8
+SEA, PAVED, PIER, SCRUB, GRASS, SAND, WOOD, ROCK, DIRT, COURTYARD, GARDEN = 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10
 LAND = PAVED
 # Untagged land this close to a building is town ground (yards, lanes, terraces); further out it is
 # the dry phrygana scrub that covers the hills around Parikia.
@@ -1488,7 +1484,7 @@ def seat_building(b: dict, elev: dict) -> dict:
 # JSON file per area in assets/source/, all in the game's local frame. Add a file to SURVEYS to
 # bring in another area; every reader below takes the whole list. Only what a survey is fairly
 # sure of is used: "low" confidence items stay suggestions.
-SURVEYS = [ASSETS / "source" / "spawn-area.json"]
+SURVEYS = [ASSETS / "source" / "spawn-area.json", ASSETS / "source" / "start-and-seafront.json"]
 TRUSTED = ("high", "medium")
 SURVEY_PATH_ID_BASE = 8_000_000_000_000  # clear of OSM way ids and below the ML footprints' base
 VEHICLE_KINDS = {"car": "Car", "van": "Van", "scooter": "Scooter"}
@@ -1617,7 +1613,10 @@ def survey_areas(surveys: list) -> list:
 # Crown radius of a Broadleaf model at size 1 (blender_trees.py BROADLEAF_CANOPY): a surveyed canopy
 # of radius R is planted at size R / 5.
 BROADLEAF_CANOPY = 5.0
-SURVEY_TREE_KINDS = {"Broadleaf": "Broadleaf"}
+# The same for an olive (blender_trees.py olive crowns are about this wide at size 1).
+OLIVE_CANOPY = 2.4
+SURVEY_TREE_KINDS = {"Broadleaf": "Broadleaf", "Olive": "Olive", "Araucaria": "Araucaria"}
+CANOPY_AT_SIZE_1 = {"Broadleaf": BROADLEAF_CANOPY, "Olive": OLIVE_CANOPY}
 
 
 def survey_trees(surveys: list, buildings: list) -> list:
@@ -1627,13 +1626,14 @@ def survey_trees(surveys: list, buildings: list) -> list:
 
     def tree(name: str, t: dict) -> dict:
         kind = SURVEY_TREE_KINDS[t["kind"]]
-        size = t["canopy_radius"] / BROADLEAF_CANOPY
+        # A Norfolk pine is sized by its measured height, the others by their canopy.
+        size = t["height"] / ARAUCARIA_HEIGHT if kind == "Araucaria" else t["canopy_radius"] / CANOPY_AT_SIZE_1[kind]
         key = f"{name}/{t['id']}"
         return {
             "kind": kind,
             "pos": [round(t["pos"][0], 2), round(t["pos"][1], 2)],
             "size": round(size, 3),
-            "trunk": round(TRUNK_RADIUS[kind] * size, 3),
+            "trunk": round(t["trunk_radius"] if "trunk_radius" in t else TRUNK_RADIUS[kind] * size, 3),
             "turn": round(stable_unit(key + ":turn") * math.tau, 3),
         }
 
@@ -1764,7 +1764,835 @@ def survey_vehicles(surveys: list, buildings: list, terrain: dict, trees: list, 
     return [v for v, _ in placed]
 
 
+# --- surveyed buildings ------------------------------------------------------------------------
+#
+# Where aerial imagery shows OSM or the ML footprints wrong, a survey says so (`buildings` in a
+# survey file, docs/spawn-area.md): imagery overrides both sources. Each item is one operation:
+#   add      a building neither source has: `footprint` (local metres) and `storeys`
+#   remove   the building at `at` (a point inside it) or with `id`: it does not exist
+#   replace  the building at `at` / with `id` gets `footprint` (and `storeys`, if given)
+#   storeys  the building at `at` / with `id` is this many storeys high (read from its shadow)
+# Points rather than ids pick ML footprints and the houses cut out of blocks, whose ids follow
+# from the cutting and so can change. An item that finds nothing to change is reported.
+SURVEY_BUILDING_ID_BASE = 7_000_000_000_000  # below the surveyed paths' base, clear of OSM way ids
+
+
+def survey_buildings(surveys: list) -> list:
+    """(survey name, item) of every trusted building operation, in file order."""
+    return trusted(surveys, "buildings")
+
+
+def surveyed_height(storeys: int) -> float:
+    return round(storeys * LEVEL_HEIGHT + PARAPET, 2)
+
+
+def survey_added(ops: list) -> list:
+    """The buildings surveys add, whole (never cut into units: the survey drew one house)."""
+    added = [
+        {
+            "id": SURVEY_BUILDING_ID_BASE + int(hashlib.sha256(f"{name}/{op['ref']}".encode()).hexdigest()[:9], 16),
+            "kind": "House",
+            "height": surveyed_height(op["storeys"]),
+            "footprint": ccw([tuple(q) for q in op["footprint"]]),
+            "_fixed": True,
+        }
+        for name, op in ops
+        if op["op"] == "add"
+    ]
+    if added:
+        print(f"survey: {len(added)} buildings added")
+    return added
+
+
+def survey_edited(ops: list, buildings: list) -> list:
+    """The buildings after the surveys' remove, replace and storeys operations (on the final,
+    cut-up list, so a point picks exactly the house the imagery shows)."""
+    edits = [(name, op) for name, op in ops if op["op"] in ("remove", "replace", "storeys")]
+
+    def target(op: dict):
+        if "id" in op:
+            return lambda b: b["id"] == int(op["id"])
+        pt = Point(op["at"])
+        return lambda b: solid(b["footprint"]).contains(pt)
+
+    def apply(buildings: list, edit) -> list:
+        name, op = edit
+        hit = [b for b in buildings if target(op)(b)]
+        if not hit:
+            print(f"survey: building {name}/{op['ref']} ({op['op']}) finds no building")
+            return buildings
+        print(f"survey: {op['op']} building {', '.join(str(b['id']) for b in hit)} ({name}/{op['ref']})")
+        if op["op"] == "remove":
+            return [b for b in buildings if b not in hit]
+        changed = {
+            "replace": lambda b: {**b, "footprint": ccw([tuple(q) for q in op["footprint"]])}
+            | ({"height": surveyed_height(op["storeys"])} if "storeys" in op else {}),
+            "storeys": lambda b: {**b, "height": surveyed_height(op["storeys"])},
+        }[op["op"]]
+        return [changed(b) if b in hit else b for b in buildings]
+
+    # A fold over the edits, in file order.
+    result = buildings
+    for edit in edits:
+        result = apply(result, edit)
+    return result
+
+
+# --- barriers never stand on a street ------------------------------------------------------
+#
+# A surveyed wall or hedge is drawn by eye on blurry imagery; a generated yard wall follows the
+# edge of a block. Neither may stand on a road, street, lane or steps: each is clipped where its
+# body would reach the path's surface (kerbs: where they would lie on it), and the stretches that
+# remain are kept if long enough. Everything cut is reported.
+STREET_CLEARANCE = 0.1  # metres between the face of a wall or hedge and the edge of a path
+
+
+def street_body(p: dict):
+    # Round ends: where a lane stops, its surface still reaches half its width past the last point.
+    return LineString(p["points"]).buffer(p["width"] / 2)
+
+
+def off_the_streets(barriers: list, paths: list) -> list:
+    surfaces = [(street_body(p), p) for p in paths]
+
+    def clipped(w: dict) -> list:
+        line = LineString(w["points"])
+        reach = BARRIER_THICKNESS[w["kind"]] / 2 + (STREET_CLEARANCE if w["kind"] in SOLID_BARRIERS else 0.0)
+        near = [g.buffer(reach) for g, _ in surfaces if g.distance(line) < reach]
+        if not near:
+            return [w]
+        rest = line.difference(unary_union(near))
+        parts = [g for g in getattr(rest, "geoms", [rest]) if g.geom_type == "LineString" and g.length >= BARRIER_MIN]
+        cut = line.length - sum(g.length for g in parts)
+        if cut > 0.01:
+            print(f"barrier {w['id']}: {cut:.1f} of {line.length:.1f} m on a street cut away, {len(parts)} stretches left")
+        return [
+            {**w, "id": w["id"] + (f"-s{k + 1}" if len(parts) > 1 else ""), "points": [[round(x, 2), round(y, 2)] for x, y in g.coords]}
+            for k, g in enumerate(parts)
+        ]
+
+    return [part for w in barriers for part in clipped(w)]
+
+
+# --- yards, patios and gardens ---------------------------------------------------------------
+#
+# Between the houses of a block the town is not open paving: aerial imagery shows walled private
+# yards, paved patios and gardens with shrubs and small trees, behind low whitewashed walls with a
+# gate onto the lane. OSM maps none of it, so:
+#   * the blocks are the faces the street network encloses (roads, streets, lanes, steps);
+#   * a yard is open ground in a block within YARD_REACH of a house, that is town ground now and
+#     is not public: not within YARD_STREET_CLEAR of a street (YARD_ROAD_CLEAR of a main road,
+#     whose forecourts and pavements stay open), not a tagged square, park, car park or lot, not by
+#     the water;
+#   * inside a survey's yard area (`yards` in a survey file) the imagery decides what each yard is
+#     (Courtyard, Garden, Dirt, or Open: not a private yard at all); elsewhere a stable hash makes
+#     about YARD_GARDEN_SHARE of the larger ones gardens and the rest courtyards;
+#   * a low wall runs along each yard's edge where it faces a street, lane or steps (never along a
+#     main road, a house or a neighbouring yard), with a gate gap in every stretch longer than
+#     GATE_FROM and then every GATE_EVERY metres; it stops short of houses, parked cars and people.
+YARD_REACH = 10.0
+YARD_STREET_CLEAR = 0.6
+YARD_ROAD_CLEAR = 3.0
+YARD_SEA_CLEAR = 12.0
+YARD_MIN_AREA = 10.0
+YARD_MIN_WIDTH = 1.6
+# A piece narrower than this overall (the short side of its smallest enclosing rectangle) is the
+# margin between a facade and the street, or a side passage: houses here front straight onto the
+# street (the owner's home, the Trata building), so it is left as town ground with no wall.
+YARD_MIN_DEPTH = 3.0
+YARD_BLOCK_MAX = 30_000.0  # m²: a bigger face of the street network is open country, not a block
+YARD_GARDEN_SHARE = 0.45
+YARD_GARDEN_MIN = 25.0  # m²: smaller yards are paved
+YARD_COVER = {"Courtyard": COURTYARD, "Garden": GARDEN, "Dirt": DIRT}
+YARD_WALL_HEIGHT = (1.3, 1.8)
+YARD_WALL_CLEAR = 1.5  # from people, the spawn and shop doors
+GATE = 1.2
+GATE_FROM = 5.0
+GATE_EVERY = 12.0
+GARDEN_TREE_CHANCE = 0.03  # per 2 m garden cell: a small olive
+
+
+def street_reach(p: dict, extra: float = 0.0) -> float:
+    """How far from a path's centre line public space reaches: its surface, its pavement, then a
+    clearance (wider by a main road)."""
+    pavement = SIDEWALK_WIDTH if p.get("sidewalk", "None") != "None" or p.get("promenade", "None") != "None" else 0.0
+    clear = YARD_ROAD_CLEAR if p["kind"] == "Road" else YARD_STREET_CLEAR
+    return p["width"] / 2 + pavement + clear + extra
+
+
+def yard_survey(surveys: list):
+    """The surveyed yard area (a union of polygons) and its labelled points: (point, kind, ref)."""
+    items = [(name, y) for name, y in ((s["_name"], s.get("yards")) for s in surveys) if y]
+    area = unary_union([Polygon(a) for _, y in items for a in y.get("areas", [])])
+    labels = [
+        (Point(k["at"]), k["kind"], f"{name}/{k['id']}")
+        for name, y in items
+        for k in y.get("kinds", [])
+        if k.get("confidence") in TRUSTED
+    ]
+    return area, labels
+
+
+def yards(paths: list, buildings: list, areas: list, terrain: dict, rect, surveys: list) -> list:
+    """The private yards: [{id, kind, polygon (shapely), source}], kind as in YARD_COVER."""
+    grid, cell = terrain["_grid"], terrain["cell"]
+    network = [p for p in paths if p["kind"] in ("Road", "Street", "Alley", "Steps")]
+    faces = [f for f in polygonize(unary_union([LineString(p["points"]) for p in network])) if f.area <= YARD_BLOCK_MAX]
+    houses = unary_union([solid(b["footprint"]) for b in buildings])
+    water = unary_union(
+        [
+            box(i * cell + rect[0], j * cell + rect[1], (i + n) * cell + rect[0], (j + 1) * cell + rect[1])
+            for j, row in enumerate(terrain["runs"])
+            for i, n, v in runs_of(row)
+            if v in (SEA, PIER)
+        ]
+    )
+    public = unary_union(
+        [LineString(p["points"]).buffer(street_reach(p)) for p in paths]
+        + [Polygon(poly).buffer(0) for _, poly in areas]
+        + [water.buffer(YARD_SEA_CLEAR)]
+    )
+    survey_area, labels = yard_survey(surveys)
+
+    def town_ground(g) -> bool:
+        # Mostly town ground now (not scrub, grass, a lot or the beach).
+        cells = area_cells(g, rect, cell) if g.area >= cell * cell else []
+        paved = [grid[j][i] == PAVED for i, j in cells if 0 <= j < len(grid) and 0 <= i < len(grid[0])]
+        return bool(paved) and sum(paved) >= 0.6 * len(paved)
+
+    centres = [solid(b["footprint"]).representative_point() for b in buildings]
+
+    def plots(f) -> list:
+        # The block's open ground, shared out to its houses: each house gets the part nearest it.
+        free = f.intersection(houses.buffer(YARD_REACH)).difference(public).difference(houses)
+        mine = [c for c in centres if f.buffer(YARD_REACH).contains(c)]
+        cells = list(voronoi_diagram(MultiPoint(mine), envelope=f.buffer(YARD_REACH)).geoms) if len(mine) >= 2 else [f]
+        return [
+            g
+            for c in cells
+            for g in parts(
+                free.intersection(c).buffer(-YARD_MIN_WIDTH / 2).buffer(YARD_MIN_WIDTH / 2, join_style="mitre"),
+                YARD_MIN_AREA,
+            )
+        ]
+
+    def depth(g) -> float:
+        ring = list(g.minimum_rotated_rectangle.exterior.coords)
+        return min(Point(a).distance(Point(b)) for a, b in zip(ring[:2], ring[1:3]))
+
+    pieces = [g for f in faces for g in plots(f) if depth(g) >= YARD_MIN_DEPTH]
+    pieces = sorted((g for g in pieces if town_ground(g)), key=lambda g: (round(g.centroid.x, 1), round(g.centroid.y, 1)))
+
+    def kind_of(g) -> tuple:
+        mine = [(kind, ref) for pt, kind, ref in labels if g.contains(pt)]
+        if mine:
+            return mine[0]
+        if not survey_area.is_empty and survey_area.contains(g.representative_point()):
+            return "Courtyard", "survey area, unlabelled"
+        key = f"yard:{g.centroid.x:.0f}:{g.centroid.y:.0f}"
+        garden = g.area >= YARD_GARDEN_MIN and stable_unit(key) < YARD_GARDEN_SHARE
+        return ("Garden" if garden else "Courtyard"), "generic"
+
+    out = [
+        {"id": f"yards/{k}", "kind": kind, "polygon": g, "source": ref}
+        for k, g in enumerate(pieces)
+        for kind, ref in [kind_of(g)]
+        if kind != "Open"
+    ]
+    counts = {kd: sum(1 for y in out if y["kind"] == kd) for kd in YARD_COVER}
+    surveyed = sum(1 for y in out if y["source"] not in ("generic", "survey area, unlabelled"))
+    print(f"yards: {len(out)} ({counts}), {surveyed} classified by a survey, {len(pieces) - len(out)} left open by a survey")
+    return out
+
+
+def area_cells(g, rect, res: float) -> list:
+    """Cells of a res-metre raster whose centres lie in a polygon with holes (houses inside a yard)."""
+    holes = {c for ring in g.interiors for c in polygon_cells(list(ring.coords)[:-1], rect, res)}
+    return [c for c in polygon_cells(list(g.exterior.coords)[:-1], rect, res) if c not in holes]
+
+
+def paint_yards(terrain: dict, rect, yard_list: list) -> dict:
+    """Yard cells take their cover; only town ground is painted over."""
+    grid = [row[:] for row in terrain["_grid"]]
+    cell = terrain["cell"]
+    for y in yard_list:
+        for i, j in area_cells(y["polygon"], rect, cell):
+            if 0 <= j < len(grid) and 0 <= i < len(grid[0]) and grid[j][i] == PAVED:
+                grid[j][i] = YARD_COVER[y["kind"]]
+    return {**terrain, "runs": [rle(row) for row in grid], "_grid": grid}
+
+
+def with_gates(line, key: str) -> list:
+    """A wall's stretch with gate gaps: one in the middle of a stretch longer than GATE_FROM, more
+    every GATE_EVERY metres along a long one; pieces shorter than BARRIER_MIN are dropped."""
+    n = 0 if line.length < GATE_FROM else max(1, round(line.length / GATE_EVERY))
+    centres = [line.length * (k + 0.5) / n for k in range(n)]
+    shift = (stable_unit(key) - 0.5) * 0.3 * (line.length / max(1, n))
+    cuts = [0.0] + [c + shift + d for c in centres for d in (-GATE / 2, GATE / 2)] + [line.length]
+    return [g for a, b in zip(cuts[::2], cuts[1::2]) if b - a >= BARRIER_MIN for g in [substring(line, a, b)]]
+
+
+def yard_walls(yard_list: list, paths: list, buildings: list, bays: list, keep_clear: list) -> list:
+    """Low whitewashed walls where the yards meet a street, lane or steps, with gates."""
+    lanes = unary_union([LineString(p["points"]).buffer(street_reach(p, 0.35)) for p in paths if p["kind"] != "Road"])
+    roads = unary_union([LineString(p["points"]).buffer(street_reach(p, 0.5)) for p in paths if p["kind"] == "Road"])
+    blocked = unary_union(
+        [solid(b["footprint"]).buffer(0.5) for b in buildings]
+        + [bay.buffer(0.4) for bay in bays]
+        + [Point(q).buffer(YARD_WALL_CLEAR) for q in keep_clear]
+    )
+
+    def stretches(y: dict) -> list:
+        edge = y["polygon"].exterior.intersection(lanes).difference(roads).difference(blocked)
+        lines = [g for g in getattr(edge, "geoms", [edge]) if g.geom_type in ("LineString", "MultiLineString")]
+        segments = [c for g in lines for c in getattr(g, "geoms", [g]) if not c.is_empty and c.length > 0]
+        merged = linemerge(MultiLineString(segments)) if segments else None
+        return [g for g in getattr(merged, "geoms", [merged]) if g is not None and not g.is_empty and g.length >= BARRIER_MIN]
+
+    walls = [
+        {
+            "id": f"{y['id']}-{k + 1}",
+            "kind": "Wall",
+            "height": round(YARD_WALL_HEIGHT[0] + (YARD_WALL_HEIGHT[1] - YARD_WALL_HEIGHT[0]) * stable_unit(y["id"]), 2),
+            "points": [[round(x, 2), round(yy, 2)] for x, yy in part.simplify(0.15).coords],
+        }
+        for y in yard_list
+        for k, part in enumerate(g for s in stretches(y) for g in with_gates(s, y["id"]))
+    ]
+    print(f"yards: {len(walls)} stretches of yard wall, {sum(LineString(w['points']).length for w in walls):.0f} m")
+    return walls
+
+
+def garden_trees(terrain: dict, yard_list: list, buildings: list, walls: list, keep_clear: list) -> list:
+    """A few small olives in the generic gardens, clear of houses, walls and each other (inside a
+    survey's yard area the trees are the canopies read from the imagery instead)."""
+    grid, cell, (ox, oy) = terrain["_grid"], terrain["cell"], terrain["origin"]
+    houses = unary_union([solid(b["footprint"]) for b in buildings])
+    fences = unary_union([LineString(w["points"]) for w in walls]) if walls else Polygon()
+    gardens = unary_union([y["polygon"] for y in yard_list if y["kind"] == "Garden" and y["source"] == "generic"])
+    picks = [
+        (ox + (c + stable_unit(f"g:{r}:{c}:x")) * cell, oy + (r + stable_unit(f"g:{r}:{c}:y")) * cell, f"garden:{r}:{c}")
+        for r, row in enumerate(grid)
+        for c, v in enumerate(row)
+        if v == GARDEN and stable_unit(f"garden:{r}:{c}") < GARDEN_TREE_CHANCE
+    ]
+
+    def clear(x: float, y: float, planted: list) -> bool:
+        p = Point(x, y)
+        return (
+            gardens.contains(p)
+            and houses.distance(p) > 1.6
+            and fences.distance(p) > 1.2
+            and all(math.hypot(x - q[0], y - q[1]) > TREE_CLEARANCE for q in keep_clear)
+            and all(math.hypot(x - t["pos"][0], y - t["pos"][1]) > 3.0 for t in planted)
+        )
+
+    planted: list = []
+    for x, y, key in picks:
+        if clear(x, y, planted):
+            size = 0.5 + stable_unit(key + ":size") * 0.3
+            planted.append(
+                {"kind": "Olive", "pos": [round(x, 2), round(y, 2)], "size": round(size, 3), "trunk": round(TRUNK_RADIUS["Olive"] * size, 3), "turn": round(stable_unit(key + ":turn") * math.tau, 3)}
+            )
+    print(f"yards: {len(planted)} small olives in the gardens")
+    return planted
+
+
 # --- main ---------------------------------------------------------------------------------
+
+
+# --- garden ground right up to the walls ---------------------------------------------------------
+#
+# The ground mesh takes each vertex from the four cells round it and smooths a little, so a yard cell
+# next to a house also takes the paved cells under the house: the lane flagstones crept into gardens
+# along every wall. Cells under a house are never seen, so they take the cover of the yard beside them
+# (YARD_UNDER_HOUSE cells deep): the paving then meets the yard only where a lane does.
+YARD_UNDER_HOUSE = 2
+
+
+def yards_under_houses(terrain: dict, rect, buildings: list) -> dict:
+    grid = terrain["_grid"]
+    rows, cols = len(grid), len(grid[0])
+    under = {(i, j) for b in buildings for i, j in polygon_cells(b["footprint"], rect, terrain["cell"]) if 0 <= j < rows and 0 <= i < cols}
+    covers = (COURTYARD, GARDEN, DIRT)
+
+    def grow(g: list, _) -> list:
+        def cover(i, j):
+            if (i, j) not in under or g[j][i] != PAVED:
+                return g[j][i]
+            near = [g[b][a] for a, b in ((i - 1, j), (i + 1, j), (i, j - 1), (i, j + 1)) if 0 <= a < cols and 0 <= b < rows and g[b][a] in covers]
+            return near[0] if near else g[j][i]
+
+        return [[cover(i, j) for i in range(cols)] for j in range(rows)]
+
+    from functools import reduce
+
+    out = reduce(grow, range(YARD_UNDER_HOUSE), grid)
+    return {**terrain, "runs": [rle(row) for row in out], "_grid": out}
+
+
+# --- harbours: mole decks and moored boats -------------------------------------------------------
+#
+# assets/source/harbours.json (docs/spawn-area.md): the surveyed mole decks OSM lacks, and rows of
+# moored boats read off aerial imagery and photos. A mole is a deck `deck_width` wide on one side of
+# its line, painted as pier over whatever the terrain had there and laid at QUAY_LEVEL.
+HARBOURS = ASSETS / "source" / "harbours.json"
+MOLE_ID_BASE = 6_000_000_000_000
+
+
+def survey_moles(harbours: dict) -> list:
+    def deck(k: int, m: dict) -> dict:
+        (ax, ay), (bx, by) = m["line"]
+        n = math.hypot(bx - ax, by - ay)
+        side = 1.0 if m.get("side", "right") == "right" else -1.0
+        rx, ry = side * (by - ay) / n * m["deck_width"], side * -(bx - ax) / n * m["deck_width"]
+        return {
+            "id": MOLE_ID_BASE + k,
+            "kind": "Pier",
+            "shape": {"kind": "Area", "polygon": ccw([(ax, ay), (bx, by), (bx + rx, by + ry), (ax + rx, ay + ry)])},
+        }
+
+    return [deck(k, m) for k, m in enumerate(harbours.get("moles", [])) if m.get("confidence") in TRUSTED]
+
+
+# Hull outlines: must match BoatKind::hull and Boat::new in crates/core/src/world.rs (and HULL in
+# blender_boats.py). length, beam, stern share of the half beam.
+BOAT_HULL = {
+    "Varka": (5.5, 2.0, 0.55),
+    "Caique": (9.0, 3.0, 0.3),
+    "Rib": (6.0, 2.4, 0.9),
+    "Yacht": (13.0, 4.0, 0.85),
+    "Cruiser": (11.0, 3.6, 0.9),
+}
+BOAT_CLEAR = 0.1  # from quays, piers and land
+BOAT_GAP = 0.2  # between hulls
+BOAT_SLIDE = 8.0  # metres a boat may be moved out along its heading to clear the quay
+BOAT_JITTER = 0.06  # radians of heading jitter
+
+
+def hull_outline(pos, heading: float, kind: str, length: float) -> Polygon:
+    hull_len, beam, stern = BOAT_HULL[kind]
+    half = beam * (length / hull_len) / 2
+    ax, ay = math.cos(heading), math.sin(heading)
+    lx, ly = -ay, ax
+
+    def at(x, y):
+        return (pos[0] + ax * x * length + lx * y * half, pos[1] + ay * x * length + ly * y * half)
+
+    return Polygon([at(0.5, 0), at(0.28, 0.82), at(-0.08, 1), at(-0.5, stern), at(-0.5, -stern), at(-0.08, -1), at(0.28, -0.82)])
+
+
+def moor_boats(harbours: dict, terrain: dict, rect, buildings: list, vehicles: list, trees: list, barriers: list) -> list:
+    """Every trusted row and single boat, as Boat records for the core. A fold: each boat is placed
+    clear of land, piers and the boats before it, moved out along its heading (and a little sideways)
+    up to BOAT_SLIDE metres if it must be; one that still does not fit is left out and reported."""
+    grid, cell = terrain["_grid"], terrain["cell"]
+    rows, cols = len(grid), len(grid[0])
+
+    def wet(body) -> bool:
+        x0, y0, x1, y1 = body.bounds
+        i0, i1 = int((x0 - rect[0]) // cell), int((x1 - rect[0]) // cell)
+        j0, j1 = int((y0 - rect[1]) // cell), int((y1 - rect[1]) // cell)
+        # beyond the raster is open sea (boats at anchor out in the bay)
+        return all(
+            not (0 <= j < rows and 0 <= i < cols) or grid[j][i] == SEA
+            for j in range(j0, j1 + 1)
+            for i in range(i0, i1 + 1)
+            if body.intersects(box(rect[0] + i * cell, rect[1] + j * cell, rect[0] + (i + 1) * cell, rect[1] + (j + 1) * cell))
+        )
+
+    def dry(body) -> bool:
+        x0, y0, x1, y1 = body.bounds
+        i0, i1 = int((x0 - rect[0]) // cell), int((x1 - rect[0]) // cell)
+        j0, j1 = int((y0 - rect[1]) // cell), int((y1 - rect[1]) // cell)
+        return all(0 <= j < rows and 0 <= i < cols and grid[j][i] not in (SEA, PIER) for j in range(j0, j1 + 1) for i in range(i0, i1 + 1))
+
+    obstacles = (
+        [solid(b["footprint"]) for b in buildings]
+        + [vehicle_rectangle(v["pos"][0], v["pos"][1], v["heading"], v["kind"]) for v in vehicles]
+        + [Point(t["pos"]).buffer(max(t["trunk"], 0.3)) for t in trees]
+        + [barrier_body(w) for w in barriers if w["kind"] in SOLID_BARRIERS]
+    )
+
+    def pick(weights: dict, key: str) -> str:
+        total = sum(weights.values())
+        r = stable_unit(key) * total
+        acc = 0.0
+        for kind, w in sorted(weights.items()):
+            acc += w
+            if r < acc:
+                return kind
+        return sorted(weights)[-1]
+
+    def wanted() -> list:
+        """(id, kind, berth, stern-or-centre anchor, heading, length, from_stern) for each boat asked for."""
+        out = []
+        for row in harbours.get("rows", []):
+            if row.get("confidence") not in TRUSTED:
+                continue
+            (fx, fy), (tx, ty) = row["from"], row["to"]
+            n = row["count"]
+            span = math.hypot(tx - fx, ty - fy)
+            along = math.atan2(ty - fy, tx - fx)
+            pitch = span / max(1, n)
+            for k in range(n):
+                key = f"{row['id']}/{k}"
+                kind = pick(row["kinds"], key + ":kind")
+                hull_len, beam, _ = BOAT_HULL[kind]
+                lo, hi = row["length"]
+                length = lo + (hi - lo) * stable_unit(key + ":len")
+                alongside = row["heading"] == "along" and k % 2 == 0 or row["heading"] == "along" and n == 1
+                heading = along if row["heading"] == "along" else float(row["heading"])
+                if row["heading"] == "along" and not alongside:
+                    heading = along - math.pi / 2
+                if not alongside:
+                    # side by side: a boat's beam must fit its share of the row
+                    length = max(0.7 * hull_len, min(length, (pitch - BOAT_GAP - 0.1) / beam * hull_len))
+                heading += (stable_unit(key + ":turn") - 0.5) * 2 * BOAT_JITTER
+                t = (k + 0.5) / n
+                anchor = (fx + (tx - fx) * t, fy + (ty - fy) * t)
+                out.append((key, kind, "Afloat", anchor, heading, round(length, 2), not alongside))
+        for b in harbours.get("boats", []):
+            if b.get("confidence") not in TRUSTED:
+                continue
+            out.append((b["id"], b["kind"], b.get("berth", "Afloat"), tuple(b["pos"]), float(b["heading"]), float(b["length"]), False))
+        return out
+
+    placed, dropped, moved = [], [], []
+    for key, kind, berth, anchor, heading, length, from_stern in wanted():
+        dx, dy = math.cos(heading), math.sin(heading)
+        start = (anchor[0] + dx * length / 2, anchor[1] + dy * length / 2) if from_stern else anchor
+        tries = [(s, side) for s in [k * 0.5 for k in range(int(BOAT_SLIDE / 0.5) + 1)] for side in (0.0, 0.4, -0.4)]
+        if berth == "Ashore":
+            tries = [(0.0, 0.0)]
+        elif not from_stern:
+            # a single boat or one alongside: moved either way along its heading and sideways
+            tries = sorted(
+                ((s, side) for s in [k * 0.5 for k in range(-16, 17)] for side in [k * 0.5 for k in range(-6, 7)]),
+                key=lambda e: (abs(e[0]) + abs(e[1]), e),
+            )
+
+        def fits(pos) -> bool:
+            body = hull_outline(pos, heading, kind, length)
+            if berth == "Ashore":
+                return dry(body) and not any(o.intersects(body) for o in obstacles) and not any(p.intersects(body) for _, p in placed)
+            return wet(body.buffer(BOAT_CLEAR)) and not any(p.intersects(body.buffer(BOAT_GAP)) for _, p in placed)
+
+        spot = next(
+            ((s, side, pos) for s, side in tries for pos in [(start[0] + dx * s - dy * side, start[1] + dy * s + dx * side)] if fits(pos)),
+            None,
+        )
+        if spot is None:
+            dropped.append(key)
+            continue
+        s, side, pos = spot
+        if s or side:
+            moved.append((key, math.hypot(s, side)))
+        boat = {
+            "id": key,
+            "kind": kind,
+            "berth": berth,
+            "pos": [round(pos[0], 2), round(pos[1], 2)],
+            "heading": round(heading, 4),
+            "length": length,
+        }
+        placed.append((boat, hull_outline(pos, heading, kind, length)))
+    if dropped:
+        print(f"harbours: {len(dropped)} boats left out (no clear water within {BOAT_SLIDE} m): {', '.join(dropped)}")
+    far = [f"{k} {s:.1f} m" for k, s in moved if s > 3.0]
+    print(f"harbours: {len(placed)} boats moored, {len(moved)} moved out to clear the quay ({len(far)} by more than 3 m: {', '.join(far)})")
+    return [b for b, _ in placed]
+
+
+# --- seafront shops ------------------------------------------------------------------------------
+#
+# assets/source/seafront-businesses.json: the businesses along the seafront (names from OSM, ODbL, and
+# Overture Maps, CDLA Permissive 2.0). Each becomes a shopfront on the wall of its building nearest
+# the surveyed facade point: a glazed front, a sign board with its name, an awning; tavernas and cafés
+# get a terrace out to the road where there is room. At most SHOPS_PER_BUILDING per building.
+BUSINESSES = ASSETS / "source" / "seafront-businesses.json"
+SHOPS_PER_BUILDING = 3
+SHOP_TERRACE_KINDS = ("Taverna", "Cafe", "Bar", "IceCream", "Bakery")
+SHOP_TERRACE_MAX = 7.0
+SHOP_TERRACE_MIN = 1.6
+# Shutters, doors and awnings of the Cyclades: island blue, green, ochre, oxblood, turquoise, aubergine.
+CYCLADIC = ("#1f5fa8", "#2f7a4f", "#c8902f", "#9a3a2f", "#2b8f8f", "#6a3a5a", "#2a4f8f")
+# Known looks (owner's photos, research2): name fragment -> (colour, awning).
+SHOP_LOOKS = {"trata": ("#1f5fa8", "Stripes"), "τράτα": ("#1f5fa8", "Stripes"), "aeoli": ("#d8c9a0", "Cream"), "αίολοι": ("#d8c9a0", "Cream")}
+SHOP_ID_BASE = 0
+
+
+def seafront_shops(data: dict, buildings: list, paths: list, terrain: dict, rect, elev: dict) -> list:
+    grid, cell = terrain["_grid"], terrain["cell"]
+    rows, cols = len(grid), len(grid[0])
+    by_id = {b["id"]: b for b in buildings}
+    roads = unary_union([LineString(p["points"]).buffer(p["width"] / 2) for p in paths if p["kind"] in ("Road", "Street")])
+    houses = unary_union([solid(b["footprint"]) for b in buildings])
+
+    def at(x, y) -> int:
+        c, r = int((x - rect[0]) / cell), int((y - rect[1]) / cell)
+        return grid[r][c] if 0 <= r < rows and 0 <= c < cols else SEA
+
+    def building_of(entry: dict):
+        want = entry.get("building")
+        facade = Point(entry["facade"])
+        cands = [b for b in buildings if want is not None and (b["id"] == want or str(b["id"]).startswith(str(want)) and len(str(b["id"])) == len(str(want)) + 2)]
+        cands = cands or buildings
+        best = min(cands, key=lambda b: solid(b["footprint"]).exterior.distance(facade))
+        return best if solid(best["footprint"]).exterior.distance(facade) < 12.0 else None
+
+    def wall(b: dict, p) -> tuple:
+        poly = b["footprint"]
+        return min(
+            ((a, c) for a, c in zip(poly, poly[1:] + poly[:1]) if math.dist(a, c) >= 2.5),
+            key=lambda e: point_segment_distance(p, e[0], e[1]),
+        )
+
+    entries = [e for e in data["businesses"] if e.get("confidence") in TRUSTED]
+    groups: dict = {}
+    for e in entries:
+        b = building_of(e)
+        if b is None:
+            print(f"shops: no building near {e.get('name') or e['kind']} at {e['facade']}; left out")
+            continue
+        groups.setdefault(b["id"], []).append(e)
+
+    shops = []
+    for bid, group in sorted(groups.items()):
+        b = by_id[bid]
+        chosen = sorted(group, key=lambda e: (e["name"] is None, e["kind"] not in SHOP_TERRACE_KINDS))[:SHOPS_PER_BUILDING]
+        # shops on one wall share it out
+        walls: dict = {}
+        for e in chosen:
+            walls.setdefault(wall(b, e["facade"]), []).append(e)
+        for (a, c), on_wall in walls.items():
+            (ax, ay), (cx, cy) = a, c
+            n = math.dist(a, c)
+            ux, uy = (cx - ax) / n, (cy - ay) / n
+            facing = math.atan2(-ux, uy)  # CCW footprint: outward is to the right
+            ox, oy = math.cos(facing), math.sin(facing)
+            share = n / len(on_wall)
+            width = round(max(1.8, min(share - 0.6, 5.0)), 2)
+            ts = sorted(((ux * (e["facade"][0] - ax) + uy * (e["facade"][1] - ay)), k) for k, e in enumerate(on_wall))
+            for slot, (_, k) in enumerate(ts):
+                e = on_wall[k]
+                t = share * (slot + 0.5)
+                px, py = ax + ux * t, ay + uy * t
+                key = f"shop:{bid}:{e.get('name') or e['kind']}"
+
+                def free(d: float) -> bool:
+                    q = (px + ox * d, py + oy * d)
+                    side = [(q[0] + ux * s * width / 2, q[1] + uy * s * width / 2) for s in (-1, 0, 1)]
+                    return all(at(*r) not in (SEA, PIER) and not roads.contains(Point(r)) and not houses.contains(Point(r)) for r in side)
+
+                depth = 0.0
+                if e["kind"] in SHOP_TERRACE_KINDS:
+                    steps = [k2 * 0.5 for k2 in range(1, int(SHOP_TERRACE_MAX / 0.5) + 1)]
+                    clear = [d for d in steps if all(free(x) for x in steps if x <= d)]
+                    depth = clear[-1] - 0.3 if clear else 0.0
+                    depth = depth if depth >= SHOP_TERRACE_MIN else 0.0
+                name = e.get("name")
+                look = next((v for frag, v in SHOP_LOOKS.items() if name and frag in name.lower()), None)
+                colour = look[0] if look else CYCLADIC[int(stable_unit(key) * len(CYCLADIC))]
+                awning = look[1] if look else ("Plain" if stable_unit(key + ":awning") < 0.75 else "None")
+                shops.append(
+                    {
+                        "id": f"shops/{len(shops)}",
+                        "kind": e["kind"],
+                        "name": name,
+                        "source": e["name_source"] if name else None,
+                        "pos": [round(px, 2), round(py, 2)],
+                        "z": round(height_at(elev, (px + ox, py + oy)), 2),
+                        "facing": round(facing, 4),
+                        "width": width,
+                        "height": round(b["top"] - b["base"], 2),
+                        "terrace": round(depth, 2),
+                        "colour": colour,
+                        "awning": "None" if e["kind"] in ("Hotel", "Bank", "PostOffice", "Pharmacy") else awning,
+                    }
+                )
+    counts = {k: sum(1 for s in shops if s["kind"] == k) for k in sorted({s["kind"] for s in shops})}
+    print(f"shops: {len(shops)} shopfronts ({counts}), {sum(1 for s in shops if s['terrace'])} with a terrace, {sum(1 for s in shops if s['name'])} named")
+    return shops
+
+
+def shop_terraces(data: dict, buildings: list, paths: list, elev: dict) -> list:
+    """Covered terraces: a polygon given outright, or the largest open piece of an area box."""
+    houses = unary_union([solid(b["footprint"]) for b in buildings])
+    streets = unary_union([LineString(p["points"]).buffer(p["width"] / 2 + 0.3) for p in paths])
+
+    def shape(t: dict):
+        if "polygon" in t:
+            return Polygon(t["polygon"])
+        free = Polygon(t["area"]).difference(houses.buffer(0.2)).difference(streets)
+        pieces = parts(free, 6.0)
+        return max(pieces, key=lambda g: g.area).buffer(-0.3).simplify(0.3) if pieces else None
+
+    out = []
+    for t in data.get("terraces", []):
+        g = shape(t)
+        if g is None or g.is_empty or g.geom_type != "Polygon":
+            print(f"shops: terrace {t['id']} has no open ground; left out")
+            continue
+        ring = ccw([(round(x, 2), round(y, 2)) for x, y in list(g.exterior.coords)[:-1]])
+        out.append(
+            {
+                "id": f"terraces/{t['id']}",
+                "style": t["style"],
+                "polygon": [list(p) for p in ring],
+                "z": round(min(height_at(elev, p) for p in ring), 2),
+                "height": t["height"],
+            }
+        )
+    print(f"shops: {len(out)} covered terraces")
+    return out
+
+
+# --- the iconic Norfolk Island pine ----------------------------------------------------------
+#
+# A surveyed Araucaria is a landmark: drawn from base.json (every tile, near and far) and kept clear
+# of other trees, generated ones further than surveyed ones (a palm must never grow through it).
+ARAUCARIA_HEIGHT = 21.0  # the model's height at size 1 (blender_trees.py)
+ARAUCARIA_CLEAR = {"generated": 5.0, "surveyed": 3.0}
+
+
+def clear_round_landmarks(trees: list, surveyed_ids: set) -> list:
+    pines = [t for t in trees if t["kind"] == "Araucaria"]
+
+    def ok(t: dict) -> bool:
+        reach = ARAUCARIA_CLEAR["surveyed" if id(t) in surveyed_ids else "generated"]
+        return t["kind"] == "Araucaria" or all(math.dist(t["pos"], p["pos"]) > reach for p in pines)
+
+    kept = [t for t in trees if ok(t)]
+    if len(kept) < len(trees):
+        print(f"landmarks: {len(trees) - len(kept)} trees taken out from under the Norfolk pine")
+    return kept
+
+
+def landmarks_of(trees: list) -> list:
+    return [{"kind": t["kind"], "pos": t["pos"], "size": t["size"], "turn": t["turn"]} for t in trees if t["kind"] == "Araucaria"]
+
+
+# --- the home: a hand-described house --------------------------------------------------------
+#
+# A survey `details` entry describes one building closely (docs/spawn-area.md), in a local frame
+# (u along the street, v away from it): roof height, parapet, terrace finishes, rooftop rooms,
+# openings, furniture. The converter gives the rules their parts (parapet walls, rooms) and passes
+# the rest to Blender and the client as `detail` on the building.
+
+
+def survey_details(surveys: list, buildings: list, elev: dict) -> list:
+    details = {d["building"]: d for _, d in trusted(surveys, "details")}
+
+    def detailed(b: dict) -> dict:
+        d = details[b["id"]]
+        fr = d["frame"]
+        (ox, oy), (ux, uy), (vx, vy) = fr["origin"], fr["u"], fr["v"]
+
+        def xy(u, v):
+            return [round(ox + ux * u + vx * v, 2), round(oy + uy * u + vy * v, 2)]
+
+        def face(f: str) -> float:
+            sign = -1.0 if f[0] == "-" else 1.0
+            ax, ay = (ux, uy) if f[-1] == "u" else (vx, vy)
+            return round(math.atan2(sign * ay, sign * ax), 4)
+
+        street = height_at(elev, xy(*d["street_door"]))
+        roof = round(street + d["roof_above_street"], 2)
+        par = d["parapet"]
+        fp = b["footprint"]
+        poly = Polygon(fp)
+
+        def inward(a, c):
+            (ax, ay), (cx, cy) = a, c
+            n = math.hypot(cx - ax, cy - ay)
+            nx, ny = -(cy - ay) / n * par["thickness"], (cx - ax) / n * par["thickness"]
+            return [[round(ax, 2), round(ay, 2)], [round(cx, 2), round(cy, 2)], [round(cx + nx, 2), round(cy + ny, 2)], [round(ax + nx, 2), round(ay + ny, 2)]]
+
+        parapet = [
+            {"kind": "Parapet", "top": round(roof + par["height"], 2), "footprint": inward(a, c)}
+            for a, c in zip(fp, fp[1:] + fp[:1])
+            if math.dist(a, c) > 0.3
+        ]
+        rooms = [
+            {"kind": "Rooftop", "top": round(roof + r["height"], 2), "footprint": [xy(r["rect"][0], r["rect"][1]), xy(r["rect"][2], r["rect"][1]), xy(r["rect"][2], r["rect"][3]), xy(r["rect"][0], r["rect"][3])]}
+            for r in d["rooftop"]
+        ]
+        room_top = {r["kind"]: roof + r["height"] for r in d["rooftop"]}
+
+        def item_z(it: dict) -> float:
+            on = it.get("on")
+            return round(room_top.get(on, roof + par["height"] if on == "Parapet" else roof) + (it.get("z", 0.0) if on is None else 0.0), 2)
+
+        chimneys = [
+            {"kind": "Rooftop", "top": round(item_z(it) + it["height"], 2), "footprint": [xy(it["at"][0] + du, it["at"][1] + dv) for du, dv in ((-0.25, -0.25), (0.25, -0.25), (0.25, 0.25), (-0.25, 0.25))]}
+            for it in d["items"]
+            if it["kind"] == "Chimney"
+        ]
+        # The terrace finishes: the bare side of the split line and the tiled rest.
+        su = d["terrace"]["split_u"]
+        far = 100.0
+        bare_half = Polygon([xy(su - far, -far), xy(su, -far), xy(su, far), xy(su - far, far)])
+        inner = poly.buffer(-par["thickness"], join_style="mitre")
+
+        def ring(g):
+            g = max(parts(g, 0.5), key=lambda q: q.area) if g.geom_type != "Polygon" else g
+            return [[round(x, 2), round(y, 2)] for x, y in ccw(list(g.exterior.coords)[:-1])]
+
+        f = d["facade"]
+        detail = {
+            "roof": roof,
+            "street": round(street, 2),
+            "tiled": ring(inner.difference(bare_half)),
+            "bare": ring(inner.intersection(bare_half)),
+            "tiles": d["terrace"]["tiles"],
+            "screed": d["terrace"]["bare"],
+            "parapet": {"height": par["height"], "thickness": par["thickness"], "tiled": par["tiled_finish"], "bare": par["bare_finish"], "split": [xy(su, -far), xy(su, far)]},
+            "rooms": [{"kind": r["kind"], "footprint": rm["footprint"], "top": rm["top"]} for r, rm in zip(d["rooftop"], rooms)],
+            "openings": [
+                {"kind": o["kind"], "pos": xy(*o["at"]), "z": roof, "facing": face(o["faces"]), "width": o["width"], "height": o["height"], **({"shutters": o["shutters"]} if "shutters" in o else {})}
+                for o in d["openings"]
+            ]
+            + [
+                {"kind": "Arch", "pos": xy(*f["arch"]["at"]), "z": round(street, 2), "facing": face("-v"), "width": f["arch"]["width"], "height": f["arch"]["height"], "depth": f["arch"]["depth"]},
+            ]
+            + [
+                {"kind": "Window", "pos": xy(*w["at"]), "z": round(street + 1.0, 2), "facing": face("-v"), "width": w["width"], "height": w["height"], "shutters": w["shutters"]}
+                for w in f["windows"]
+            ],
+            "balconies": [
+                {
+                    "pos": xy(*bl["at"]),
+                    "z": round(street + bl["floor"], 2),
+                    "facing": face("-v"),
+                    "width": bl["width"],
+                    "depth": bl["depth"],
+                    "canopy": bl.get("canopy", False),
+                    "awning": bl.get("awning"),
+                    "recessed": bl.get("recessed", False),
+                }
+                for bl in f["balconies"]
+            ],
+            "carport": {
+                "from": xy(f["carport"]["from_u"], f["arch"]["at"][1]),
+                "to": xy(f["carport"]["to_u"], f["arch"]["at"][1]),
+                "z": round(street, 2),
+                "facing": face("-v"),
+                "depth": f["carport"]["depth"],
+                "height": f["carport"]["height"],
+            },
+            "downpipe": xy(*f["downpipe"]),
+            "items": [
+                {"kind": it["kind"], "pos": xy(*it["at"]), "z": item_z(it), "turn": round(face("+u") + it.get("turn", 0.0), 4), **({"height": it["height"]} if "height" in it else {})}
+                for it in d["items"]
+            ],
+            "door": xy(*d["street_door"]),
+        }
+        top = roof
+        print(f"details: building {b['id']} roof terrace at {roof} m ({d['roof_above_street']} m above the street), {len(parapet)} parapet walls, {len(rooms)} rooftop rooms")
+        return {**b, "top": top, "parts": parapet + rooms + chimneys, "detail": detail}
+
+    return [detailed(b) if b["id"] in details else b for b in buildings]
 
 
 def convert(osm_path: Path, story_path: Path, dem_dir: Path) -> dict:
@@ -1791,20 +2619,12 @@ def convert(osm_path: Path, story_path: Path, dem_dir: Path) -> dict:
         return rect[0] <= p[0] <= rect[2] and rect[1] <= p[1] <= rect[3]
 
     surveys = load_surveys(SURVEYS)
-    # A building on a negative layer is below street level (a sunken court or a basement roof, seen
-    # from above as a flat grey surface), not a house standing in the street. Its outline still
-    # keeps the ML footprints away, so they cannot put a house back on the same spot.
-    underground = [
-        {"footprint": poly}
-        for _, tags, pts in ways
-        if "building" in tags and len(pts) >= 4 and below_ground(tags)
-        for poly in [ccw(dedupe([to_local(*p) for p in pts]))]
-        if len(poly) >= 3 and inside(centroid(poly))
-    ]
-    print(f"{len(underground)} buildings left out: below ground (layer < 0)")
+    # OSM layer=-1 is not taken to mean "underground": in Parikia both such buildings are ordinary
+    # one-storey houses (the Trata building and its neighbour on Αλκίμαχου; owner, 2026-12-12).
+    building_ops = survey_buildings(surveys)
     buildings = []
     for wid, tags, pts in ways:
-        if "building" not in tags or len(pts) < 4 or below_ground(tags):
+        if "building" not in tags or len(pts) < 4:
             continue
         poly = ccw(dedupe([to_local(*p) for p in pts]))
         if len(poly) < 3 or not inside(centroid(poly)):
@@ -1824,6 +2644,8 @@ def convert(osm_path: Path, story_path: Path, dem_dir: Path) -> dict:
         if has_height(tags):
             b["_fixed"] = True
         buildings.append(b)
+    # Imagery over the general rules: buildings a survey includes again or adds.
+    buildings += survey_added(building_ops)
 
     paths = []
     for wid, tags, pts in ways:
@@ -1885,6 +2707,10 @@ def convert(osm_path: Path, story_path: Path, dem_dir: Path) -> dict:
 
     rocks = [pr["shape"]["polygon"] for pr in piers if revetment(pr)]
     piers = [pr for pr in piers if not revetment(pr)]
+    harbours = json.loads(HARBOURS.read_text(encoding="utf-8"))
+    moles = survey_moles(harbours)
+    print(f"harbours: {len(moles)} mole decks surveyed")
+    piers += moles
 
     coast = next(pts for _, tags, pts in ways if tags.get("natural") == "coastline")
     land = land_mask([to_local(*p) for p in coast], rect, CELL)
@@ -1895,7 +2721,7 @@ def convert(osm_path: Path, story_path: Path, dem_dir: Path) -> dict:
         for poly in [ccw(dedupe([to_local(*p) for p in pts]))]
         if len(poly) >= 3 and any(inside(p) for p in poly)
     ] + survey_areas(surveys)
-    extra = ml_buildings(ML_BUILDINGS, buildings + underground, paths, terrain_grid(rect, land, buildings, paths, piers, areas), rect, inside)
+    extra = ml_buildings(ML_BUILDINGS, buildings, paths, terrain_grid(rect, land, buildings, paths, piers, areas), rect, inside)
     print(f"{len(extra)} buildings added from the ML footprints")
     whole = buildings + extra
     buildings = [
@@ -1905,13 +2731,16 @@ def convert(osm_path: Path, story_path: Path, dem_dir: Path) -> dict:
         for u in split_block(b)
     ]
     print(f"{len(buildings)} buildings after cutting {len(whole)} footprints into houses")
+    buildings = survey_edited(building_ops, buildings)
     terrain = terrain_grid(rect, land, buildings, paths, piers, areas, rocks)
     paths = [seafront(p, terrain) for p in paths]
     terrain = pave_promenades(terrain, paths)
     walls = seawalls([to_local(*p) for p in coast], paths, piers)
     terrain = close_quays(terrain, walls)
+    yard_list = yards(paths, buildings, areas, terrain, rect, surveys)
+    terrain = yards_under_houses(paint_yards(terrain, rect, yard_list), rect, buildings)
     elevation = elevation_grid(rect, dem_sampler(dem_dir), terrain, paths, buildings, walls)
-    buildings = [seat_building(b, elevation) for b in buildings]
+    buildings = survey_details(surveys, [seat_building(b, elevation) for b in buildings], elevation)
 
     def place_pos(place) -> tuple[float, float]:
         if "osm_way" in place:
@@ -1977,13 +2806,20 @@ def convert(osm_path: Path, story_path: Path, dem_dir: Path) -> dict:
     trees = plant_trees(terrain, buildings, keep_clear)
     bays = [vehicle_rectangle(spot["x"], spot["y"], spot["heading"], VEHICLE_KINDS[spot["kind"]]) for _, spot in trusted(surveys, "parking")]
     trees += plant_seafront(terrain, paths, buildings, keep_clear, bays)
-    trees += survey_trees(surveys, buildings)
-    barriers = survey_barriers(surveys, buildings)
-    trees = clear_of_barriers(trees, barriers)
+    surveyed = survey_trees(surveys, buildings)
+    surveyed_ids = {id(t) for t in surveyed}
+    trees += surveyed
+    barriers = off_the_streets(survey_barriers(surveys, buildings) + yard_walls(yard_list, paths, buildings, bays, keep_clear), paths)
+    trees += garden_trees(terrain, yard_list, buildings, [w for w in barriers if w["kind"] == "Wall"], keep_clear)
+    trees = clear_round_landmarks(clear_of_barriers(trees, barriers), surveyed_ids)
     vehicles = survey_vehicles(surveys, buildings, terrain, trees, barriers)
+    boats = moor_boats(harbours, terrain, rect, buildings, vehicles, trees, barriers)
+    business_data = json.loads(BUSINESSES.read_text(encoding="utf-8"))
+    shopfronts = seafront_shops(business_data, buildings, paths, terrain, rect, elevation)
+    terraces = shop_terraces(business_data, buildings, paths, elevation)
 
     return {
-        "attribution": "Map data © OpenStreetMap contributors, ODbL 1.0 · Buildings: Microsoft, ODbL 1.0 · Elevation: produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA",
+        "attribution": "Map data © OpenStreetMap contributors, ODbL 1.0 · Buildings: Microsoft, ODbL 1.0 · Elevation: produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA · Business names: OpenStreetMap (ODbL 1.0) and Overture Maps Foundation (CDLA Permissive 2.0)",
         "origin": {"lat": ORIGIN[0], "lon": ORIGIN[1]},
         "bounds": {"min": [rect[0], rect[1]], "max": [rect[2], rect[3]]},
         "terrain": terrain,
@@ -1992,6 +2828,10 @@ def convert(osm_path: Path, story_path: Path, dem_dir: Path) -> dict:
         "trees": trees,
         "vehicles": vehicles,
         "barriers": barriers,
+        "boats": boats,
+        "shopfronts": shopfronts,
+        "terraces": terraces,
+        "landmarks": landmarks_of(trees),
         "paths": paths,
         "piers": piers,
         "seawalls": walls,
@@ -2031,7 +2871,8 @@ def preview(world: dict, out: Path) -> None:
                 dzdy = (height_at(elev, (x, y + 4)) - height_at(elev, (x, y - 4))) / 8
                 light = max(0.55, min(1.15, 1 + (-dzdx + dzdy) * 1.5))
                 base = {PAVED: (214, 200, 170), PIER: (120, 120, 120), SCRUB: (150, 140, 96), GRASS: (130, 160, 80),
-                        SAND: (232, 214, 170), WOOD: (70, 105, 60), ROCK: (150, 140, 130), DIRT: (176, 140, 100)}[value]
+                        SAND: (232, 214, 170), WOOD: (70, 105, 60), ROCK: (150, 140, 130), DIRT: (176, 140, 100),
+                        COURTYARD: (236, 230, 216), GARDEN: (110, 140, 70)}[value]
                 tint = min(1.0, h / 50)
                 col = tuple(int(min(255, (v * (1 - tint * 0.25) + 60 * tint * (i == 1)) * light)) for i, v in enumerate(base))
                 a, b = px((x, y + t["cell"])), px((x + t["cell"], y))

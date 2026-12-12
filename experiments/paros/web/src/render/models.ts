@@ -10,7 +10,8 @@ import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.j
 import propsUrl from "../../../assets/export/models/props.glb?url";
 import treesUrl from "../../../assets/export/models/trees.glb?url";
 import vehiclesUrl from "../../../assets/export/models/vehicles.glb?url";
-import type { Tree } from "../types";
+import boatsUrl from "../../../assets/export/models/boats.glb?url";
+import type { BoatKind, Tree } from "../types";
 
 /** A model's meshes by material name (glTF splits a mesh into one primitive per material). */
 export type Parts = ReadonlyMap<string, THREE.BufferGeometry>;
@@ -25,6 +26,10 @@ export type Models = {
   /** Parked vehicles (blender_vehicles.py), front along +x, origin at the ground centre: parts
    * Body, Glass, Tyre, Trim, Light, TailLight, Rim. */
   readonly vehicles: Readonly<Record<VehicleModel, Parts>>;
+  /** Boats (blender_boats.py), bow along +x, origin midships on the waterline: parts Hull, Band,
+   * Antifoul, Deck, Cabin, Glass, Trim, Wood, Canvas, Tube; and the Cradle (part Steel, Wood) a
+   * hauled-out boat stands on. */
+  readonly boats: Readonly<Record<BoatKind | "Cradle", Parts>>;
 };
 
 export type VehicleModel = "Hatchback" | "Saloon" | "Van" | "Scooter";
@@ -95,13 +100,14 @@ export const parseBodies = async (glb: ArrayBuffer): Promise<Parts> => bodies((a
 /** `far` is the content of far.glb, fetched from the world server with the rest of the base
  * (a promise, so the bundled models load meanwhile). */
 export const loadModels = async (far: Promise<ArrayBuffer>): Promise<Models> => {
-  const [props, trees, vehicles, town] = await Promise.all([
+  const [props, trees, vehicles, boats, town] = await Promise.all([
     loader.loadAsync(propsUrl),
     loader.loadAsync(treesUrl),
     loader.loadAsync(vehiclesUrl),
+    loader.loadAsync(boatsUrl),
     far.then((b) => loader.parseAsync(b, "")),
   ]);
-  const variants = (kind: Tree["kind"]): Parts[] => Array.from({ length: VARIANTS }, (_, v) => parts(trees.scene, `${kind}${v}`));
+  const variants = (kind: Tree["kind"], count = VARIANTS): Parts[] => Array.from({ length: count }, (_, v) => parts(trees.scene, `${kind}${v}`));
   const farTiles = town.scene.children.flatMap((node) => {
     const key = /^far_(-?\d+_-?\d+)$/.exec(node.name)?.[1];
     return key ? [[key, bodies(node)] as const] : [];
@@ -115,6 +121,8 @@ export const loadModels = async (far: Promise<ArrayBuffer>): Promise<Models> => 
       Palm: variants("Palm"),
       Tamarisk: variants("Tamarisk"),
       Broadleaf: variants("Broadleaf"),
+      // One landmark tree: one variant (blender_trees.py VARIANTS_OF).
+      Araucaria: variants("Araucaria", 1),
     },
     far: new Map(farTiles),
     vehicles: {
@@ -122,6 +130,14 @@ export const loadModels = async (far: Promise<ArrayBuffer>): Promise<Models> => 
       Saloon: parts(vehicles.scene, "Saloon"),
       Van: parts(vehicles.scene, "Van"),
       Scooter: parts(vehicles.scene, "Scooter"),
+    },
+    boats: {
+      Varka: parts(boats.scene, "Varka"),
+      Caique: parts(boats.scene, "Caique"),
+      Rib: parts(boats.scene, "Rib"),
+      Yacht: parts(boats.scene, "Yacht"),
+      Cruiser: parts(boats.scene, "Cruiser"),
+      Cradle: parts(boats.scene, "Cradle"),
     },
   };
 };

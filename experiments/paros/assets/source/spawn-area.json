@@ -1378,12 +1378,20 @@
      175.2
     ],
     [
+     391.5,
+     183.3
+    ],
+    [
+     438.8,
+     232.2
+    ],
+    [
      442.9,
      237.6
     ]
    ],
    "confidence": "medium",
-   "note": "lane along the west side of the NE dirt car park; 4 m between a planted strip (west) and a kerb line (east). Surface pale; concrete vs compacted earth not verified"
+   "note": "lane along the west side of the NE dirt car park; 4 m between a planted strip (west) and a kerb line (east). Surface pale; concrete vs compacted earth not verified; 2026-12-12: centred between the planted strip (h-M2-west) and the lot kerb (w-lotNE-kerb), 5.0 m apart in the imagery, so the lane no longer runs under the hedge"
   },
   {
    "id": "new-M3",
@@ -1610,54 +1618,23 @@
     ]
    ],
    "confidence": "low"
-  },
-  {
-   "id": "g-spawn-NE",
-   "kind": "Hedge",
-   "height": 3.5,
-   "points": [
-    [
-     399.1,
-     163.5
-    ],
-    [
-     415.8,
-     180.7
-    ]
-   ],
-   "confidence": "medium",
-   "note": "dark-green strip (trees/climbers) beside a narrow passage NE of the spawn"
-  },
-  {
-   "id": "g-spawn-SW",
-   "kind": "Hedge",
-   "height": 4.0,
-   "points": [
-    [
-     395.3,
-     161.6
-    ],
-    [
-     380.0,
-     145.8
-    ]
-   ],
-   "confidence": "medium",
-   "note": "dark-green strip (tall shrubs or a tree row) on the south side of Αλκίμαχου opposite the spawn"
   }
  ],
  "trees": [
   {
    "id": "t-lgr",
-   "kind": "Broadleaf",
-   "species": "not verified",
-   "canopy_radius": 6.5,
+   "kind": "Araucaria",
+   "species": "Araucaria heterophylla (Norfolk Island pine)",
    "pos": [
-    356.5,
+    357.0,
     193.5
    ],
+   "height": 21.0,
+   "canopy_radius": 4.75,
+   "trunk_radius": 0.35,
+   "first_branches": 4.0,
    "confidence": "high",
-   "note": "very large single canopy (about 13 m) beside Little Green Rocket / the NW end of Αλκίμαχου"
+   "note": "The landmark Norfolk Island pine beside the Little Green Rocket terrace (2026-12-12, research2: species seen in a listing photo behind the terrace's reed fence, high; trunk position from the darkest canopy and its shadow, medium, +-2 m). The owner: very high, shaped like a Christmas tree. Height: the 2015 photos from across the bay show it about three times the two-storey houses beside it (20-21 m); the 2024 shadow gives 20-30 m: 21 m. Crown about 9.5 m wide at the lowest whorl, 4 m up, tapering to a point; trunk 0.7 m. Was a 13 m Broadleaf canopy until 2026-12-12."
   },
   {
    "id": "t-court",
@@ -1866,16 +1843,16 @@
    "id": 1474966084,
    "field": "height",
    "value": 1.2,
-   "confidence": "medium",
-   "note": "OSM layer=-1; imagery shows a flat dark-grey surface at ground level (sunken structure / roof at street level), not an 8 m house"
+   "confidence": "low",
+   "note": "OSM layer=-1; imagery shows a flat dark-grey surface at ground level (sunken structure / roof at street level), not an 8 m house. Superseded 2026-12-12: the owner says these are the Trata building and the stub next to the home; shadows give one storey (start-and-seafront.json)"
   },
   {
    "target": "building",
    "id": 1474966083,
    "field": "height",
    "value": 1.2,
-   "confidence": "medium",
-   "note": "OSM layer=-1; same as 1474966084"
+   "confidence": "low",
+   "note": "OSM layer=-1; same as 1474966084. Superseded 2026-12-12: the owner says these are the Trata building and the stub next to the home; shadows give one storey (start-and-seafront.json)"
   },
   {
    "target": "building",

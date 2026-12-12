@@ -24,12 +24,16 @@ from mathutils import Matrix, Vector
 MATERIALS = ["Bark", "Leaves", "PalmBark", "Frond"]
 SLOT = {name: i for i, name in enumerate(MATERIALS)}
 VARIANTS = 3
+# The Norfolk Island pine is one tree, a landmark: one variant is enough.
+VARIANTS_OF = {"Araucaria": 1}
 
 # Collision radius per unit of tree size, as the converter's TRUNK_RADIUS.
-TRUNK = {"Pine": 0.22, "Olive": 0.26, "Palm": 0.24, "Tamarisk": 0.2, "Broadleaf": 0.4}
+TRUNK = {"Pine": 0.22, "Olive": 0.26, "Palm": 0.24, "Tamarisk": 0.2, "Broadleaf": 0.4, "Araucaria": 0.35}
 # Crown radius of a Broadleaf at size 1, as the converter's BROADLEAF_CANOPY: a surveyed canopy
 # of radius R becomes a tree of size R / 5.
 BROADLEAF_CANOPY = 5.0
+# Height of the Norfolk Island pine at size 1, as the converter's ARAUCARIA_HEIGHT.
+ARAUCARIA_HEIGHT = 21.0
 
 
 class Tree:
@@ -257,9 +261,48 @@ def broadleaf(tree: Tree, rng: random.Random) -> None:
     cluster(tree, rng, top + Vector((0, 0, 3.4)), Vector((3.0, 3.0, 1.7)), 70, 1.4)
 
 
-SPECIES = {"Pine": pine, "Olive": olive, "Palm": palm, "Tamarisk": tamarisk, "Broadleaf": broadleaf}
+def araucaria(tree: Tree, rng: random.Random) -> None:
+    """Norfolk Island pine (Araucaria heterophylla), the landmark by the Little Green Rocket: a
+    straight trunk ARAUCARIA_HEIGHT tall, bare to about 4 m, carrying tiers of five near-horizontal
+    branches whose tips sweep up, shorter towards the top, so the crown is a stepped cone about
+    9.5 m across at the bottom; the foliage lies in flat dark sprays along each branch."""
+    r = 0.35
+    height = ARAUCARIA_HEIGHT
+    first = 4.0
+    spine = [Vector((0, 0, -0.3))] + [Vector((rng.uniform(-0.03, 0.03), rng.uniform(-0.03, 0.03), height * k / 8)) for k in range(1, 9)]
+    tube(tree, spine, [r * 1.15] + [r * (1 - 0.85 * k / 8) + 0.03 for k in range(1, 9)], 10, SLOT["Bark"], 0.04, rng.randint(0, 9999))
+    whorls = 12
+    for w in range(whorls):
+        t = w / (whorls - 1)
+        z = first + (height - 1.6 - first) * t + rng.uniform(-0.15, 0.15)
+        reach = 4.75 * (1 - t) ** 0.95 + 0.45
+        twist = rng.uniform(0, 2 * math.pi)
+        for i in range(5):
+            a = twist + 2 * math.pi * i / 5 + rng.uniform(-0.15, 0.15)
+            d = Vector((math.cos(a), math.sin(a), 0))
+            L = reach * rng.uniform(0.88, 1.05)
+            pts = [Vector((0, 0, z)) + d * (L * f) + Vector((0, 0, sag)) for f, sag in ((0.0, 0.0), (0.35, -0.08 * L / 4), (0.7, -0.05 * L / 4), (1.0, 0.35 + 0.1 * L))]
+            tube(tree, pts, [0.07 + 0.03 * (1 - t), 0.05, 0.035, 0.015], 4, SLOT["Bark"])
+            crown = (Vector((0, 0, z)), max(L, 0.5))
+            cards = max(3, int(L / 0.45))
+            for k in range(cards):
+                f = 0.2 + 0.8 * (k + 0.5) / cards
+                p = pts[0].lerp(pts[-1], f) + Vector((0, 0, (0.35 + 0.1 * L) * f ** 3 - 0.06 * L / 4 * math.sin(math.pi * f)))
+                # Sprays stand in a fan along the branch: some flat on it, most tilted up to
+                # vertical across it, so a tier reads as a dark shelf from below and from the side.
+                side = Vector((-d.y, d.x, 0))
+                tilt = (0.15, 0.45, 1.1)[k % 3] * (1 if (k + i) % 2 else -1)
+                n = (Vector((0, 0, 1)) + side * tilt + Vector((rng.uniform(-0.2, 0.2), rng.uniform(-0.2, 0.2), 0))).normalized()
+                card(tree, p, n, a + rng.uniform(-0.25, 0.25), (1.05 + 0.4 * (1 - t)) * rng.uniform(0.85, 1.1), crown)
+    # the leader
+    tip = Vector((0, 0, height - 1.6))
+    for k in range(4):
+        card(tree, tip + Vector((0, 0, 0.4 * k)), Vector((math.cos(k), math.sin(k), 0.3)), 0.0, 0.7 - 0.12 * k, (tip, 1.0))
+
+
+SPECIES = {"Pine": pine, "Olive": olive, "Palm": palm, "Tamarisk": tamarisk, "Broadleaf": broadleaf, "Araucaria": araucaria}
 # Seeds go by position in this list: new kinds go at the end, so the older trees keep their shapes.
-SEED_ORDER = ["Olive", "Palm", "Pine", "Tamarisk", "Broadleaf"]
+SEED_ORDER = ["Olive", "Palm", "Pine", "Tamarisk", "Broadleaf", "Araucaria"]
 
 
 # --- finishing --------------------------------------------------------------------------------
@@ -313,7 +356,7 @@ def main() -> None:
     mats = [bpy.data.materials.new(n) for n in MATERIALS]
     objects = []
     for s, kind in enumerate(SEED_ORDER):
-        for v in range(VARIANTS):
+        for v in range(VARIANTS_OF.get(kind, VARIANTS)):
             tree = Tree()
             SPECIES[kind](tree, random.Random(1000 * s + v))
             objects.append(finish(f"{kind}{v}", tree, mats))

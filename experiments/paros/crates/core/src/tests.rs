@@ -12,6 +12,7 @@ use crate::{
     Motion, Pace, PersonId, Phase, PlaceId, QUAY_LEVEL, SEA_LEVEL, State, TreeKind, VehicleKind,
     World, WorldError, init, start, update, update_all,
 };
+use crate::{Berth, BoatKind, CRADLE, RoofPartKind};
 
 const DT: f32 = 1.0 / 60.0;
 
@@ -21,12 +22,16 @@ fn hill(y: f32) -> f32 {
 }
 
 /// 100 × 100 m: land west of x = 30, sea east of it, a hill in the south.
-/// The hill is scrub, grass and pine wood (west to east); a beach sits on the northern shore.
+/// The hill is scrub, grass and pine wood (west to east); a beach sits on the northern shore. A
+/// courtyard (x -50..-46) and a garden (x -46..-42) lie at y 30..34 in the west.
 /// A: house 0..6 × 0..6, 3.55 m. B: garden wall 10..12 × 0..6, 1.2 m. C: house 0..6 × 8..14.
 /// A pine stands at (-15, 8), an olive at (-30, 8). A car is parked at (18, 20) facing east, a
 /// van at (18, 30) facing north and a scooter at (24, 30) facing east. A 2 m hedge runs along
 /// x = -20 from y = 12 to 24, a 1 m garden wall along y = 40 from x = 0 to 12, and a kerb along
-/// x = -10 from y = -10 to -2.
+/// x = -10 from y = -10 to -2. D: a house -48..-36 × -12..-2, 6 m, with a roof terrace: a 0.3 m
+/// parapet 0.95 m high all round and a rooftop room -46..-40 × -6..-3 standing 2.6 m. A Norfolk
+/// pine stands at (-30, 18). A varka floats at (40, -10) bow east, a 13 m yacht at (40, 10) bow
+/// north, and a caique is hauled out on land at (-30, 46).
 fn test_world() -> World {
     World::from_json(&test_world_json()).expect("test world parses")
 }
@@ -35,6 +40,7 @@ fn test_world_json() -> String {
     let rows: Vec<String> = (0..50)
         .map(|r| match r {
             0..10 => "[3,20,4,10,6,10,0,10]",
+            40..42 => "[9,2,10,2,1,36,0,10]",
             45..50 => "[1,35,5,5,0,10]",
             _ => "[1,40,0,10]",
         })
@@ -55,14 +61,28 @@ fn test_world_json() -> String {
         "buildings": [
           {{ "id": 1, "kind": "House", "top": 3.55, "footprint": [[0,0],[6,0],[6,6],[0,6]] }},
           {{ "id": 2, "kind": "House", "top": 1.2, "footprint": [[10,0],[12,0],[12,6],[10,6]] }},
-          {{ "id": 3, "kind": "House", "top": 3.55, "footprint": [[0,8],[6,8],[6,14],[0,14]] }}
+          {{ "id": 3, "kind": "House", "top": 3.55, "footprint": [[0,8],[6,8],[6,14],[0,14]] }},
+          {{ "id": 4, "kind": "House", "top": 6.0, "footprint": [[-48,-12],[-36,-12],[-36,-2],[-48,-2]],
+            "parts": [
+              {{ "kind": "Parapet", "top": 6.95, "footprint": [[-48,-12],[-36,-12],[-36,-11.7],[-48,-11.7]] }},
+              {{ "kind": "Parapet", "top": 6.95, "footprint": [[-36.3,-12],[-36,-12],[-36,-2],[-36.3,-2]] }},
+              {{ "kind": "Parapet", "top": 6.95, "footprint": [[-48,-2.3],[-36,-2.3],[-36,-2],[-48,-2]] }},
+              {{ "kind": "Parapet", "top": 6.95, "footprint": [[-48,-12],[-47.7,-12],[-47.7,-2],[-48,-2]] }},
+              {{ "kind": "Rooftop", "top": 8.6, "footprint": [[-46,-6],[-40,-6],[-40,-3],[-46,-3]] }}
+            ] }}
         ],
         "trees": [
           {{ "kind": "Pine", "pos": [-15, 8], "trunk": 0.25 }},
           {{ "kind": "Olive", "pos": [-30, 8], "trunk": 0.3 }},
           {{ "kind": "Palm", "pos": [-40, 8], "trunk": 0.24 }},
           {{ "kind": "Tamarisk", "pos": [-40, 20], "trunk": 0.2 }},
-          {{ "kind": "Broadleaf", "pos": [-25, 30], "trunk": 0.5 }}
+          {{ "kind": "Broadleaf", "pos": [-25, 30], "trunk": 0.5 }},
+          {{ "kind": "Araucaria", "pos": [-30, 18], "trunk": 0.35, "height": 21 }}
+        ],
+        "boats": [
+          {{ "id": "varka", "kind": "Varka", "berth": "Afloat", "pos": [40, -10], "heading": 0, "length": 5.5 }},
+          {{ "id": "yacht", "kind": "Yacht", "berth": "Afloat", "pos": [40, 10], "heading": 1.5707964, "length": 13 }},
+          {{ "id": "hauled", "kind": "Caique", "berth": "Ashore", "pos": [-30, 46], "heading": 0, "length": 9 }}
         ],
         "vehicles": [
           {{ "id": "car", "kind": "Car", "pos": [18, 20], "heading": 0 }},
@@ -189,11 +209,19 @@ fn inside_any_wall(world: &World, p: glam::Vec3) -> bool {
             && world.barrier_top(b) > p.z + STEP_UP
             && crate::geom::contains(&b.footprint, p.xy())
     });
+    let in_part = world.buildings().any(|b| {
+        b.parts
+            .iter()
+            .any(|r| r.top > p.z + STEP_UP && crate::geom::contains(&r.footprint, p.xy()))
+    });
+    let in_boat = world
+        .boats()
+        .any(|b| world.boat_top(b) > p.z + STEP_UP && crate::geom::contains(&b.footprint, p.xy()));
     let ground = world.land_height(p.xy());
     let in_trunk = world.trees().any(|t| {
         p.z < ground + t.trunk_height() && p.xy().distance(t.pos) < RADIUS + t.trunk - 0.02
     });
-    in_building || in_vehicle || in_barrier || in_trunk
+    in_building || in_vehicle || in_barrier || in_trunk || in_part || in_boat
 }
 
 // --- phases --------------------------------------------------------------------------------
@@ -378,6 +406,178 @@ fn palms_are_tall_and_tamarisks_low() {
     assert!(
         !blocked(tamarisk, 2.0),
         "above the tamarisk trunk, in its feathery crown"
+    );
+}
+
+// --- the Norfolk pine, boats, roof terraces ----------------------------------------------------
+
+#[test]
+fn the_norfolk_pine_has_a_tall_bare_trunk() {
+    let world = test_world();
+    let pine = tree_of(&world, TreeKind::Araucaria);
+    assert_eq!(pine.trunk_height(), 4.0);
+    let blocked = |z: f32| {
+        let state = exploring_at(&world, pine.pos.x, pine.pos.y + 0.1, z);
+        let (state, _) = update(&world, state, Event::Tick { dt: DT });
+        explore(&state).player.pos.xy().distance(pine.pos) > 0.2
+    };
+    assert!(blocked(0.0), "trunk at the ground");
+    assert!(blocked(3.0), "still bare trunk at 3 m");
+    assert!(!blocked(4.5), "in the lowest whorl");
+}
+
+fn boat_of(world: &World, id: &str) -> crate::Boat {
+    world
+        .boats()
+        .find(|b| b.id == id)
+        .cloned()
+        .expect("test world has the boat")
+}
+
+#[test]
+fn a_boat_hull_is_pointed_at_the_bow_and_sized_by_its_kind() {
+    let world = test_world();
+    let varka = boat_of(&world, "varka");
+    assert_eq!((varka.kind, varka.berth), (BoatKind::Varka, Berth::Afloat));
+    let (min, max) = varka.bounds();
+    assert!(
+        (max.x - min.x - 5.5).abs() < 1e-3,
+        "length {}",
+        max.x - min.x
+    );
+    assert!((max.y - min.y - 2.0).abs() < 1e-3, "beam {}", max.y - min.y);
+    assert!(
+        (varka.footprint[0] - Vec2::new(42.75, -10.0)).length() < 1e-4,
+        "bow"
+    );
+    // A 13 m yacht is the yacht's reference hull; turned north, its bow points north.
+    let yacht = boat_of(&world, "yacht");
+    assert!((yacht.scale() - 1.0).abs() < 1e-6);
+    assert!((yacht.footprint[0] - Vec2::new(40.0, 16.5)).length() < 1e-3);
+}
+
+#[test]
+fn you_can_stand_on_a_boat_deck_at_its_freeboard() {
+    let world = test_world();
+    let varka = boat_of(&world, "varka");
+    let deck = world.boat_top(&varka);
+    assert!((deck - (SEA_LEVEL + 0.6)).abs() < 1e-4, "deck at {deck}");
+    let state = exploring_at(&world, varka.pos.x, varka.pos.y, 2.0);
+    let (state, _) = hold(&world, state, Vec2::ZERO, Pace::Walk, 1.0);
+    let p = explore(&state).player;
+    assert!(
+        matches!(p.motion, Motion::Grounded { .. }),
+        "{:?}",
+        p.motion
+    );
+    assert!((p.pos.z - deck).abs() < 1e-4, "{}", p.pos);
+}
+
+#[test]
+fn a_swimmer_is_pushed_round_a_hull() {
+    let world = test_world();
+    let varka = boat_of(&world, "varka");
+    let state = exploring_at(&world, 40.0, -14.0, 0.0);
+    let state = map_explore(state, |e| Explore {
+        player: crate::Player {
+            pos: glam::Vec3::new(40.0, -14.0, SWIM_Z),
+            motion: Motion::Swimming,
+            ..e.player
+        },
+        ..e
+    });
+    let (path, _) = trace(&world, state, Vec2::Y, Pace::Run, 4.0);
+    assert!(
+        path.iter()
+            .all(|p| !crate::geom::contains(&varka.footprint, p.pos.xy())),
+        "swam through the hull"
+    );
+}
+
+#[test]
+fn a_hauled_out_boat_stands_on_its_cradle() {
+    let world = test_world();
+    let caique = boat_of(&world, "hauled");
+    assert_eq!(caique.berth, Berth::Ashore);
+    let hull = BoatKind::Caique.hull();
+    let expected = world.land_height(caique.pos) + CRADLE + hull.draft + hull.deck;
+    assert!((world.boat_top(&caique) - expected).abs() < 1e-4);
+    // Too high to vault at a jog: walking into its side stops you.
+    let state = exploring_at(&world, -30.0, 43.0, 0.0);
+    let (state, _) = hold(&world, state, Vec2::Y, Pace::Walk, 3.0);
+    let p = explore(&state).player;
+    assert!(
+        !crate::geom::contains(&caique.footprint, p.pos.xy()),
+        "{}",
+        p.pos
+    );
+}
+
+#[test]
+fn a_roof_terrace_parapet_keeps_a_walker_in_and_a_runner_hops_onto_it() {
+    let world = test_world();
+    let home = world.buildings().find(|b| b.id == 4).expect("house D");
+    assert_eq!(
+        home.parts
+            .iter()
+            .filter(|p| p.kind == RoofPartKind::Parapet)
+            .count(),
+        4
+    );
+    // Walking west across the terrace stops at the parapet's inner face.
+    let state = exploring_at(&world, -38.0, -9.0, 6.0);
+    let (state, _) = hold(&world, state, -Vec2::X, Pace::Walk, 8.0);
+    let p = explore(&state).player;
+    assert!(
+        (p.pos.z - 6.0).abs() < 1e-4,
+        "still on the terrace: {}",
+        p.pos
+    );
+    assert!(
+        p.pos.x > -47.7 + RADIUS - 0.02,
+        "walked through the parapet: {}",
+        p.pos
+    );
+    // Jogging at it, you hop up onto its top.
+    let state = exploring_at(&world, -38.0, -9.0, 6.0);
+    let (path, _) = trace(&world, state, -Vec2::X, Pace::Run, 4.0);
+    assert!(
+        path.iter()
+            .any(|p| matches!(p.motion, Motion::Grounded { .. }) && (p.pos.z - 6.95).abs() < 1e-3),
+        "never stood on the parapet"
+    );
+}
+
+#[test]
+fn a_rooftop_room_is_solid_and_climbed_from_the_terrace() {
+    let world = test_world();
+    assert_eq!(
+        world.roof_under(Vec2::new(-43.0, -4.5), f32::MAX),
+        Some(8.6)
+    );
+    let state = exploring_at(&world, -43.0, -9.0, 6.0);
+    let (path, effects) = trace(&world, state, Vec2::Y, Pace::Sprint, 4.0);
+    assert!(effects.contains(&Effect::StartedClimbing));
+    assert!(
+        path.iter()
+            .any(|p| matches!(p.motion, Motion::Grounded { .. }) && (p.pos.z - 8.6).abs() < 1e-3),
+        "never stood on the studio's roof"
+    );
+}
+
+#[test]
+fn climbing_the_street_wall_of_a_terrace_house_gets_you_onto_the_terrace() {
+    let world = test_world();
+    // Sprint at the south facade (y = -12) from the street.
+    let state = exploring_at(&world, -42.0, -15.0, 0.0);
+    let (path, effects) = trace(&world, state, Vec2::Y, Pace::Sprint, 6.0);
+    assert!(effects.contains(&Effect::StartedClimbing));
+    assert!(
+        path.iter()
+            .any(|p| matches!(p.motion, Motion::Grounded { .. })
+                && (p.pos.z - 6.0).abs() < 1e-3
+                && (-11.7..-2.3).contains(&p.pos.y)),
+        "never stood on the terrace floor"
     );
 }
 
@@ -580,8 +780,8 @@ fn a_long_barrier_is_cut_into_short_pieces() {
         .barrier_pieces()
         .filter(|b| b.kind == BarrierKind::Hedge)
         .collect();
-    // 12 m long, pieces of at most BARRIER_PIECE (6 m): two of them, end to end.
-    assert_eq!(hedge.len(), 2);
+    // 12 m long, pieces of at most BARRIER_PIECE (2 m): six of them, end to end.
+    assert_eq!(hedge.len(), 6);
     let sizes: Vec<Vec2> = hedge
         .iter()
         .map(|b| {
@@ -592,7 +792,7 @@ fn a_long_barrier_is_cut_into_short_pieces() {
     assert!(
         sizes
             .iter()
-            .all(|s| (*s - Vec2::new(1.0, 6.0)).length() < 1e-4),
+            .all(|s| (*s - Vec2::new(1.0, crate::BARRIER_PIECE)).length() < 1e-4),
         "{sizes:?}"
     );
 }
@@ -641,6 +841,8 @@ fn land_cover_is_decoded() {
     assert_eq!(at(20.0, -45.0), Ground::Land(Cover::Wood));
     assert_eq!(at(25.0, 45.0), Ground::Land(Cover::Sand));
     assert_eq!(at(-5.0, 3.0), Ground::Land(Cover::Paved));
+    assert_eq!(at(-48.0, 31.0), Ground::Land(Cover::Courtyard));
+    assert_eq!(at(-44.0, 31.0), Ground::Land(Cover::Garden));
     assert_eq!(at(40.0, 0.0), Ground::Sea);
     assert_eq!(at(400.0, 0.0), Ground::Sea, "off the map");
 }
@@ -896,22 +1098,23 @@ fn parikia_has_its_surveyed_hedges_round_the_start() {
         .filter(|b| b.contact() == Contact::Solid)
         .collect();
     let spawn = world.spawn.pos;
+    let hedges: Vec<_> = solid
+        .iter()
+        .filter(|b| b.kind == BarrierKind::Hedge)
+        .collect();
+    assert!(!hedges.is_empty(), "no hedges");
     assert!(
-        solid.iter().any(|b| b.kind == BarrierKind::Hedge),
-        "no hedges"
-    );
-    assert!(
-        solid
+        hedges
             .iter()
             .all(|b| b.footprint.iter().all(|c| c.distance(spawn) < 150.0)),
-        "a surveyed barrier far from the surveyed area"
+        "a surveyed hedge far from the surveyed area"
     );
     // The player does not start inside one, and nothing parked or planted stands in one.
     assert!(
         solid
             .iter()
             .all(|b| !crate::geom::contains(&b.footprint, spawn)),
-        "spawn inside a hedge"
+        "spawn inside a hedge or wall"
     );
     world.vehicles().for_each(|v| {
         assert!(
@@ -922,6 +1125,261 @@ fn parikia_has_its_surveyed_hedges_round_the_start() {
             v.id
         );
     });
+}
+
+/// Every mapped and surveyed path of the real world as (centre line, half width). Core has no
+/// paths (the client draws them), so the tests read them from world.json.
+fn real_paths() -> Vec<(Vec<Vec2>, f32)> {
+    let world: Value = serde_json::from_str(WORLD_JSON).expect("world parses");
+    world["paths"]
+        .as_array()
+        .expect("paths")
+        .iter()
+        .map(|p| {
+            let points = p["points"]
+                .as_array()
+                .expect("points")
+                .iter()
+                .map(point)
+                .collect();
+            let half = p["width"].as_f64().expect("width") as f32 / 2.0;
+            (points, half)
+        })
+        .collect()
+}
+
+fn segment_distance(p: Vec2, a: Vec2, b: Vec2) -> f32 {
+    let ab = b - a;
+    let t = ((p - a).dot(ab) / ab.length_squared().max(1e-9)).clamp(0.0, 1.0);
+    p.distance(a + ab * t)
+}
+
+/// Distance between a segment and a convex polygon: 0 where they touch or overlap.
+fn segment_polygon_distance(a: Vec2, b: Vec2, poly: &[Vec2]) -> f32 {
+    let crosses = |p: Vec2, q: Vec2| {
+        let side = |o: Vec2, d: Vec2, x: Vec2| d.perp_dot(x - o);
+        let (d1, d2) = (side(a, b - a, p), side(a, b - a, q));
+        let (d3, d4) = (side(p, q - p, a), side(p, q - p, b));
+        d1 * d2 < 0.0 && d3 * d4 < 0.0
+    };
+    let edges = || {
+        poly.iter()
+            .zip(poly.iter().cycle().skip(1))
+            .take(poly.len())
+    };
+    if crate::geom::contains(poly, a) || edges().any(|(&p, &q)| crosses(p, q)) {
+        return 0.0;
+    }
+    edges()
+        .map(|(&p, &q)| {
+            segment_distance(p, a, b)
+                .min(segment_distance(a, p, q))
+                .min(segment_distance(b, p, q))
+        })
+        .fold(f32::MAX, f32::min)
+}
+
+/// A path segment: its ends and half its width.
+type Segment = (Vec2, Vec2, f32);
+
+#[test]
+fn parikia_keeps_walls_and_hedges_off_its_streets() {
+    // The converter clips every wall, hedge and kerb at the edge of a road, street, lane or
+    // steps (no hedge stands in the street any more), so none reaches into a path's surface.
+    let world = real_world();
+    let paths = real_paths();
+    // Path segments bucketed by 16 m cell, so each piece only meets the segments around it.
+    let bucket = |p: Vec2| ((p.x / 16.0).floor() as i32, (p.y / 16.0).floor() as i32);
+    let segments: BTreeMap<(i32, i32), Vec<Segment>> = paths
+        .iter()
+        .flat_map(|(points, half)| points.windows(2).map(move |w| (w[0], w[1], *half)))
+        .fold(BTreeMap::new(), |mut acc, (a, b, half)| {
+            let reach = Vec2::splat(half + 2.0);
+            let (lo, hi) = (bucket(a.min(b) - reach), bucket(a.max(b) + reach));
+            (lo.0..=hi.0)
+                .flat_map(|i| (lo.1..=hi.1).map(move |j| (i, j)))
+                .for_each(|k| acc.entry(k).or_insert_with(Vec::new).push((a, b, half)));
+            acc
+        });
+    let pieces: Vec<_> = world.barrier_pieces().collect();
+    assert!(pieces.len() > 50, "{} barrier pieces", pieces.len());
+    let on_street: Vec<Vec2> = pieces
+        .iter()
+        .filter(|piece| {
+            segments.get(&bucket(piece.centre)).is_some_and(|near| {
+                near.iter().any(|&(a, b, half)| {
+                    segment_polygon_distance(a, b, &piece.footprint) < half - 0.05
+                })
+            })
+        })
+        .map(|piece| piece.centre)
+        .collect();
+    assert!(
+        on_street.is_empty(),
+        "barriers on a street at {on_street:?}"
+    );
+}
+
+#[test]
+fn every_public_lane_stays_walkable_from_the_start() {
+    // A 1 m grid over the 600 m around the start: cells on a path's surface. Walls, hedges and
+    // kerbs must not take a single one of them, and the lanes reachable from the start on foot
+    // are the same with the barriers as without them.
+    let world = real_world();
+    let spawn = world.spawn.pos;
+    let (size, origin) = (600_usize, spawn - Vec2::splat(300.0));
+    let centre = |i: usize, j: usize| origin + Vec2::new(i as f32 + 0.5, j as f32 + 0.5);
+    let lane = real_paths()
+        .iter()
+        .fold(vec![false; size * size], |acc, (points, half)| {
+            points.windows(2).fold(acc, |mut acc, w| {
+                let (lo, hi) = (
+                    w[0].min(w[1]) - *half - origin,
+                    w[0].max(w[1]) + *half - origin,
+                );
+                let range =
+                    |a: f32, b: f32| (a.max(0.0) as usize)..((b.max(0.0) as usize + 1).min(size));
+                range(lo.y, hi.y).for_each(|j| {
+                    range(lo.x, hi.x).for_each(|i| {
+                        if segment_distance(centre(i, j), w[0], w[1]) <= *half {
+                            acc[j * size + i] = true;
+                        }
+                    });
+                });
+                acc
+            })
+        });
+    let in_building = |p: Vec2| {
+        world
+            .buildings_near(p)
+            .any(|b| crate::geom::contains(&b.footprint, p))
+    };
+    let in_barrier = |p: Vec2| {
+        world
+            .barriers_near(p)
+            .any(|b| crate::geom::contains(&b.footprint, p))
+    };
+    let open: Vec<bool> = (0..size * size)
+        .map(|k| lane[k] && !in_building(centre(k % size, k / size)))
+        .collect();
+    let taken: Vec<Vec2> = (0..size * size)
+        .filter(|&k| open[k] && in_barrier(centre(k % size, k / size)))
+        .map(|k| centre(k % size, k / size))
+        .collect();
+    assert!(
+        taken.is_empty(),
+        "a wall or hedge stands on a lane at {taken:?}"
+    );
+    // Flood the open lane cells from the cell nearest the start.
+    let start = (0..size * size)
+        .filter(|&k| open[k])
+        .min_by(|&a, &b| {
+            let d = |k: usize| centre(k % size, k / size).distance(spawn);
+            d(a).total_cmp(&d(b))
+        })
+        .expect("a lane near the start");
+    let reach = |blocked: &dyn Fn(usize) -> bool| -> usize {
+        let mut seen = vec![false; size * size];
+        let mut stack = vec![start];
+        let mut count = 0;
+        while let Some(k) = stack.pop() {
+            if seen[k] || !open[k] || blocked(k) {
+                continue;
+            }
+            seen[k] = true;
+            count += 1;
+            let (i, j) = (k % size, k / size);
+            stack.extend(
+                [
+                    (i > 0).then(|| k - 1),
+                    (i + 1 < size).then(|| k + 1),
+                    (j > 0).then(|| k - size),
+                    (j + 1 < size).then(|| k + size),
+                ]
+                .into_iter()
+                .flatten(),
+            );
+        }
+        count
+    };
+    let without = reach(&|_| false);
+    let with = reach(&|k| in_barrier(centre(k % size, k / size)));
+    let lanes = open.iter().filter(|&&o| o).count();
+    assert_eq!(with, without, "barriers cut lanes off");
+    assert!(
+        without as f32 > 0.85 * lanes as f32,
+        "only {without} of {lanes} lane cells reachable from the start"
+    );
+}
+
+#[test]
+fn parikia_has_walled_yards_and_gardens_between_its_houses() {
+    let world = real_world();
+    let spawn = world.spawn.pos;
+    let cells: Vec<Ground> = (0..150)
+        .flat_map(|i| (0..150).map(move |j| (i, j)))
+        .map(|(i, j)| world.ground_at(spawn + Vec2::new(i as f32, j as f32) * 2.0 - 150.0))
+        .collect();
+    let count = |c: Cover| cells.iter().filter(|&&g| g == Ground::Land(c)).count();
+    assert!(
+        count(Cover::Courtyard) > 200,
+        "{} courtyard cells",
+        count(Cover::Courtyard)
+    );
+    assert!(
+        count(Cover::Garden) > 200,
+        "{} garden cells",
+        count(Cover::Garden)
+    );
+    let walls = world
+        .barrier_pieces()
+        .filter(|b| b.kind == BarrierKind::Wall && b.centre.distance(spawn) < 150.0)
+        .count();
+    assert!(walls > 100, "{walls} pieces of yard wall near the start");
+    // Along Αλκίμαχου from the harbour road on the home side: the Trata building (OSM 1474966083,
+    // two units) and the stub (OSM 1474966084), both one storey, then the home. OSM has them on
+    // layer -1, which once left them out.
+    let height_at = |p: Vec2| {
+        world
+            .buildings_near(p)
+            .find(|b| crate::geom::contains(&b.footprint, p))
+            .map(|b| b.top - world.land_height(p))
+    };
+    let wrong: Vec<String> = [
+        ("Trata, NW unit", Vec2::new(369.3, 203.0)),
+        ("Trata, SE unit", Vec2::new(374.9, 197.3)),
+        ("the stub", Vec2::new(384.0, 186.0)),
+    ]
+    .into_iter()
+    .filter_map(|(name, p)| match height_at(p) {
+        Some(h) if (2.5..5.0).contains(&h) => None,
+        Some(h) => Some(format!("{name} is {h} m tall, not one storey")),
+        None => Some(format!("{name} at {p} is missing")),
+    })
+    .collect();
+    assert!(wrong.is_empty(), "{wrong:?}");
+    // The home's front door opens straight onto the street: no wall, hedge or yard in front of
+    // its facade (from (387.7, 175.8) to (397.3, 166.6), the street to the south-west; the corners
+    // are left out, the 2 m terrain cells there reach into the side passages).
+    let (a, b) = (Vec2::new(387.7, 175.8), Vec2::new(397.3, 166.6));
+    let out = Vec2::new(-(b - a).y, (b - a).x).normalize() * -1.0;
+    let front: Vec<Vec2> = (1..20)
+        .flat_map(|i| {
+            (0..=6).map(move |k| a + (b - a) * (i as f32 / 20.0) + out * (k as f32 * 0.5))
+        })
+        .collect();
+    assert!(
+        front.iter().all(|&p| !matches!(
+            world.ground_at(p),
+            Ground::Land(Cover::Courtyard | Cover::Garden)
+        )),
+        "a yard in front of the home"
+    );
+    let in_front = world
+        .barrier_pieces()
+        .filter(|w| front.iter().any(|&p| w.centre.distance(p) < 1.0))
+        .count();
+    assert_eq!(in_front, 0, "walls or hedges in front of the home");
 }
 
 #[test]
@@ -942,6 +1400,8 @@ fn parikia_has_every_kind_of_ground() {
         Cover::Wood,
         Cover::Rock,
         Cover::Dirt,
+        Cover::Courtyard,
+        Cover::Garden,
     ]
     .into_iter()
     // The unpaved lots are a few hundred square metres in a town of square kilometres.
@@ -1080,6 +1540,11 @@ fn split_world(text: &str) -> (String, BTreeMap<ChunkId, String>) {
                 .into_iter()
                 .map(|v| (ChunkId::of(point(&v["pos"])), ("vehicles", v))),
         )
+        .chain(
+            list("boats")
+                .into_iter()
+                .map(|v| (ChunkId::of(point(&v["pos"])), ("boats", v))),
+        )
         .chain(list("barriers").into_iter().map(|b| {
             let points: Vec<Vec2> = b["points"]
                 .as_array()
@@ -1094,7 +1559,7 @@ fn split_world(text: &str) -> (String, BTreeMap<ChunkId, String>) {
             BTreeMap::<ChunkId, Value>::new(),
             |mut tiles, (id, (key, item))| {
                 let chunk = tiles.entry(id).or_insert_with(
-                    || json!({ "buildings": [], "trees": [], "vehicles": [], "barriers": [] }),
+                    || json!({ "buildings": [], "trees": [], "vehicles": [], "barriers": [], "boats": [] }),
                 );
                 chunk[key].as_array_mut().expect("list").push(item);
                 tiles
@@ -1104,7 +1569,12 @@ fn split_world(text: &str) -> (String, BTreeMap<ChunkId, String>) {
         .as_object()
         .expect("object")
         .iter()
-        .filter(|(k, _)| !matches!(k.as_str(), "buildings" | "trees" | "vehicles" | "barriers"))
+        .filter(|(k, _)| {
+            !matches!(
+                k.as_str(),
+                "buildings" | "trees" | "vehicles" | "barriers" | "boats"
+            )
+        })
         .map(|(k, v)| (k.clone(), v.clone()))
         .collect::<serde_json::Map<_, _>>();
     (
@@ -1193,6 +1663,19 @@ fn a_streamed_world_answers_like_the_whole_one() {
                         b.contact() == Contact::Solid && crate::geom::contains(&b.footprint, p)
                     })
                     .map(|b| whole.barrier_top(b)),
+            )
+            .chain(
+                whole
+                    .boats()
+                    .filter(|b| crate::geom::contains(&b.footprint, p))
+                    .map(|b| whole.boat_top(b)),
+            )
+            .chain(
+                whole
+                    .buildings()
+                    .flat_map(|b| b.parts.iter())
+                    .filter(|r| crate::geom::contains(&r.footprint, p))
+                    .map(|r| r.top),
             )
             .reduce(f32::max);
         assert_eq!(whole.roof_under(p, f32::MAX), every, "roof at {p}");
@@ -1350,4 +1833,191 @@ fn start_state(world: &World) -> State {
         phase: Phase::Exploring(start(world)),
         ..init(5)
     }
+}
+
+// --- harbours, the Norfolk pine and the home (real data) -----------------------------------------
+
+/// Whether two boat outlines overlap: a corner of one inside the other, or crossing edges.
+fn hulls_overlap(a: &[Vec2], b: &[Vec2]) -> bool {
+    let cross = |p: Vec2, q: Vec2, r: Vec2| (q - p).perp_dot(r - p);
+    let crossing = crate::geom::edges(a).any(|(p, q)| {
+        crate::geom::edges(b).any(|(r, s)| {
+            cross(p, q, r) * cross(p, q, s) < 0.0 && cross(r, s, p) * cross(r, s, q) < 0.0
+        })
+    });
+    crossing
+        || a.iter().any(|&p| crate::geom::contains(b, p))
+        || b.iter().any(|&p| crate::geom::contains(a, p))
+}
+
+#[test]
+fn parikia_moors_its_boats_in_open_water_clear_of_each_other() {
+    let world = real_world();
+    let boats: Vec<_> = world.boats().collect();
+    let afloat: Vec<_> = boats.iter().filter(|b| b.berth == Berth::Afloat).collect();
+    assert!(afloat.len() > 80, "{} boats afloat", afloat.len());
+    let in_box = |x0: f32, y0: f32, x1: f32, y1: f32| {
+        afloat
+            .iter()
+            .filter(|b| (x0..x1).contains(&b.pos.x) && (y0..y1).contains(&b.pos.y))
+            .count()
+    };
+    // The fishing harbour (mole, land quay, west quay and head), the quay off Αλκίμαχου, the marina.
+    assert!(in_box(240.0, 195.0, 340.0, 275.0) >= 35, "fishing harbour");
+    assert!(in_box(340.0, 250.0, 375.0, 280.0) >= 6, "off Αλκίμαχου");
+    assert!(in_box(95.0, 125.0, 215.0, 245.0) >= 40, "marina");
+    for b in &afloat {
+        b.footprint.iter().chain([&b.pos]).for_each(|&p| {
+            assert_eq!(
+                world.ground_at(p),
+                Ground::Sea,
+                "{} touches land or a pier at {p}",
+                b.id
+            );
+        });
+        assert!(
+            (world.roof_under(b.pos, f32::MAX).unwrap_or(f32::MIN) - world.boat_top(b)).abs()
+                < 1e-4,
+            "{} deck",
+            b.id
+        );
+        // About a metre for a boat of its kind's length; a big excursion boat stands higher.
+        let freeboard = (world.boat_top(b) - SEA_LEVEL) / b.scale();
+        assert!(
+            (0.5..1.4).contains(&freeboard),
+            "{} freeboard {freeboard}",
+            b.id
+        );
+    }
+    let overlaps: Vec<_> = boats
+        .iter()
+        .enumerate()
+        .flat_map(|(i, a)| boats[i + 1..].iter().map(move |b| (a, b)))
+        .filter(|(a, b)| a.pos.distance(b.pos) < 30.0 && hulls_overlap(&a.footprint, &b.footprint))
+        .map(|(a, b)| (a.id.clone(), b.id.clone()))
+        .collect();
+    assert!(overlaps.is_empty(), "overlapping hulls: {overlaps:?}");
+    // The hauled-out caique stands on its cradle on dry land, clear of the houses.
+    let ashore: Vec<_> = boats.iter().filter(|b| b.berth == Berth::Ashore).collect();
+    assert!(!ashore.is_empty(), "no boat hauled out");
+    for b in &ashore {
+        b.footprint.iter().for_each(|&p| {
+            assert!(
+                !matches!(world.ground_at(p), Ground::Sea | Ground::Pier),
+                "{} in the water",
+                b.id
+            );
+            assert!(
+                !world
+                    .buildings_near(p)
+                    .any(|h| crate::geom::contains(&h.footprint, p)),
+                "{} in a house",
+                b.id
+            );
+        });
+        assert!(world.boat_top(b) > world.land_height(b.pos) + CRADLE);
+    }
+}
+
+#[test]
+fn parikia_has_its_fishing_harbour_mole_at_quay_level() {
+    let world = real_world();
+    // Along the mole (262,227)→(323,274), a few metres in from the rock bank on the basin side.
+    let along = (Vec2::new(323.0, 274.0) - Vec2::new(262.0, 227.0)).normalize();
+    let inward = -along.perp();
+    let off: Vec<_> = [0.2, 0.4, 0.6, 0.8]
+        .iter()
+        .map(|t| Vec2::new(262.0, 227.0).lerp(Vec2::new(323.0, 274.0), *t) + inward * 4.0)
+        .filter(|&p| {
+            world.ground_at(p) != Ground::Pier || (world.land_height(p) - QUAY_LEVEL).abs() > 0.15
+        })
+        .map(|p| (p, world.ground_at(p), world.land_height(p)))
+        .collect();
+    assert!(
+        off.is_empty(),
+        "mole deck missing or off quay level: {off:?}"
+    );
+}
+
+#[test]
+fn parikia_has_its_norfolk_pine_standing_clear() {
+    let world = real_world();
+    let pines: Vec<_> = world
+        .trees()
+        .filter(|t| t.kind == TreeKind::Araucaria)
+        .collect();
+    assert_eq!(pines.len(), 1, "one surveyed Norfolk Island pine");
+    let pine = pines[0];
+    assert!(
+        pine.pos.distance(Vec2::new(357.0, 193.5)) < 0.5,
+        "at {}",
+        pine.pos
+    );
+    assert!((0.3..0.4).contains(&pine.trunk), "trunk {}", pine.trunk);
+    let crowded: Vec<_> = world
+        .trees()
+        .filter(|t| t.kind != TreeKind::Araucaria && t.pos.distance(pine.pos) < 3.0)
+        .map(|t| (t.kind, t.pos))
+        .collect();
+    assert!(crowded.is_empty(), "trees under the pine: {crowded:?}");
+    // Its trunk is solid like any tree's: a walker is stopped at it.
+    let state = exploring_at(
+        &world,
+        pine.pos.x - 3.0,
+        pine.pos.y,
+        world.land_height(pine.pos - Vec2::X * 3.0),
+    );
+    let (end, _) = hold(&world, state, Vec2::X, Pace::Walk, 3.0);
+    let x = match &end.phase {
+        Phase::Exploring(e) => e.player.pos.x,
+        Phase::Title => f32::MAX,
+    };
+    assert!(
+        x < pine.pos.x - pine.trunk,
+        "walked through the trunk to x {x}"
+    );
+}
+
+#[test]
+fn parikia_has_the_home_with_its_roof_terrace() {
+    let world = real_world();
+    let home = world
+        .buildings()
+        .find(|b| b.id == 1_474_966_089)
+        .expect("the home, OSM 1474966089");
+    let parapets: Vec<_> = home
+        .parts
+        .iter()
+        .filter(|p| p.kind == RoofPartKind::Parapet)
+        .collect();
+    let rooms: Vec<_> = home
+        .parts
+        .iter()
+        .filter(|p| p.kind == RoofPartKind::Rooftop)
+        .collect();
+    assert!(parapets.len() >= 4, "{} parapet walls", parapets.len());
+    assert!(rooms.len() >= 2, "{} rooftop rooms and stacks", rooms.len());
+    for p in &parapets {
+        let h = p.top - home.top;
+        assert!((0.9..1.1).contains(&h), "parapet {h} m");
+    }
+    // The terrace is about 6.5 m above the street at the door (the spawn is in the street outside).
+    let street = world.land_height(world.spawn.pos);
+    assert!(
+        (5.8..7.2).contains(&(home.top - street)),
+        "terrace {} m above the street",
+        home.top - street
+    );
+    // The studio stands at least 2.5 m above the terrace, which surrounds it.
+    let studio = rooms
+        .iter()
+        .filter(|r| {
+            crate::geom::bounds(&r.footprint)
+                .1
+                .distance(crate::geom::bounds(&r.footprint).0)
+                > 3.0
+        })
+        .map(|r| r.top - home.top)
+        .fold(0.0_f32, f32::max);
+    assert!((2.5..3.0).contains(&studio), "studio {studio} m");
 }

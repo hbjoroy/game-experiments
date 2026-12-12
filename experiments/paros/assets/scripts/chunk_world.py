@@ -58,13 +58,15 @@ def compact(value) -> str:
 
 # What a tile file holds; everything else in world.json goes to base.json. Trees and parked
 # vehicles belong to the tile of their position, buildings and barriers to that of their anchor.
-CHUNK_KEYS = ("buildings", "trees", "vehicles", "barriers")
+# Moored boats and shopfronts belong to the tile of their position, covered terraces to that of the
+# mean of their outline.
+CHUNK_KEYS = ("buildings", "trees", "vehicles", "barriers", "boats", "shopfronts", "terraces")
 # Keys a tile file leaves out when it has none (older readers know only buildings and trees).
-OPTIONAL_KEYS = ("vehicles", "barriers")
+OPTIONAL_KEYS = ("vehicles", "barriers", "boats", "shopfronts", "terraces")
 
 
 def chunks(world: dict) -> dict[tuple[int, int], dict]:
-    """Tile -> {"buildings", "trees", "vehicles", "barriers"}, each list in world.json's relative
+    """Tile -> {"buildings", "trees", "vehicles", "barriers", "boats", "shopfronts", "terraces"}, each list in world.json's relative
     order (a stable sort by tile keeps it). An optional key whose list would be empty is left out
     (readers default it)."""
     tagged = (
@@ -72,6 +74,9 @@ def chunks(world: dict) -> dict[tuple[int, int], dict]:
         + [(tile_of(*t["pos"]), "trees", t) for t in world.get("trees", [])]
         + [(tile_of(*v["pos"]), "vehicles", v) for v in world.get("vehicles", [])]
         + [(tile_of(*barrier_anchor(w)), "barriers", w) for w in world.get("barriers", [])]
+        + [(tile_of(*b["pos"]), "boats", b) for b in world.get("boats", [])]
+        + [(tile_of(*s["pos"]), "shopfronts", s) for s in world.get("shopfronts", [])]
+        + [(tile_of(*anchor({"footprint": t["polygon"]})), "terraces", t) for t in world.get("terraces", [])]
     )
     by_tile = sorted(tagged, key=lambda item: item[0])
     return {

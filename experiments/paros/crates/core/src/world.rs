@@ -2,7 +2,8 @@
 //!
 //! Built from `assets/export/world.json` (generated from OpenStreetMap by
 //! `assets/scripts/osm_to_world.py`) or streamed: `base.json` first, then buildings, trees,
-//! parked vehicles and surveyed walls, hedges and kerbs in 128 m chunks as the player nears them (see `docs/streaming.md`). The rules never change it;
+//! parked vehicles, moored boats and surveyed walls, hedges and kerbs in 128 m chunks as the
+//! player nears them (see `docs/streaming.md`). The rules never change it;
 //! the shell swaps chunks in and out with [`World::with_chunk`] and [`World::without_chunk`].
 //! Coordinates are metres: `x` east, `y` north, `z` up, origin near the harbour.
 
@@ -21,7 +22,7 @@ pub const SEA_LEVEL: f32 = 0.0;
 /// least this high (beach sand and armour stone run lower, into the water) and lays every pier
 /// deck at it; the client draws piers there (`QUAY_LEVEL` in `osm_to_world.py`, `PIER_TOP` in
 /// `web/src/types.ts`).
-pub const QUAY_LEVEL: f32 = 1.2;
+pub const QUAY_LEVEL: f32 = 0.8;
 /// Side of a streaming tile (metres).
 pub const TILE: f32 = 128.0;
 const INDEX_CELL: f32 = 16.0;
@@ -69,7 +70,7 @@ pub enum Ground {
 }
 
 /// What covers open land: from OpenStreetMap where it is tagged, inferred elsewhere
-/// (paved near buildings, scrub beyond).
+/// (paved near streets, yards and gardens inside blocks of houses, scrub beyond).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Cover {
     /// Town ground: squares, lanes, yards, car parks.
@@ -86,6 +87,10 @@ pub enum Cover {
     Rock,
     /// Bare earth and gravel: the unpaved lots used as car parks.
     Dirt,
+    /// A private paved yard or patio between houses, behind a low wall: pale flags or render.
+    Courtyard,
+    /// A private garden between houses, behind a low wall: soil, shrubs, small trees.
+    Garden,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -105,6 +110,37 @@ pub struct Building {
     pub footprint: Vec<Vec2>,
     pub min: Vec2,
     pub max: Vec2,
+    /// Solids standing on the roof of a hand-described building (empty for the rest): a roof
+    /// terrace's parapet, a rooftop room. Each lies inside the footprint.
+    pub parts: Vec<RoofPart>,
+}
+
+/// What stands on a hand-described roof (`detail` in a survey file, see `docs/spawn-area.md`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum RoofPartKind {
+    /// A solid rendered parapet round a roof terrace: too high to step over, low enough to
+    /// hop onto at a jog.
+    Parapet,
+    /// A room on the roof (a studio, the stair's exit): climbed like a small house.
+    Rooftop,
+}
+
+/// A solid on a roof: an absolute top over a footprint inside the building's.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct RoofPart {
+    pub kind: RoofPartKind,
+    /// Absolute height of its top (metres above sea level).
+    pub top: f32,
+    pub footprint: Vec<Vec2>,
+}
+
+impl<'a> From<&'a RoofPart> for Solid<'a> {
+    fn from(p: &'a RoofPart) -> Solid<'a> {
+        Solid {
+            footprint: &p.footprint,
+            top: p.top,
+        }
+    }
 }
 
 /// Something solid with a flat top: a building's roof or a parked vehicle's roof. The movement
@@ -226,8 +262,9 @@ impl BarrierKind {
 }
 
 /// Longest piece a barrier is cut into, metres: each piece's top follows the ground at its own
-/// centre, so a long hedge steps down a slope instead of floating over its low end.
-pub const BARRIER_PIECE: f32 = 6.0;
+/// centre, so a long hedge or wall follows a slope in steps too small to see (the client draws
+/// the top as one smooth line through the piece centres).
+pub const BARRIER_PIECE: f32 = 2.0;
 
 /// A straight piece of a surveyed barrier: an oriented rectangle standing on the ground.
 #[derive(Debug, Clone, PartialEq)]
@@ -279,6 +316,154 @@ fn barrier_pieces(b: &BarrierFile) -> Result<Vec<BarrierPiece>, WorldError> {
         .ok_or_else(|| WorldError::Barrier(b.id.clone()))
 }
 
+/// A boat in the harbour (`assets/scripts/blender_boats.py` models each kind; the converter
+/// moors them from the imagery survey of every harbour row).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum BoatKind {
+    /// Varka: a small open fishing boat with an outboard, 4.5–6.5 m.
+    Varka,
+    /// Caique (trechantiri): double-ended, raised stem, small wheelhouse aft, 6–12 m.
+    Caique,
+    /// A rigid inflatable or small sport boat with a console and an outboard.
+    Rib,
+    /// A sailing yacht with its mast up and sails furled.
+    Yacht,
+    /// A motor cruiser or day-trip boat with a cabin and a flybridge.
+    Cruiser,
+}
+
+/// Where a boat lies.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Berth {
+    /// Moored or at anchor, floating at sea level.
+    Afloat,
+    /// Hauled out, on a cradle on the ground.
+    Ashore,
+}
+
+/// A hull's proportions at a boat kind's reference length (metres). The deck is the top of the
+/// gunwale above the waterline (freeboard); the draft is how deep the hull reaches below it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct HullShape {
+    pub length: f32,
+    pub beam: f32,
+    pub deck: f32,
+    pub draft: f32,
+    /// Half-width of the stern as a share of the half-beam: a pointed stern is narrow, a
+    /// transom wide.
+    pub stern: f32,
+}
+
+/// Height of a cradle's keel blocks under a hauled-out hull.
+pub const CRADLE: f32 = 0.45;
+
+impl BoatKind {
+    /// The hull at its reference length; a boat of another length is this shape scaled. The
+    /// models in `assets/scripts/blender_boats.py` (`HULL`) and the converter (`BOAT_HULL` in
+    /// `osm_to_world.py`) repeat these: change all three.
+    pub const fn hull(self) -> HullShape {
+        match self {
+            BoatKind::Varka => HullShape {
+                length: 5.5,
+                beam: 2.0,
+                deck: 0.6,
+                draft: 0.4,
+                stern: 0.55,
+            },
+            BoatKind::Caique => HullShape {
+                length: 9.0,
+                beam: 3.0,
+                deck: 0.85,
+                draft: 1.0,
+                stern: 0.3,
+            },
+            BoatKind::Rib => HullShape {
+                length: 6.0,
+                beam: 2.4,
+                deck: 0.65,
+                draft: 0.35,
+                stern: 0.9,
+            },
+            BoatKind::Yacht => HullShape {
+                length: 13.0,
+                beam: 4.0,
+                deck: 1.1,
+                draft: 2.0,
+                stern: 0.85,
+            },
+            BoatKind::Cruiser => HullShape {
+                length: 11.0,
+                beam: 3.6,
+                deck: 1.3,
+                draft: 0.9,
+                stern: 0.9,
+            },
+        }
+    }
+}
+
+/// A boat: solid like a parked vehicle, its footprint the hull's outline at the deck, so you
+/// can drop onto its deck from the quay and stand there; a swimmer is pushed round it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Boat {
+    /// Stable across rebuilds (the renderer hashes it for colours).
+    pub id: String,
+    pub kind: BoatKind,
+    pub berth: Berth,
+    /// Middle of the hull.
+    pub pos: Vec2,
+    /// Direction of the bow, radians counter-clockwise from east.
+    pub heading: f32,
+    /// Overall length; beam, freeboard and draft scale with it from [`BoatKind::hull`].
+    pub length: f32,
+    /// Outline at the deck, counter-clockwise from the bow.
+    pub footprint: [Vec2; 7],
+}
+
+impl Boat {
+    pub fn new(
+        id: String,
+        kind: BoatKind,
+        berth: Berth,
+        pos: Vec2,
+        heading: f32,
+        length: f32,
+    ) -> Boat {
+        let hull = kind.hull();
+        let half_beam = hull.beam * length / hull.length / 2.0;
+        let along = Vec2::from_angle(heading);
+        let left = along.perp();
+        let at = |x: f32, y: f32| pos + along * (x * length) + left * (y * half_beam);
+        Boat {
+            id,
+            kind,
+            berth,
+            pos,
+            heading,
+            length,
+            footprint: [
+                at(0.5, 0.0),
+                at(0.28, 0.82),
+                at(-0.08, 1.0),
+                at(-0.5, hull.stern),
+                at(-0.5, -hull.stern),
+                at(-0.08, -1.0),
+                at(0.28, -0.82),
+            ],
+        }
+    }
+
+    /// How much the reference hull is scaled.
+    pub fn scale(&self) -> f32 {
+        self.length / self.kind.hull().length
+    }
+
+    /// Axis-aligned bounds of the footprint: `(min, max)`.
+    pub fn bounds(&self) -> (Vec2, Vec2) {
+        geom::bounds(&self.footprint)
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum TreeKind {
     /// Aleppo pine: tall trunk, umbrella crown.
@@ -292,6 +477,10 @@ pub enum TreeKind {
     /// A big broadleaf shade tree over a terrace or a courtyard (surveyed; species not known): a
     /// stout trunk forking at head height under a wide, dense crown.
     Broadleaf,
+    /// Norfolk Island pine (*Araucaria heterophylla*): a straight trunk under tiers of level
+    /// branch whorls, a tall green spire (the landmark by the harbour road, surveyed with its
+    /// height). Its lowest branches are about 4 m up.
+    Araucaria,
 }
 
 /// A tree you bump into: its trunk is a solid circle up to `TRUNK_HEIGHT` above the ground.
@@ -313,6 +502,7 @@ impl Tree {
             TreeKind::Palm => 6.0,
             TreeKind::Tamarisk => 1.5,
             TreeKind::Broadleaf => 2.6,
+            TreeKind::Araucaria => 4.0,
         }
     }
 }
@@ -416,7 +606,7 @@ impl fmt::Display for ChunkId {
     }
 }
 
-/// The buildings, trees, parked vehicles and barrier pieces anchored in one tile, with their
+/// The buildings, trees, parked vehicles, boats and barrier pieces anchored in one tile, with their
 /// spatial indexes.
 /// Parse one with [`Chunk::from_json`]; [`World::with_chunk`] does both steps at once.
 #[derive(Debug, Clone, PartialEq)]
@@ -425,10 +615,12 @@ pub struct Chunk {
     trees: Vec<Tree>,
     vehicles: Vec<Vehicle>,
     barriers: Vec<BarrierPiece>,
+    boats: Vec<Boat>,
     index: Index,
     tree_index: Index,
     vehicle_index: Index,
     barrier_index: Index,
+    boat_index: Index,
 }
 
 /// An empty streamed world with no land: only a placeholder for `std::mem::take` in shells.
@@ -497,6 +689,7 @@ struct WorldFile {
     trees: Option<Vec<Tree>>,
     vehicles: Option<Vec<VehicleFile>>,
     barriers: Option<Vec<BarrierFile>>,
+    boats: Option<Vec<BoatFile>>,
     places: Vec<Place>,
     people: Vec<Person>,
     spawn: Spawn,
@@ -513,6 +706,8 @@ struct ChunkFile {
     vehicles: Vec<VehicleFile>,
     #[serde(default)]
     barriers: Vec<BarrierFile>,
+    #[serde(default)]
+    boats: Vec<BoatFile>,
 }
 
 /// A surveyed barrier: its centre line, as drawn on the aerial imagery. Anchored (for its tile)
@@ -536,6 +731,22 @@ struct VehicleFile {
 impl From<VehicleFile> for Vehicle {
     fn from(v: VehicleFile) -> Vehicle {
         Vehicle::new(v.id, v.kind, v.pos, v.heading)
+    }
+}
+
+#[derive(Deserialize)]
+struct BoatFile {
+    id: String,
+    kind: BoatKind,
+    berth: Berth,
+    pos: Vec2,
+    heading: f32,
+    length: f32,
+}
+
+impl From<BoatFile> for Boat {
+    fn from(b: BoatFile) -> Boat {
+        Boat::new(b.id, b.kind, b.berth, b.pos, b.heading, b.length)
     }
 }
 
@@ -573,6 +784,8 @@ struct BuildingFile {
     kind: BuildingKind,
     top: f32,
     footprint: Vec<Vec2>,
+    #[serde(default)]
+    parts: Vec<RoofPart>,
 }
 
 impl World {
@@ -595,9 +808,15 @@ impl World {
             })
             .collect::<Result<Vec<_>, _>>()?;
         let elevation = decode_elevation(&file.elevation)?;
-        let (extent, chunks) = match (file.buildings, file.trees, file.vehicles, file.barriers) {
-            (None, None, None, None) => (Extent::Streamed, BTreeMap::new()),
-            (buildings, trees, vehicles, barriers) => (
+        let (extent, chunks) = match (
+            file.buildings,
+            file.trees,
+            file.vehicles,
+            file.barriers,
+            file.boats,
+        ) {
+            (None, None, None, None, None) => (Extent::Streamed, BTreeMap::new()),
+            (buildings, trees, vehicles, barriers, boats) => (
                 Extent::Whole,
                 distribute(
                     decode_buildings(buildings.unwrap_or_default())?,
@@ -608,6 +827,11 @@ impl World {
                         .map(Vehicle::from)
                         .collect(),
                     decode_barriers(&barriers.unwrap_or_default())?,
+                    boats
+                        .unwrap_or_default()
+                        .into_iter()
+                        .map(Boat::from)
+                        .collect(),
                 ),
             ),
         };
@@ -682,6 +906,33 @@ impl World {
     /// Every loaded piece of a surveyed wall, hedge or kerb, chunk by chunk.
     pub fn barrier_pieces(&self) -> impl Iterator<Item = &BarrierPiece> {
         self.chunks.values().flat_map(|c| c.barriers.iter())
+    }
+
+    /// Every loaded boat, chunk by chunk.
+    pub fn boats(&self) -> impl Iterator<Item = &Boat> {
+        self.chunks.values().flat_map(|c| c.boats.iter())
+    }
+
+    /// Boats whose hulls could be within reach of `p`.
+    pub fn boats_near(&self, p: Vec2) -> impl Iterator<Item = &Boat> {
+        self.chunks_around(p).flat_map(move |c| {
+            c.boat_index
+                .bucket(p)
+                .into_iter()
+                .flatten()
+                .filter_map(|&i| c.boats.get(i))
+        })
+    }
+
+    /// Where a boat's deck is: afloat, its freeboard above the sea; hauled out, on its cradle
+    /// (keel blocks, then the hull's draft and freeboard) above the ground at its middle.
+    pub fn boat_top(&self, b: &Boat) -> f32 {
+        let hull = b.kind.hull();
+        let deck = hull.deck * b.scale();
+        match b.berth {
+            Berth::Afloat => SEA_LEVEL + deck,
+            Berth::Ashore => self.land_height(b.pos) + CRADLE + hull.draft * b.scale() + deck,
+        }
     }
 
     /// Barrier pieces that could be within reach of `p`.
@@ -762,11 +1013,15 @@ impl World {
         self.land_height(v.pos) + v.kind.size().z
     }
 
-    /// Everything solid within reach of `p`: buildings, parked vehicles, then walls and hedges
-    /// (kerbs are stepped over).
+    /// Everything solid within reach of `p`: buildings (and what stands on their roofs), parked
+    /// vehicles, boats, then walls and hedges (kerbs are stepped over).
     pub fn solids_near(&self, p: Vec2) -> impl Iterator<Item = Solid<'_>> {
         self.buildings_near(p)
-            .map(Solid::from)
+            .flat_map(|b| std::iter::once(Solid::from(b)).chain(b.parts.iter().map(Solid::from)))
+            .chain(self.boats_near(p).map(|b| Solid {
+                footprint: &b.footprint,
+                top: self.boat_top(b),
+            }))
             .chain(self.vehicles_near(p).map(|v| Solid {
                 footprint: &v.footprint,
                 top: self.vehicle_top(v),
@@ -841,6 +1096,7 @@ fn decode_buildings(files: Vec<BuildingFile>) -> Result<Vec<Building>, WorldErro
                     footprint: b.footprint,
                     min,
                     max,
+                    parts: b.parts,
                 })
                 .ok_or(WorldError::Footprint(b.id))
         })
@@ -863,36 +1119,56 @@ fn distribute(
     trees: Vec<Tree>,
     vehicles: Vec<Vehicle>,
     barriers: Vec<BarrierPiece>,
+    boats: Vec<Boat>,
 ) -> BTreeMap<ChunkId, Chunk> {
-    type Parts = (Vec<Building>, Vec<Tree>, Vec<Vehicle>, Vec<BarrierPiece>);
     let by_tile = buildings
         .into_iter()
         .fold(BTreeMap::<ChunkId, Parts>::new(), |tiles, b| {
             let id = ChunkId::of(b.anchor());
-            insert_with(tiles, id, |(bs, ts, vs, ws)| {
-                (bs.into_iter().chain([b]).collect(), ts, vs, ws)
+            insert_with(tiles, id, |p| Parts {
+                buildings: p.buildings.into_iter().chain([b]).collect(),
+                ..p
             })
         });
     let by_tile = trees.into_iter().fold(by_tile, |tiles, t| {
-        insert_with(tiles, ChunkId::of(t.pos), |(bs, ts, vs, ws)| {
-            (bs, ts.into_iter().chain([t]).collect(), vs, ws)
+        insert_with(tiles, ChunkId::of(t.pos), |p| Parts {
+            trees: p.trees.into_iter().chain([t]).collect(),
+            ..p
         })
     });
     let by_tile = vehicles.into_iter().fold(by_tile, |tiles, v| {
-        insert_with(tiles, ChunkId::of(v.pos), |(bs, ts, vs, ws)| {
-            (bs, ts, vs.into_iter().chain([v]).collect(), ws)
+        insert_with(tiles, ChunkId::of(v.pos), |p| Parts {
+            vehicles: p.vehicles.into_iter().chain([v]).collect(),
+            ..p
+        })
+    });
+    let by_tile = boats.into_iter().fold(by_tile, |tiles, b| {
+        insert_with(tiles, ChunkId::of(b.pos), |p| Parts {
+            boats: p.boats.into_iter().chain([b]).collect(),
+            ..p
         })
     });
     barriers
         .into_iter()
         .fold(by_tile, |tiles, w| {
-            insert_with(tiles, ChunkId::of(w.centre), |(bs, ts, vs, ws)| {
-                (bs, ts, vs, ws.into_iter().chain([w]).collect())
+            insert_with(tiles, ChunkId::of(w.centre), |p| Parts {
+                barriers: p.barriers.into_iter().chain([w]).collect(),
+                ..p
             })
         })
         .into_iter()
-        .map(|(id, (bs, ts, vs, ws))| (id, Chunk::new(bs, ts, vs, ws)))
+        .map(|(id, p)| (id, Chunk::new(p)))
         .collect()
+}
+
+/// What one tile holds, before its indexes are built.
+#[derive(Default)]
+struct Parts {
+    buildings: Vec<Building>,
+    trees: Vec<Tree>,
+    vehicles: Vec<Vehicle>,
+    barriers: Vec<BarrierPiece>,
+    boats: Vec<Boat>,
 }
 
 /// `map` with the entry at `key` (default if absent) replaced by `f` of it.
@@ -914,20 +1190,23 @@ impl Chunk {
     pub fn from_json(id: ChunkId, json: &str) -> Result<Chunk, WorldError> {
         let file: ChunkFile =
             serde_json::from_str(json).map_err(|source| WorldError::Chunk { id, source })?;
-        Ok(Chunk::new(
-            decode_buildings(file.buildings)?,
-            file.trees,
-            file.vehicles.into_iter().map(Vehicle::from).collect(),
-            decode_barriers(&file.barriers)?,
-        ))
+        Ok(Chunk::new(Parts {
+            buildings: decode_buildings(file.buildings)?,
+            trees: file.trees,
+            vehicles: file.vehicles.into_iter().map(Vehicle::from).collect(),
+            barriers: decode_barriers(&file.barriers)?,
+            boats: file.boats.into_iter().map(Boat::from).collect(),
+        }))
     }
 
-    fn new(
-        buildings: Vec<Building>,
-        trees: Vec<Tree>,
-        vehicles: Vec<Vehicle>,
-        barriers: Vec<BarrierPiece>,
-    ) -> Chunk {
+    fn new(parts: Parts) -> Chunk {
+        let Parts {
+            buildings,
+            trees,
+            vehicles,
+            barriers,
+            boats,
+        } = parts;
         let index = build_index(&buildings.iter().map(|b| (b.min, b.max)).collect::<Vec<_>>());
         let tree_index = build_index(
             &trees
@@ -942,15 +1221,18 @@ impl Chunk {
                 .map(BarrierPiece::bounds)
                 .collect::<Vec<_>>(),
         );
+        let boat_index = build_index(&boats.iter().map(Boat::bounds).collect::<Vec<_>>());
         Chunk {
             buildings,
             trees,
             vehicles,
             barriers,
+            boats,
             index,
             tree_index,
             vehicle_index,
             barrier_index,
+            boat_index,
         }
     }
 }
@@ -982,6 +1264,8 @@ fn decode_terrain(t: &TerrainFile) -> Result<Terrain, WorldError> {
                         6 => Ok(Ground::Land(Cover::Wood)),
                         7 => Ok(Ground::Land(Cover::Rock)),
                         8 => Ok(Ground::Land(Cover::Dirt)),
+                        9 => Ok(Ground::Land(Cover::Courtyard)),
+                        10 => Ok(Ground::Land(Cover::Garden)),
                         other => Err(WorldError::TerrainValue(other)),
                     }?;
                     Ok(std::iter::repeat_n(ground, pair[1] as usize))

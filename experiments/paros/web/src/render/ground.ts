@@ -1,6 +1,7 @@
 // The land surface: one mesh over the elevation, its material blended per vertex between town
 // paving and the natural covers (scrub, grass, sand, pine needles, the bare earth of unpaved lots)
-// from the terrain raster, with bare rock on armour-stone cells and on faces too steep to hold soil
+// and the private yards between houses (pale limewashed courtyards, green gardens) from the terrain
+// raster, with bare rock on armour-stone cells and on faces too steep to hold soil
 // (the cliffs).
 
 import * as THREE from "three";
@@ -11,26 +12,32 @@ import { grass, needles, sand, scrub } from "./textures";
 
 const SEABED = -3.5;
 
-/** Blend weights for one cell: (scrub, grass, sand, wood, dirt); paving is what is left over. */
-const weightsOf = (v: number): readonly [number, number, number, number, number] => {
+type Weights = readonly [number, number, number, number, number, number, number];
+/** Blend weights for one cell: (scrub, grass, sand, wood, dirt, courtyard, garden); paving is what
+ * is left over. */
+const weightsOf = (v: number): Weights => {
   switch (v) {
     case CELL.Scrub:
-      return [1, 0, 0, 0, 0];
+      return [1, 0, 0, 0, 0, 0, 0];
     case CELL.Grass:
-      return [0, 1, 0, 0, 0];
+      return [0, 1, 0, 0, 0, 0, 0];
     // The seabed shows through the shallows: sand.
     case CELL.Sand:
     case CELL.Sea:
-      return [0, 0, 1, 0, 0];
+      return [0, 0, 1, 0, 0, 0, 0];
     case CELL.Wood:
-      return [0, 0, 0, 1, 0];
+      return [0, 0, 0, 1, 0, 0, 0];
     case CELL.Dirt:
-      return [0, 0, 0, 0, 1];
+      return [0, 0, 0, 0, 1, 0, 0];
+    case CELL.Courtyard:
+      return [0, 0, 0, 0, 0, 1, 0];
+    case CELL.Garden:
+      return [0, 0, 0, 0, 0, 0, 1];
     default:
-      return [0, 0, 0, 0, 0];
+      return [0, 0, 0, 0, 0, 0, 0];
   }
 };
-const CHANNELS = 5;
+const CHANNELS = 7;
 
 const splatMaterial = (): THREE.MeshStandardMaterial => {
   // Town ground (squares, yards, lane edges) is paved like the lanes: flags with lime joints.
@@ -49,9 +56,9 @@ const splatMaterial = (): THREE.MeshStandardMaterial => {
     shader.vertexShader = shader.vertexShader
       .replace(
         "#include <common>",
-        "#include <common>\nattribute vec4 splat;\nattribute float rock;\nattribute float dirt;\nvarying vec4 vSplat;\nvarying float vRock;\nvarying float vDirt;\nvarying vec3 vGround;\nvarying vec3 vGroundNormal;",
+        "#include <common>\nattribute vec4 splat;\nattribute float rock;\nattribute float dirt;\nattribute vec2 yard;\nvarying vec4 vSplat;\nvarying float vRock;\nvarying float vDirt;\nvarying vec2 vYard;\nvarying vec3 vGround;\nvarying vec3 vGroundNormal;",
       )
-      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvSplat = splat;\nvRock = rock;\nvDirt = dirt;\nvGround = position;\nvGroundNormal = normal;");
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvSplat = splat;\nvRock = rock;\nvDirt = dirt;\nvYard = yard;\nvGround = position;\nvGroundNormal = normal;");
     shader.fragmentShader = shader.fragmentShader
       .replace(
         "#include <common>",
@@ -59,6 +66,7 @@ const splatMaterial = (): THREE.MeshStandardMaterial => {
 varying vec4 vSplat;
 varying float vRock;
 varying float vDirt;
+varying vec2 vYard;
 varying vec3 vGround;
 varying vec3 vGroundNormal;
 uniform sampler2D scrubMap, grassMap, sandMap, woodMap, earthBump, laneRough, rockMap, dirtMap;
@@ -71,7 +79,19 @@ vec4 rockColour() {
 }
 // The lane scan covers 5 m; the ground's UVs are in units of 4 m.
 const float PAVED_SCALE = 0.8;
-float pavedWeight() { return clamp(1.0 - vSplat.x - vSplat.y - vSplat.z - vSplat.w - vDirt, 0.0, 1.0); }
+// Yards meet the lanes in a clean edge, not a blend: their weights (not blurred, see groundMesh)
+// are sharpened about one half.
+vec2 yardWeight() { return smoothstep(vec2(0.35), vec2(0.65), vYard); }
+float pavedWeight() { vec2 y = yardWeight(); return clamp(1.0 - vSplat.x - vSplat.y - vSplat.z - vSplat.w - vDirt - y.x - y.y, 0.0, 1.0); }
+// Courtyard paving: square pale limestone slabs, 60 cm, each a shade apart, in thin grey joints.
+vec4 courtyardColour() {
+  vec2 p = vec2(vGround.x, vGround.z) / 0.6;
+  vec2 slab = floor(p);
+  vec2 f = fract(p);
+  float joint = 1.0 - smoothstep(0.015, 0.045, min(min(f.x, 1.0 - f.x), min(f.y, 1.0 - f.y)));
+  float shade = 0.93 + 0.09 * fract(sin(dot(slab, vec2(12.9898, 78.233))) * 43758.5453);
+  return vec4(mix(vec3(0.87, 0.85, 0.8) * shade, vec3(0.6, 0.58, 0.55), joint), 1.0);
+}
 // Each natural texture at two scales, so its tiling does not show across a hillside.
 vec4 twoScale(sampler2D t, vec2 uv) { return mix(texture2D(t, uv * 0.6), texture2D(t, uv * 0.13), 0.4); }`,
       )
@@ -95,6 +115,11 @@ vec4 twoScale(sampler2D t, vec2 uv) { return mix(texture2D(t, uv * 0.6), texture
   // The dirt scan covers about 2.5 m: finer than the procedural covers, mixed with a coarse
   // read of itself so the lot does not show a grid.
   if (vDirt > 0.004) groundColour += mix(texture2D(dirtMap, vMapUv * 1.6), texture2D(dirtMap, vMapUv * 0.37), 0.35) * vDirt;
+  vec2 yards = yardWeight();
+  // Courtyards: their own pale slab paving, not the lane flags.
+  if (yards.x > 0.004) groundColour += courtyardColour() * yards.x;
+  // Gardens: watered grass over dark earth, greener and darker than the hillside, up to the walls.
+  if (yards.y > 0.004) groundColour += mix(twoScale(grassMap, vMapUv) * vec4(0.72, 0.86, 0.62, 1.0), texture2D(dirtMap, vMapUv * 1.6) * 0.75, 0.3) * yards.y;
   if (vRock > 0.004) groundColour = mix(groundColour, rockColour(), vRock);
   diffuseColor *= groundColour;
 #endif`,
@@ -165,9 +190,13 @@ export const groundMesh = (t: Terrain, cells: Uint8Array, height: HeightField): 
       }
     }
   }
-  // Four natural covers go in one vec4 attribute, dirt in its own.
+  // Four natural covers go in one vec4 attribute, dirt in its own, the two yard covers in a vec2.
   const splat = Float32Array.from({ length: vcols * vrows * 4 }, (_, q) => blurred[Math.floor(q / 4) * CHANNELS + (q % 4)] ?? 0);
   const dirt = Float32Array.from({ length: vcols * vrows }, (_, k) => blurred[k * CHANNELS + 4] ?? 0);
+  // The yards are not blurred: the shader sharpens them into a clean edge against the lanes (the
+  // converter gives the cells under a house the cover of the yard beside it, so a garden runs right
+  // up to the walls).
+  const yard = Float32Array.from({ length: vcols * vrows * 2 }, (_, q) => raw[Math.floor(q / 2) * CHANNELS + 5 + (q % 2)] ?? 0);
   const indices: number[] = [];
   for (let j = 0; j < t.rows; j++) {
     for (let i = 0; i < t.cols; i++) {
@@ -198,6 +227,7 @@ export const groundMesh = (t: Terrain, cells: Uint8Array, height: HeightField): 
   geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
   geometry.setAttribute("rock", new THREE.BufferAttribute(rock, 1));
   geometry.setAttribute("dirt", new THREE.BufferAttribute(dirt, 1));
+  geometry.setAttribute("yard", new THREE.BufferAttribute(yard, 2));
   geometry.setAttribute("uv", new THREE.BufferAttribute(uvs, 2));
   geometry.setAttribute("splat", new THREE.BufferAttribute(splat, 4));
   geometry.setIndex(indices);
