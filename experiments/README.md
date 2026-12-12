@@ -8,3 +8,4 @@ and must be buildable on its own. See the root `CLAUDE.md` for conventions.
 |------------|---------|--------|---------|
 | [air-pocket](air-pocket/) | web, native | prototype | Single-screen platformer in the spirit of Manic Miner: collect, beat the air supply, reach the lift |
 | [paros](paros/) | web | prototype | 3D third-person adventure in Parikia, Paros, built on real OpenStreetMap buildings; free-running movement, meet the locals |
+| [arcweld](arcweld/) | web | prototype | Weld glowing circuits across orbital scrapyards with a little salvage robot. Claim the deck before the storm burns your trail. |

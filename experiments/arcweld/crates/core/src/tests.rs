@@ -1,0 +1,169 @@
+use super::*;
+use crate::rules::{deck, index, position};
+use proptest::prelude::*;
+
+fn play() -> State {
+    update(init(77), Event::Confirm).0
+}
+
+fn after(s: State, ticks: usize) -> State {
+    update_all(s, std::iter::repeat_n(Event::Tick, ticks)).0
+}
+
+fn travel(s: State, direction: Direction, cells: usize) -> State {
+    let moving = update(s, Event::Steer { direction }).0;
+    let end = after(moving, cells * STEP_TICKS as usize);
+    update(
+        end,
+        Event::Steer {
+            direction: Direction::Stop,
+        },
+    )
+    .0
+}
+
+#[test]
+fn a_tap_advances_even_between_frames_and_reverse_reels_in() {
+    let s = play();
+    let tap = update_all(
+        s.clone(),
+        [
+            Event::Steer {
+                direction: Direction::Up,
+            },
+            Event::Steer {
+                direction: Direction::Stop,
+            },
+        ],
+    )
+    .0;
+    let one = after(tap, 30);
+    assert_eq!(one.trail, vec![s.player - WIDTH]);
+    let back = travel(one, Direction::Down, 1);
+    assert_eq!(back.player, s.player);
+    assert_eq!(back.trail, Vec::<usize>::new());
+    assert_eq!(back.score, 0);
+}
+
+#[test]
+fn corner_weld_claims_only_the_side_without_the_storm() {
+    let s = travel(play(), Direction::Up, 4);
+    let cut = travel(s, Direction::Right, WIDTH / 2);
+    assert_eq!(cut.claimed, 4 * (WIDTH / 2));
+    assert_eq!(cut.trail, Vec::<usize>::new());
+    assert_eq!(cut.floor[index(cut.storms[0].pos)], 0);
+    assert!(cut.score > 0);
+}
+
+#[test]
+fn crossing_your_wire_loses_one_life_but_pause_is_inert() {
+    let s = travel(play(), Direction::Up, 5);
+    let frozen = update(s.clone(), Event::Pause).0;
+    assert_eq!(after(frozen.clone(), 300), frozen);
+    let crossed = travel(
+        travel(travel(s, Direction::Right, 2), Direction::Down, 2),
+        Direction::Left,
+        2,
+    );
+    assert_eq!(crossed.lives, 2);
+    assert_eq!(crossed.player, play().player);
+    assert_eq!(crossed.trail, Vec::<usize>::new());
+}
+
+#[test]
+fn storm_hits_the_exposed_wire_and_restart_resets_everything() {
+    let s = travel(play(), Direction::Up, 6);
+    let contact = Storm {
+        pos: position(s.trail[1]),
+        velocity: glam::Vec2::ZERO,
+    };
+    let lost = after(
+        State {
+            lives: 1,
+            storms: vec![contact],
+            ..s
+        },
+        1,
+    );
+    assert_eq!(lost.phase, Phase::Lost);
+    let fresh = update(lost, Event::Confirm).0;
+    assert_eq!(fresh.lives, 3);
+    assert_eq!(fresh.score, 0);
+    assert_eq!(fresh.trail, Vec::<usize>::new());
+}
+
+#[test]
+fn pulse_slows_then_recharges() {
+    let s = play();
+    let start = s.storms[0].pos;
+    let accelerated = update(s.clone(), Event::Pulse).0;
+    let spent = after(accelerated, 10);
+    assert!(spent.storms[0].pos.distance(start) < after(s, 10).storms[0].pos.distance(start) * 0.3);
+    assert_eq!(update(spent.clone(), Event::Pulse).0, spent);
+    assert_eq!(after(spent, 900).charge, 100);
+}
+
+#[test]
+fn each_layout_starts_connected_and_has_clear_spawn_points() {
+    let decks: Vec<_> = (1..=DECKS)
+        .map(|l| deck(l, 3, 0, crate::Rng::new(4)))
+        .collect();
+    for (i, s) in decks.iter().enumerate() {
+        assert!(decks[..i].iter().all(|other| other.floor != s.floor));
+        assert_eq!(s.floor[s.player], 1);
+        assert!(s.cores.iter().all(|&cell| s.floor[cell] == 0));
+        assert!(s.storms.iter().all(|storm| s.floor[index(storm.pos)] == 0));
+        assert_eq!(s.floor, crate::rules::sealed_floor(s));
+    }
+}
+
+#[test]
+fn clear_advances_until_the_last_deck() {
+    for level in 1..=DECKS {
+        let s = deck(level, 2, 100, crate::Rng::new(32));
+
+        // Both cuts use only legal input, including a pulse refilled by the first.
+        let first = travel(update(s, Event::Pulse).0, Direction::Up, HEIGHT - 1);
+        assert!(
+            (47..=55).contains(&first.percent),
+            "level {level}: {}%",
+            first.percent
+        );
+        assert_eq!(first.charge, 100);
+        assert_eq!(first.storms.len(), 1 + usize::from(level >= 4));
+        let row = if matches!(level, 3 | 5) { 15 } else { 9 };
+        let direction = if matches!(level, 2 | 5) {
+            Direction::Right
+        } else {
+            Direction::Left
+        };
+        let across = travel(first, Direction::Down, row);
+        let cut = travel(update(across, Event::Pulse).0, direction, WIDTH / 2);
+        assert!(cut.percent >= cut.goal, "deck {level} got {}%", cut.percent);
+        if level == DECKS {
+            assert_eq!(cut.phase, Phase::Won);
+        } else {
+            assert_eq!(cut.phase, Phase::Clear);
+            let next = update(cut.clone(), Event::Confirm).0;
+            assert_eq!(next.level, level + 1);
+            assert_eq!(next.lives, 3);
+            assert_eq!(next.score, cut.score);
+        }
+    }
+}
+
+proptest! {
+    #[test]
+    fn deterministic_and_bounded(keys in prop::collection::vec(0u8..5,1..140)) {
+        let run = || keys.iter().fold(play(), |s,k| {
+            let direction=[Direction::Up,Direction::Left,Direction::Right,Direction::Down,Direction::Stop][*k as usize];
+            travel(s,direction,3)
+        });
+        let end = run();
+        prop_assert!(end.player < WIDTH*HEIGHT);
+        prop_assert_eq!(end.floor[end.anchor],1);
+        prop_assert!(end.storms.iter().all(|storm| end.floor[index(storm.pos)]==0));
+        prop_assert!(end.trail.iter().all(|&cell| end.floor[cell]==0));
+        prop_assert_eq!(end,run());
+    }
+}

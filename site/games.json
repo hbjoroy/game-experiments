@@ -14,6 +14,12 @@
       "title": "Paros",
       "blurb": "A third-person stroll through Parikia, built from real map data: free-run over whitewashed rooftops and get to know the locals.",
       "controls": "WASD move · mouse look · Shift free-run · Space jump · E talk · J journal"
+    },
+    {
+      "name": "arcweld",
+      "title": "Arcweld",
+      "blurb": "Pilot a welding bot across five orbital scrapyards. Seal the grid, catch stray sparks and keep the plasma storm off your wire.",
+      "controls": "Arrows / WASD or drag to steer · Space pulse · Esc pause · M sound"
     }
   ]
 }
