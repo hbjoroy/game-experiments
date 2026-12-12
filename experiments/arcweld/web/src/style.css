@@ -42,6 +42,10 @@ main,
   inset: 0;
   touch-action: none;
 }
+/* When already magnified, allow pan and pinch even over the thumb controls. */
+.zoomed :is(#stage, main, #play, #stick, #weld, #pulse) {
+  touch-action: manipulation;
+}
 canvas {
   display: block;
 }

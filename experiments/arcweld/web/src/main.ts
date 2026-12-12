@@ -307,6 +307,16 @@ const run = async () => {
     },
   });
   resetInput = controls.reset;
+  // Browser zoom can crop the controls without changing the WebGL canvas size.
+  // Pause once on entry. Let the player choose when to resume.
+  const viewport = window.visualViewport;
+  const syncZoom = () => {
+    const zoomed = (viewport?.scale ?? 1) > 1.01;
+    if (zoomed && !document.body.classList.contains("zoomed")) pause();
+    document.body.classList.toggle("zoomed", zoomed);
+  };
+  viewport?.addEventListener("resize", syncZoom);
+  syncZoom();
   window.addEventListener("blur", pause);
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) pause();
