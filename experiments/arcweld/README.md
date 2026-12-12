@@ -33,6 +33,7 @@ Target 60 simulation ticks per second with at most five catch-up ticks per frame
 
 ## Decisions
 
+- 2026-12-12 — Pause when the browser magnifies a running game. Allow pan and pinch over the controls while zoomed. Check that a two-finger pinch restores the full deck and that Resume continues the same run.
 - 2026-12-12 — Lift the active rails above sealed plates and increase the fixed camera tilt by a few degrees. Bake contact shadows into the grid on each seal so the extra depth needs no shadow render pass.
 - 2026-12-12 — Give the mine a short, visible countdown and a lower speed than the robot. Find a route on connected rails and follow the ordered wire once the mine reaches its anchor. Pause freezes both clocks.
 - 2026-12-12 — Derive playable rails from the open area after each seal. Include diagonal neighbours to make corners steerable. Send the same rail mask to the renderer. Poll standard gamepads once per frame and trigger buttons on their rising edge.
