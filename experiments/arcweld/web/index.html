@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <meta name="theme-color" content="#050d18" />
+    <title>Arcweld · Orbital Salvage</title>
+    <meta
+      name="description"
+      content="Pilot a tiny welding bot across five orbital wrecks. Seal the grid and outsmart the plasma storm in this 3D arcade game."
+    />
+    <link rel="icon" href="./icon.svg" />
+    <link rel="stylesheet" href="./src/style.css" />
+  </head>
+  <body>
+    <div id="stage"></div>
+    <main id="home">
+      <a class="back" href="../"
+        ><svg viewBox="0 0 24 24"><path d="m10 5-7 7 7 7M3 12h18" /></svg>All games</a
+      >
+      <section id="intro">
+        <div class="kicker"><i></i>Orbital salvage</div>
+        <h1>
+          <svg role="img" aria-label="Arcweld" viewBox="0 0 760 110" fill-rule="evenodd">
+            <g transform="translate(24 3) skewX(-12)">
+              <path
+                fill="#f2f7f9"
+                d="M0 104 34 0h46l33 104H80l-5-18H37l-5 18Zm44-42h24L56 20ZM119 0h82l17 17v40l-15 14 20 33h-36l-18-32h-19v32h-31Zm31 25v22h34l4-4V29l-4-4ZM246 0h66l17 17v22h-32v-9l-4-4h-30l-5 5v42l5 5h30l4-4v-9h32v22l-17 17h-66l-19-19V19Z"
+              />
+              <path
+                fill="#ffb022"
+                d="M337 0h32l9 69 16-69h30l15 69 10-69h31l-21 104h-39l-12-59-12 59h-39ZM489 0h89v25h-58v15h50v23h-50v16h58v25h-89ZM589 0h31v77h44v27h-75ZM674 0h67l20 20v64l-20 20h-67Zm31 26v52h19l6-6V32l-6-6Z"
+                transform="translate(23) scale(.933 1)"
+              />
+            </g>
+          </svg>
+        </h1>
+        <p>Seal the grid. Outrun the storm.</p>
+        <div class="actions">
+          <button class="primary" id="start" disabled>
+            <svg viewBox="0 0 24 24"><path d="M5 2 21 12 5 22Z" fill="currentColor" stroke="none" /></svg
+            ><span id="label">Loading</span>
+          </button>
+          <button class="secondary" id="help">
+            <svg viewBox="0 0 24 24">
+              <circle cx="12" cy="12" r="9.5" />
+              <path d="M9 9a3 3 0 1 1 4 2.83c-1 .4-1 1.17-1 2.17M12 17v.2" /></svg
+            >How to play
+          </button>
+        </div>
+      </section>
+      <div class="best">
+        <svg viewBox="0 0 24 24">
+          <path d="M6 3h12v5c0 10-12 10-12 0ZM6 5H2q0 7 5 7m11-7h4q0 7-5 7M12 16v5m-5 0h10" /></svg
+        >Best score <b id="best">000000</b>
+      </div>
+    </main>
+    <section id="play" hidden>
+      <header>
+        <div id="level"><small id="deck">Deck 01</small><strong id="name"></strong></div>
+        <div class="meter">
+          <div><small>Sealed</small> <strong id="sealed"></strong><span id="goal"></span></div>
+          <div class="rail"><i id="progress"></i></div>
+        </div>
+        <div class="stats"><small>Score</small><strong id="score"></strong></div>
+      </header>
+      <div class="strip">
+        <div class="life"><small>Hull</small><span id="hearts"></span></div>
+        <div id="hint"></div>
+        <button id="pulse">
+          <svg viewBox="0 0 24 24"><path d="M14 2 4 14h7l-1 8 10-13h-7Z" /></svg><span id="power">Pulse</span
+          ><kbd>Space</kbd>
+        </button>
+      </div>
+      <div id="stick" aria-label="Drag to steer">
+        <svg viewBox="0 0 100 100"><path d="m42 20 8-8 8 8M42 80l8 8 8-8M20 42l-8 8 8 8M80 42l8 8-8 8" /></svg
+        ><i></i>
+      </div>
+      <div id="toast" role="status"></div>
+    </section>
+    <nav>
+      <button id="sound" aria-label="Mute sound" title="Sound (M)">
+        <svg viewBox="0 0 24 24">
+          <path d="M3 9h4l5-5v16l-5-5H3z" />
+          <path id="waves" d="M16 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14" />
+        </svg>
+      </button>
+      <button id="full" aria-label="Toggle fullscreen" title="Fullscreen (F)">
+        <svg viewBox="0 0 24 24"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5" /></svg>
+      </button>
+      <button id="pause" hidden aria-label="Pause" title="Pause (Esc)">
+        <svg viewBox="0 0 24 24"><path d="M8 5v14m8-14v14" stroke-width="4" /></svg>
+      </button>
+    </nav>
+    <dialog id="modal" aria-labelledby="title">
+      <div class="kicker"><i></i><span id="subtitle"></span></div>
+      <h2 id="title"></h2>
+      <div id="info"></div>
+      <div class="actions">
+        <button class="primary" id="confirm"></button>
+        <button class="secondary" id="other"></button>
+      </div>
+    </dialog>
+    <div id="flash"></div>
+    <script type="module" src="./src/main.ts"></script>
+  </body>
+</html>

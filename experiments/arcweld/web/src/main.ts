@@ -1,0 +1,273 @@
+import init, { Game } from "./wasm/game";
+import { audio } from "./audio";
+import { createView } from "./scene";
+import { input } from "./input";
+import { byId, text, type Command, type Effect, type View } from "./types";
+
+const names = ["Drift yard", "Ion foundry", "Ghost relay", "Ice terminal", "Nova core"];
+const digits = (n: number) => String(n).padStart(6, "0");
+const storage = (key: string, value?: string) => {
+  try {
+    const name = "arcweld." + key;
+    if (value !== undefined) localStorage.setItem(name, value);
+    return localStorage.getItem(name);
+  } catch {
+    return null;
+  }
+};
+const compact = matchMedia("(pointer:coarse),(max-width:720px)");
+const instructions =
+  () => `<p><b class="cyan">Move</b> with ${compact.matches ? "the thumb pad or drag on the deck" : "arrows or WASD"}. Leave the lit edge, turn, then reach safe ground to seal the side without the <b class="red">pink storm</b>.</p>
+<p><b class="amber">Guard the wire.</b> If plasma touches your open trail or you cross it, you lose a life. Reverse to reel it in. Trap small sparks for bonus points.</p>
+<p><b class="cyan">${compact.matches ? "Tap Pulse" : "Press Space"}</b> to slow time for three seconds. Seal gold cells to recharge. Reach the target on all five decks.</p>`;
+
+const run = async () => {
+  await init();
+  const game = new Game(crypto.getRandomValues(new Uint32Array(1))[0] ?? 7);
+  const scene = createView();
+  const sound = audio();
+  const modal = byId("modal") as HTMLDialogElement;
+  let state: View = game.view();
+  let best = Number(storage("best")) || 0;
+  let muted = storage("mute") === "yes";
+  let oldTime = 0;
+  let help = false;
+  let resetInput = () => {};
+  const bind = (id: string, action: () => void) => {
+    byId(id).onclick = () => {
+      byId(id).blur();
+      action();
+    };
+  };
+  const applySound = () => {
+    byId("waves").setAttribute(
+      "d",
+      muted ? "M16 9l6 6m-6 0 6-6" : "M16 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14",
+    );
+    byId("sound").setAttribute("aria-label", muted ? "Enable sound" : "Mute sound");
+  };
+  const mute = () => {
+    muted = !muted;
+    sound.mute(muted);
+    applySound();
+    storage("mute", muted ? "yes" : "no");
+  };
+  if (muted) sound.mute(true);
+  applySound();
+  const fullscreen = async () => {
+    try {
+      if (document.fullscreenElement) await document.exitFullscreen();
+      else await document.documentElement.requestFullscreen();
+    } catch {
+      byId("full").hidden = true;
+    }
+  };
+  byId("full").hidden = !document.fullscreenEnabled;
+  const message = (title: string, subtitle: string, info: string, confirm: string, other: string) => {
+    text("title", title);
+    text("subtitle", subtitle);
+    if (help) byId("info").innerHTML = instructions();
+    else text("info", info);
+    text("confirm", confirm);
+    text("other", other);
+    modal.showModal();
+  };
+  const hud = () => {
+    text("deck", "Deck 0" + state.level + " / 05");
+    text("name", names[state.level - 1] ?? "");
+    text("score", digits(state.score));
+    text("sealed", state.percent + "%");
+    text("goal", "/ " + state.goal + "%");
+    byId("progress").style.width = Math.min(100, (state.percent / state.goal) * 100) + "%";
+    const pulse = byId("pulse");
+    pulse.style.setProperty("--charge", state.charge + "%");
+    pulse.classList.toggle("cooling", state.charge !== 100);
+    text(
+      "power",
+      state.charge === 100
+        ? "Pulse"
+        : state.pulse > 0
+          ? (state.pulse / 60).toFixed(1) + " s"
+          : state.charge + "%",
+    );
+    const hearts = byId("hearts");
+    if (hearts.dataset.lives !== String(state.lives)) {
+      hearts.dataset.lives = String(state.lives);
+      hearts.setAttribute("aria-label", state.lives + " lives");
+      hearts.innerHTML = '<i class="live"></i>'.repeat(state.lives) + "<i></i>".repeat(3 - state.lives);
+    }
+    const hint = state.stun
+      ? "Wire broken · return to the rim"
+      : state.trail.length
+        ? "Reach a lit tile to seal the cut"
+        : !state.percent
+          ? compact.matches
+            ? "Drag to move off the rim and back"
+            : "Arrows / WASD  ·  Leave the rim and return to seal a section"
+          : compact.matches
+            ? "Seal the side without the storm"
+            : "Move with arrows or WASD  ·  Esc to pause";
+    text("hint", hint);
+  };
+  const change = () => {
+    resetInput();
+    help = false;
+    modal.close();
+    const home = state.phase === "Title";
+    byId("home").hidden = !home;
+    byId("play").hidden = home;
+    byId("pause").hidden = home;
+    const score = "Score " + digits(state.score) + "   ·   Best " + digits(best);
+    const label = "Deck 0" + state.level + "   /   " + (names[state.level - 1] ?? "");
+    switch (state.phase) {
+      case "Title":
+        text("best", digits(best));
+        break;
+      case "Playing":
+        hud();
+        break;
+      case "Paused":
+        message(
+          "Paused",
+          label,
+          "Seal " +
+            state.goal +
+            "% of the deck. Stay clear of the storm until your wire reaches safe ground.",
+          "Resume",
+          "End run",
+        );
+        break;
+      case "Clear":
+        message(
+          "Deck sealed",
+          label,
+          state.percent +
+            "% secured   ·   " +
+            digits(state.score) +
+            " points\nUp next   /   " +
+            names[state.level],
+          "Next deck",
+          "End run",
+        );
+        break;
+      case "Won":
+        message("Orbit restored", "All five decks sealed", score, "Play again", "Main menu");
+        break;
+      case "Lost":
+        message("Signal lost", label, score, "Retry", "Main menu");
+        break;
+    }
+  };
+  const animate = (id: string, name: string) => {
+    const node = byId(id);
+    node.className = "";
+    void node.offsetWidth;
+    node.className = name;
+  };
+  const apply = (effects: readonly Effect[]) => {
+    const prev = state;
+    state = game.view();
+    if (state.score > best) {
+      best = state.score;
+      storage("best", String(best));
+    }
+    if (state.trail.length > prev.trail.length) sound.wire();
+    for (const e of effects) {
+      sound.play(e);
+      switch (e.kind) {
+        case "Weld":
+          text(
+            "toast",
+            "+" +
+              e.points +
+              (e.trapped ? "   ·   Spark trapped" : e.cores ? "   ·   Pulse charged" : "   ·   Sealed"),
+          );
+          animate("toast", "show");
+          scene.paint(state.level, game.floor(), false);
+          break;
+        case "Launch":
+          byId("toast").className = "";
+          scene.paint(state.level, game.floor(), true);
+          break;
+        case "Damage":
+          animate("flash", "hit");
+          text("toast", "Wire broken   −1");
+          animate("toast", "show");
+          resetInput();
+          break;
+        case "Pulse":
+          animate("flash", "slow");
+          break;
+        case "Lose":
+        case "Win":
+        case "Clear":
+          break;
+      }
+    }
+    if (prev.phase !== state.phase) change();
+    if (state.phase !== "Title") hud();
+  };
+  const send = (event: Command) =>
+    apply(
+      game.send(
+        event.kind === "Steer" ? { kind: "Steer", direction: scene.direction(event.direction) } : event,
+      ),
+    );
+  const enter = () => {
+    sound.wake();
+    send({ kind: state.phase === "Playing" ? "Pulse" : "Confirm" });
+  };
+  const back = () => {
+    if (help) {
+      help = false;
+      modal.close();
+    } else send({ kind: "Title" });
+  };
+  const escape = () => {
+    if (help) back();
+    else if (state.phase === "Playing" || state.phase === "Paused") send({ kind: "Pause" });
+  };
+  modal.addEventListener("cancel", (e) => {
+    e.preventDefault();
+    escape();
+  });
+  bind("sound", mute);
+  bind("full", fullscreen);
+  bind("pause", escape);
+  bind("pulse", enter);
+  bind("confirm", enter);
+  bind("other", back);
+  bind("start", enter);
+  bind("help", () => {
+    help = true;
+    message("How to play", "Field guide", "", "Start run", "Back");
+  });
+  resetInput = input(send, { enter, escape, mute, fullscreen, wake: sound.wake });
+  const pause = () => {
+    if (state.phase === "Playing") send({ kind: "Pause" });
+  };
+  window.addEventListener("blur", pause);
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) pause();
+  });
+  change();
+  text("label", "Start run");
+  byId("start").removeAttribute("disabled");
+  const frame = (now: number) => {
+    const dt = Math.min(0.12, (now - oldTime) / 1000);
+    oldTime = now;
+    if (state.phase === "Playing") {
+      apply(game.advance(dt));
+      sound.beat(state.pulse > 0);
+    }
+    scene.render(state, dt);
+    requestAnimationFrame(frame);
+  };
+  requestAnimationFrame(frame);
+};
+
+run().catch((error: unknown) => {
+  console.error(error);
+  byId("intro").innerHTML =
+    "<h2>Unable to start</h2><p>Check your connection and enable WebGL 2 and WebAssembly, then reload the page.</p>";
+});
