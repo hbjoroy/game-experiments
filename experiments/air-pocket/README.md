@@ -25,10 +25,12 @@ a minute or two.
 
 Controls: **←/→** or **A/D** move · **Space/↑/W** jump · **Space/Enter** start ·
 **1–3** on the title screen start a practice game at that cavern · **M** sound on/off ·
-**N** music on/off.
+**N** music on/off · **F** fullscreen · **T** on-screen touch controls.
+A faint bar in the top-right corner (it brightens on hover) holds the same switches: TOUCH, FULLSCREEN,
+SOUND and MUSIC. With TOUCH on, a mouse can also press the on-screen buttons.
 Touch (phones, tablets): on-screen buttons appear: **◀ ▶** for the left thumb and **JUMP** for the right.
 The whole screen counts, not only the buttons. Hold a direction and tap JUMP to jump sideways. SOUND and
-MUSIC buttons replace M/N.
+MUSIC buttons replace M/N; TOUCH turns the buttons off again, and the choice is remembered.
 
 ## Mechanics (inspired by the original, re-tuned for 60 Hz)
 
@@ -118,12 +120,17 @@ To see what is reachable:
   direction and jump at once, so sideways jumps work. Portrait puts the buttons below the game; landscape
   puts them in the side margins. Below 2× the game scales by fractions instead of being stuck at 1×,
   and buttons and hints appear only after a touch or on a coarse pointer.
+- 2026-12-12 — **Settings bar on every device** (TOUCH, FULLSCREEN, SOUND, MUSIC; keys T, F, M, N): faint
+  on desktop until hovered. Input moved from Touch Events to Pointer Events, so a mouse can drive the
+  on-screen pad when touch mode is on. The touch choice is saved in `localStorage`; with nothing saved,
+  a coarse pointer or the first touch turns it on, but a saved "off" wins. FULLSCREEN is hidden where the
+  Fullscreen API is missing (iPhone Safari).
 
 ## Ideas / next steps
 
 - Sound in the native shell (`macroquad::audio`); more tunes per cavern.
 - More tile types: switches that open walls, keys that move, a light-beam that drains air.
-- Touch: optional swipe-up-to-jump, vibration on death (`navigator.vibrate`), fullscreen button.
+- Touch: optional swipe-up-to-jump, vibration on death (`navigator.vibrate`).
 - Pause (`Phase::Paused(Run)`), level timer stats, cavern select once cleared.
 - Pixel-perfect guardian collision from sprite masks; sprites shared between web and native.
 - More caverns, then a level editor writing the text-map format.
