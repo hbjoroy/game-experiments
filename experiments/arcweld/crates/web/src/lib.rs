@@ -54,6 +54,10 @@ impl Game {
         self.state.floor.clone()
     }
 
+    pub fn rails(&self) -> Vec<u8> {
+        self.state.rails.clone()
+    }
+
     pub fn width() -> usize {
         game::WIDTH
     }

@@ -1,4 +1,6 @@
-use crate::{DECKS, Direction, Effect, Event, HEIGHT, Phase, Rng, STEP_TICKS, State, Storm, WIDTH};
+use crate::{
+    DECKS, Direction, Effect, Event, HEIGHT, Phase, Rng, STEP_TICKS, State, Storm, WIDTH, Welder,
+};
 use glam::Vec2;
 use std::collections::VecDeque;
 
@@ -21,8 +23,7 @@ pub(crate) fn index(pos: Vec2) -> usize {
     pos.y.round() as usize * WIDTH + pos.x.round() as usize
 }
 
-// Coordinates are symmetric about the centre of the deck. Each plate is safe
-// even before it is connected. Only the originally open cells count towards the goal.
+// Only the originally open cells count towards the goal.
 fn solid(level: usize, cell: usize) -> u8 {
     let x = (cell % WIDTH).abs_diff(WIDTH / 2);
     let y = (cell / WIDTH).abs_diff(HEIGHT / 2);
@@ -34,6 +35,18 @@ fn solid(level: usize, cell: usize) -> u8 {
         _ => false,
     };
     u8::from(x == WIDTH / 2 || y == HEIGHT / 2 || fixture)
+}
+
+// Include diagonal neighbours so a four-way driver can round a convex corner.
+// Every open cell is inside the rim, so the eight indices are in bounds.
+fn rails(floor: &[u8]) -> Vec<u8> {
+    let mut edge = vec![0; CELLS];
+    for i in (0..CELLS).filter(|&i| floor[i] == 0) {
+        for row in [i - WIDTH, i, i + WIDTH] {
+            edge[row - 1..=row + 1].copy_from_slice(&floor[row - 1..=row + 1]);
+        }
+    }
+    edge
 }
 
 pub(crate) fn deck(level: usize, lives: u8, score: usize, rng: Rng) -> State {
@@ -70,6 +83,7 @@ pub(crate) fn deck(level: usize, lives: u8, score: usize, rng: Rng) -> State {
         rng,
         goal: 55 + level * 5,
         storms,
+        rails: rails(&floor),
         floor,
         area,
         player: HOME,
@@ -127,6 +141,13 @@ pub fn update(s: State, event: Event) -> (State, Vec<Effect>) {
                 ..s
             })
         }
+        (Playing, Event::Arm) if s.trail.is_empty() && s.stun == 0 => silent(State {
+            welder: match s.welder {
+                Welder::Locked => Welder::Armed,
+                Welder::Armed => Welder::Locked,
+            },
+            ..s
+        }),
         (Playing, Event::Pulse) if s.charge == 100 && s.stun == 0 => (
             State {
                 pulse: 180,
@@ -209,7 +230,11 @@ fn tick(s: State) -> (State, Vec<Effect>) {
         queued: Direction::Stop,
         ..s
     };
-    if let Some(cell) = next {
+    if let Some(cell) = next
+        && (ready.rails[cell] == 1
+            || (ready.floor[cell] == 0
+                && (ready.welder == Welder::Armed || !ready.trail.is_empty())))
+    {
         step(
             State {
                 facing: direction,
@@ -259,6 +284,7 @@ fn step(s: State, cell: usize) -> (State, Vec<Effect>) {
     (
         State {
             player: cell,
+            welder: Welder::Locked,
             trail,
             ..s
         },
@@ -278,6 +304,7 @@ fn break_wire(s: State) -> (State, Vec<Effect>) {
             phase,
             lives,
             player: s.anchor,
+            welder: Welder::Locked,
             trail: vec![],
             held: Direction::Stop,
             queued: Direction::Stop,
@@ -312,6 +339,13 @@ pub(crate) fn sealed_floor(s: &State) -> Vec<u8> {
 
 fn weld(s: State, cell: usize) -> (State, Vec<Effect>) {
     let floor = sealed_floor(&s);
+    let rails = rails(&floor);
+    // A loop can seal its own landing point. Dock on the last exposed bend.
+    let landing = std::iter::once(cell)
+        .chain(s.trail.iter().rev().copied())
+        .chain([s.anchor])
+        .find(|&i| rails[i] == 1)
+        .unwrap_or(cell);
     let gained = floor.iter().zip(&s.floor).filter(|(a, b)| a != b).count();
     let claimed = s.claimed + gained;
     let percent = 100 * claimed / s.area;
@@ -339,13 +373,15 @@ fn weld(s: State, cell: usize) -> (State, Vec<Effect>) {
     (
         State {
             floor,
+            rails,
             cores,
             storms,
             claimed,
             percent,
             phase,
-            player: cell,
-            anchor: cell,
+            player: landing,
+            anchor: landing,
+            delay: if landing == cell { s.delay } else { 0 },
             trail: vec![],
             charge: if captured > 0 { 100 } else { s.charge },
             score: s.score + points,

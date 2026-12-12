@@ -6,6 +6,10 @@ fn play() -> State {
     update(init(77), Event::Confirm).0
 }
 
+fn armed(s: State) -> State {
+    update(s, Event::Arm).0
+}
+
 fn after(s: State, ticks: usize) -> State {
     update_all(s, std::iter::repeat_n(Event::Tick, ticks)).0
 }
@@ -23,10 +27,57 @@ fn travel(s: State, direction: Direction, cells: usize) -> State {
 }
 
 #[test]
+fn follow_the_rail_until_a_cut_is_armed_and_lock_again_after_sealing() {
+    let start = play();
+    let blocked = travel(start.clone(), Direction::Up, 3);
+    assert_eq!(blocked.player, start.player);
+    assert_eq!(blocked.trail, Vec::<usize>::new());
+    let cancelled = travel(armed(armed(blocked)), Direction::Up, 1);
+    assert_eq!(cancelled.player, start.player);
+    let left = travel(cancelled, Direction::Left, WIDTH);
+    assert_eq!(left.player, (HEIGHT - 1) * WIDTH);
+    let corner = travel(left, Direction::Up, 2);
+    assert_eq!(corner.player, (HEIGHT - 3) * WIDTH);
+    let cut = travel(
+        armed(update(start, Event::Pulse).0),
+        Direction::Up,
+        HEIGHT - 1,
+    );
+    assert_eq!(cut.percent, 51);
+    let along = travel(cut, Direction::Down, 3);
+    let right = travel(along.clone(), Direction::Right, 4);
+    assert_eq!(
+        right.player, along.player,
+        "cannot drive across sealed plates"
+    );
+    let left = travel(right, Direction::Left, 4);
+    assert_eq!(
+        left.player, along.player,
+        "cannot start a second cut by accident"
+    );
+    let next = travel(armed(left), Direction::Left, 1);
+    assert_eq!(next.trail.len(), 1);
+}
+
+#[test]
+fn sealing_the_side_you_are_driving_towards_returns_you_to_the_live_rail() {
+    let s = travel(armed(play()), Direction::Up, 4);
+    let s = travel(s, Direction::Right, 6);
+    let s = travel(s, Direction::Down, 4);
+    assert_eq!(s.rails[s.player], 1);
+    let edge = travel(s, Direction::Left, 1);
+    assert_eq!(edge.player, play().player + 6);
+    assert_eq!(
+        travel(edge, Direction::Up, 4).player,
+        play().player + 6 - 4 * WIDTH
+    );
+}
+
+#[test]
 fn a_tap_advances_even_between_frames_and_reverse_reels_in() {
     let s = play();
     let tap = update_all(
-        s.clone(),
+        armed(s.clone()),
         [
             Event::Steer {
                 direction: Direction::Up,
@@ -47,7 +98,7 @@ fn a_tap_advances_even_between_frames_and_reverse_reels_in() {
 
 #[test]
 fn corner_weld_claims_only_the_side_without_the_storm() {
-    let s = travel(play(), Direction::Up, 4);
+    let s = travel(armed(play()), Direction::Up, 4);
     let cut = travel(s, Direction::Right, WIDTH / 2);
     assert_eq!(cut.claimed, 4 * (WIDTH / 2));
     assert_eq!(cut.trail, Vec::<usize>::new());
@@ -57,7 +108,7 @@ fn corner_weld_claims_only_the_side_without_the_storm() {
 
 #[test]
 fn crossing_your_wire_loses_one_life_but_pause_is_inert() {
-    let s = travel(play(), Direction::Up, 5);
+    let s = travel(armed(play()), Direction::Up, 5);
     let frozen = update(s.clone(), Event::Pause).0;
     assert_eq!(after(frozen.clone(), 300), frozen);
     let crossed = travel(
@@ -72,7 +123,7 @@ fn crossing_your_wire_loses_one_life_but_pause_is_inert() {
 
 #[test]
 fn storm_hits_the_exposed_wire_and_restart_resets_everything() {
-    let s = travel(play(), Direction::Up, 6);
+    let s = travel(armed(play()), Direction::Up, 6);
     let contact = Storm {
         pos: position(s.trail[1]),
         velocity: glam::Vec2::ZERO,
@@ -122,24 +173,45 @@ fn clear_advances_until_the_last_deck() {
     for level in 1..=DECKS {
         let s = deck(level, 2, 100, crate::Rng::new(32));
 
-        // Both cuts use only legal input, including a pulse refilled by the first.
-        let first = travel(update(s, Event::Pulse).0, Direction::Up, HEIGHT - 1);
+        // Steer around the central islands. Each cut needs its own launch.
+        let s = match level {
+            4 => travel(s, Direction::Left, 2),
+            5 => travel(update(s, Event::Pulse).0, Direction::Right, 4),
+            _ => s,
+        };
+        let first = travel(armed(update(s, Event::Pulse).0), Direction::Up, HEIGHT - 1);
         assert!(
-            (47..=55).contains(&first.percent),
+            (47..=65).contains(&first.percent),
             "level {level}: {}%",
             first.percent
         );
         assert_eq!(first.charge, 100);
-        assert_eq!(first.storms.len(), 1 + usize::from(level >= 4));
-        let row = if matches!(level, 3 | 5) { 15 } else { 9 };
+        assert_eq!(
+            first.storms.len(),
+            1 + usize::from(level >= 4),
+            "level {level}"
+        );
+        let row = match level {
+            4 => 11,
+            3 => 15,
+            5 => 16,
+            _ => 9,
+        };
         let direction = if matches!(level, 2 | 5) {
             Direction::Right
         } else {
             Direction::Left
         };
         let across = travel(first, Direction::Down, row);
-        let cut = travel(update(across, Event::Pulse).0, direction, WIDTH / 2);
-        assert!(cut.percent >= cut.goal, "deck {level} got {}%", cut.percent);
+        let cut = travel(armed(update(across, Event::Pulse).0), direction, WIDTH / 2);
+        assert!(
+            cut.percent >= cut.goal,
+            "deck {level} got {}% at {}, {:?}, {}",
+            cut.percent,
+            cut.player,
+            cut.storms,
+            cut.lives
+        );
         if level == DECKS {
             assert_eq!(cut.phase, Phase::Won);
         } else {
@@ -154,14 +226,16 @@ fn clear_advances_until_the_last_deck() {
 
 proptest! {
     #[test]
-    fn deterministic_and_bounded(keys in prop::collection::vec(0u8..5,1..140)) {
+    fn deterministic_and_bounded(keys in prop::collection::vec(0u8..6,1..140)) {
         let run = || keys.iter().fold(play(), |s,k| {
+            if *k == 5 { return armed(s); }
             let direction=[Direction::Up,Direction::Left,Direction::Right,Direction::Down,Direction::Stop][*k as usize];
             travel(s,direction,3)
         });
         let end = run();
         prop_assert!(end.player < WIDTH*HEIGHT);
         prop_assert_eq!(end.floor[end.anchor],1);
+        prop_assert_eq!(end.rails[end.anchor],1);
         prop_assert!(end.storms.iter().all(|storm| end.floor[index(storm.pos)]==0));
         prop_assert!(end.trail.iter().all(|&cell| end.floor[cell]==0));
         prop_assert_eq!(end,run());

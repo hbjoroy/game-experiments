@@ -35,8 +35,16 @@ pub enum Event {
     Pause,
     Title,
     Tick,
+    Arm,
     Pulse,
     Steer { direction: Direction },
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize)]
+pub enum Welder {
+    #[default]
+    Locked,
+    Armed,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -71,6 +79,7 @@ pub struct State {
     pub score: usize,
     pub player: usize,
     pub anchor: usize,
+    pub welder: Welder,
     pub facing: Direction,
     pub delay: u8,
     pub trail: Vec<usize>,
@@ -86,6 +95,8 @@ pub struct State {
     // Only copied to the renderer when a weld or a new deck changes the floor.
     #[serde(skip)]
     pub floor: Vec<u8>,
+    #[serde(skip)]
+    pub rails: Vec<u8>,
     #[serde(skip)]
     pub(crate) held: Direction,
     #[serde(skip)]

@@ -111,7 +111,7 @@ const addDeck = (scene: T.Scene, width: number, height: number) => {
     wash.visible = remaining > 0;
     wash.material.opacity = Math.min(1, remaining * 2);
   };
-  const paint = (level: number, floor: Uint8Array, fresh: boolean) => {
+  const paint = (level: number, floor: Uint8Array, rails: Uint8Array, fresh: boolean) => {
     wash.count = 0;
     remaining = 0;
     wash.material.color.setHex(0x78e6ff);
@@ -130,8 +130,7 @@ const addDeck = (scene: T.Scene, width: number, height: number) => {
       const x = col - (width - 1) / 2,
         z = row - (height - 1) / 2;
       if (floor[cell]) {
-        const edge = col === 0 || row === 0 || row === height - 1 || col === width - 1;
-        const color = new T.Color(baseColor).multiplyScalar((edge ? 1.25 : 0.88) + random() * 0.2);
+        const color = new T.Color(baseColor).multiplyScalar((rails[cell] ? 1.62 : 0.56) + random() * 0.16);
         tile.setMatrixAt(tile.count, matrix.makeTranslation(x, 0.04, z));
         tile.setColorAt(tile.count++, color);
         if (!fresh && last?.[cell] === 0) {
@@ -418,9 +417,9 @@ export const arena = (w: number, h: number, step: number) => {
     resize,
     render,
     direction,
-    paint: (level: number, floor: Uint8Array, fresh: boolean) => {
+    paint: (level: number, floor: Uint8Array, rails: Uint8Array, fresh: boolean) => {
       if (fresh) last = 0;
-      paint(level, floor, fresh);
+      paint(level, floor, rails, fresh);
     },
   };
 };

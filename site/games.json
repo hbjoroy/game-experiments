@@ -19,7 +19,7 @@
       "name": "arcweld",
       "title": "Arcweld",
       "blurb": "Pilot a welding bot across five orbital scrapyards. Seal the grid, catch stray sparks and keep the plasma storm off your wire.",
-      "controls": "Arrows / WASD or drag to steer · Space pulse · Esc pause · M sound"
+      "controls": "Stick / arrows / WASD steer · A / Space weld · X pulse · B / Esc pause"
     }
   ]
 }

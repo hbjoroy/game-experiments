@@ -39,13 +39,13 @@
         <div class="actions">
           <button class="primary" id="start" disabled>
             <svg viewBox="0 0 24 24"><path d="M5 2 21 12 5 22Z" fill="currentColor" stroke="none" /></svg
-            ><span id="label">Loading</span>
+            ><span id="label">Loading</span><kbd class="pad-key">A</kbd>
           </button>
           <button class="secondary" id="help">
             <svg viewBox="0 0 24 24">
               <circle cx="12" cy="12" r="9.5" />
               <path d="M9 9a3 3 0 1 1 4 2.83c-1 .4-1 1.17-1 2.17M12 17v.2" /></svg
-            >How to play
+            >How to play<kbd class="pad-key">Y</kbd>
           </button>
         </div>
       </section>
@@ -67,10 +67,16 @@
       <div class="strip">
         <div class="life"><small>Hull</small><span id="hearts"></span></div>
         <div id="hint"></div>
-        <button id="pulse">
-          <svg viewBox="0 0 24 24"><path d="M14 2 4 14h7l-1 8 10-13h-7Z" /></svg><span id="power">Pulse</span
-          ><kbd>Space</kbd>
-        </button>
+        <div class="tools">
+          <button id="weld" aria-pressed="false">
+            <svg viewBox="0 0 24 24"><path d="M3 21h18M12 17v-5m-4 6-4-4m12 4 4-4M9 2h6v6l-3 3-3-3Z" /></svg>
+            <span id="mode">Weld</span><kbd id="trigger">Space</kbd>
+          </button>
+          <button id="pulse">
+            <svg viewBox="0 0 24 24"><path d="M14 2 4 14h7l-1 8 10-13h-7Z" /></svg
+            ><span id="power">Pulse</span><kbd>X</kbd>
+          </button>
+        </div>
       </div>
       <div id="stick" aria-label="Drag to steer">
         <svg viewBox="0 0 100 100"><path d="m42 20 8-8 8 8M42 80l8 8 8-8M20 42l-8 8 8 8M80 42l8 8-8 8" /></svg
