@@ -497,6 +497,94 @@ ML Building Footprints inside the bbox, cut from the Greece file for quadkey 122
   opens onto the street; a core test checks). The client draws courtyards as pale limewashed paving and gardens as
   dark grass with shrubs, about one in five a bougainvillea in flower. Yard walls stream with the other barriers.
 
+- 2026-12-12 — **Gardens up to the walls.** Gardens showed the lane flags along every house wall (`g1_after_yard`):
+  the cells under a house are paved, and the ground mesh takes each vertex from the four cells round it and
+  blurs, so the paving bled a cell into the yard. The converter now gives the cells under a house the cover of
+  the yard beside it, two cells deep (`yards_under_houses`; they are never seen), and the client no longer blurs
+  the yard weights but sharpens them about one half, so a yard meets a lane in a clean edge. Courtyards get their
+  own paving, square 60 cm pale limestone slabs in grey joints (procedural, in `ground.ts`), instead of the lane
+  flags washed pale.
+- 2026-12-12 — **The Norfolk Island pine** (`TreeKind::Araucaria`). The landmark by the Little Green Rocket, at
+  (357, 193.5), was a generic broadleaf. Now a surveyed Araucaria 21 m tall (the owner's photos give 18–22 m: its
+  top stands about as far above the home's roof as the roof is above the street), trunk 0.35 m radius, bare to
+  4 m, a crown 9.5 m across at the bottom tapering to a point: 15 tiers of five near-horizontal branches with
+  upswept tips carrying flat dark sprays (`blender_trees.py araucaria`, one variant, about 2,700 triangles). It
+  collides like any tree. No tree stands within 3 m of it (generated ones 5 m), checked by a core test; the old
+  canopy point c108 there was the pine itself (now low). It is a **landmark**: `world.json` lists it under
+  `landmarks`, which go to `base.json`, and the client draws it from there in every tile, so it shows from the
+  harbour road and from the roofs even where its tile is only in the low-detail view. The two smaller Araucarias
+  in the 2015 photos could not be placed with medium confidence (no second spire in the old imagery; one may
+  stand by the post office arcade, ~(308–317, 171–178)): left open.
+- 2026-12-12 — **Quays at 0.8 m.** Two independent sets of the owner's photos put the quay coping 0.5–0.7 m above
+  calm water and the seafront squares 0.5–1 m (waves overtop the seawall in storms); the old 1.2 m was the
+  owner's first estimate of 1–1.5 m. `QUAY_LEVEL` is 0.8 in the converter and core and `PIER_TOP` 0.8 in the
+  client. Nothing else keys off it: there is no separate flooding threshold, the shore rules (`ground_floor`,
+  `shore_cap`, `harbour_plain`) start from QUAY_LEVEL, beaches and armour stone keep their own feet (0.3 and
+  0.2 m), and the core tests of harbour edges and pier decks pass at the new height.
+- 2026-12-12 — **The fishing harbour's mole was there, as a rock bank.** OSM breakwater 504438261 hugs the harbour
+  road and has no path on it, so the revetment rule made it all armour stone sloping to the water, with a
+  scrub strip and heights of 0.2–0.7 m. `assets/source/harbours.json` now surveys its deck: 8 m wide on the
+  basin side of the rock bank's inner edge, (262, 227)→(323, 274), painted as pier and laid at quay level
+  (`survey_moles`; a core test checks it). With the boulder bank outside the mole is 14–16 m wide. A 5 m finger
+  pier is inferred in the marina from a row of boats moored to it (OSM has none there; medium).
+- 2026-12-12 — **Boats.** A new entity streamed per tile (`boats` in the tile files), solid in core: `BoatKind`
+  Varka, Caique, Rib, Yacht, Cruiser, each with a hull (length, beam, deck height, draft, transom) that gives
+  the outline (pointed bow, widest just aft of midships) and the freeboard you stand on; `Berth::Afloat` at sea
+  level or `Ashore` on a 0.45 m cradle. The converter moors every trusted row of `harbours.json` (from the
+  imagery survey: the mole's inner side, the land quay, the west quay and the mole head in the fishing harbour,
+  stern-to off Αλκίμαχου, both sides of the marina jetty, the finger pier, the east quay and the road quay) and
+  the single boats (at anchor, hauled out): each boat's stern at its row, its kind and length hashed from its
+  id (side-by-side boats shortened to fit their share of the row), heading jittered ±3°, then moved out along
+  its heading (single boats any way) in 0.5 m steps until its hull, 0.1 m larger, touches no land or pier cell
+  and no other hull (0.2 m), at most 8 m; one that does not fit is left out and reported. 94 placed, 15 left
+  out (the west quay's and the marina finger's east side mostly, and two single boats in the bay whose spots
+  are on the pier). Core tests check every afloat boat over open water, no two hulls overlapping, the deck at
+  its freeboard, the counts per harbour and the hauled-out caique on dry land. Blender (`blender_boats.py`):
+  lofted hulls (white topsides, a sheer band the client tints per boat, antifouling below the waterline),
+  wheelhouse, mast and nets on caiques, tubes and console on RIBs, fin keel, mast and furled main on yachts,
+  saloon and flybridge on cruisers; 420–750 triangles each, 190 for the cradle; the client instances them
+  per model and material (caiques sometimes blue with ochre wheelhouses, as in the photos).
+- 2026-12-12 — **Seafront shops.** `assets/source/seafront-businesses.json` (55 businesses along the seafront
+  from the research survey: names from OSM, ODbL, and Overture Maps, CDLA Permissive 2.0, attributed in
+  `attribution`; names seen only in Google or Wanderlog listings are not used) becomes `shopfronts` streamed
+  per tile: kind (Taverna, Cafe, Bar, Rental, Travel, Shop, Supermarket, Hotel, Bakery, Pharmacy, PostOffice,
+  Kiosk, Bank, IceCream), name, the wall of its building nearest the surveyed facade (shops on one wall share
+  it), colour from a Cycladic palette (Trata blue with blue-and-white stripes, Aeoli cream, from the photos),
+  and a terrace depth the converter measured out from the wall until a road, the sea, a pier or a house (food
+  and drink only, at least 1.6 m: furniture never stands on a road). The client (`render/shopfronts.ts`) draws a
+  glazed front, a door and a sign board (the name on a canvas atlas per tile, a generic Greek sign for the one
+  unnamed kiosk), an awning or, for a taverna with room, a white pergola under reed matting, square white
+  tables with yellow wooden chairs, and balcony railings on hotels; all of a tile in three meshes (painted with
+  vertex colours, glass, signs). Visual only: you walk through the furniture. Lite mode (phones) leaves out the
+  furniture and railings. Covered terraces come too: the Little Green Rocket's white beams with reed matting,
+  reed side screens, red cube planters and white square tables, and the green canopy over the Trata block's yard
+  (the open ground of the block, low confidence, applied at the owner's request).
+- 2026-12-12 — **The home, Αλκίμαχου 5, described by hand.** A survey `details` entry (`start-and-seafront.json`)
+  in a local frame along the street, from the owner and the owner's photos (`docs/photo-reference.md`, which
+  overrides the earlier defaults: pale cream 40 cm tiles, not terracotta; no solar heater or water tank; the
+  structure along the back edge). Two storeys; the roof terrace 6.5 m above the street (the building's top);
+  a solid parapet 1.0 m high and 0.2 m thick round it, smooth white by the tiles and rough beige render by the
+  screed; tiles on the two thirds away from the sea and the strip in front of the structure, bare screed with a
+  bitumen upturn on the third towards the sea (NW), the line in line with the structure's NW wall; the rooftop
+  studio and stair head, 6 × 3.2 × 2.7 m, along the NE edge, roughly centred, with a lower 2 m block at its SE
+  end, a door at its NW end, a window with cobalt shutters and a marble sill, two lamps, two antennas, a tall
+  chimney, an A/C unit; a square chimney in the NW parapet; the oval teak table with four reclining chairs, a
+  square cream parasol and terracotta pots on the tiles. The street front (from the owner's photo looking NW down the street):
+  plain white render; on the ground floor the arched door recess with a dark wooden door, small windows with blue
+  louvred shutters and, at the SE end, a low dark lean-to carport roof over a recess; on the upper floor three
+  cantilevered balconies (about 2.7 × 1 m, white bar railings, a small flat canopy over each door, a cream
+  fabric awning over the SE one) and a fourth recessed into the facade at the SE end; a downpipe at the SE
+  corner. The NW side is a narrow passage with a sheer drop: no stair there.
+  Core gains roof parts (`RoofPart`: parapet walls and rooftop rooms are solids), so the parapet keeps a walker
+  on the terrace and the studio is climbed from it. The roof is reached by the free-run climb from the street:
+  a climber who reaches the parapet's top now stands on it (`mantle_onto` also tries a point just past the
+  edge), then steps down onto the terrace; no external stair (none seen). The block behind (1474966090) is one
+  storey, as the photos show the neighbours to the NE about a storey lower. The Norfolk pine is in view from
+  the terrace, west-north-west.
+- 2026-12-12 — **Photo reference index.** `docs/photo-reference.md`: what the owner's photos of Paros (2014–2019)
+  show, as text only (no pictures, no people, photos named by date and time): the home, Parikia by area, and
+  the places elsewhere on the island, for checking each new chunk of the map.
+
 ## Businesses
 
 Real Parikia businesses the game shows, with where their position comes from (checked 2026-12-07; shops move
@@ -514,6 +602,11 @@ sign colours are the game's own, not the businesses' branding.
 | Polos Shop | shop | marked on the map by someone who knows the town: Market Street by Dodoni (Polos Group's own site: "the heart of Parikia Market street") | reported |
 | Polos Tours | travel agency | OSM node 6044579027 | map node |
 | Vanilla | ice cream | OSM node 6813097685 | map node |
+
+The seafront's shopfronts (2026-12-12) come from `assets/source/seafront-businesses.json`: 55 businesses with
+their kind and name, from OpenStreetMap (ODbL 1.0) and Overture Maps Foundation places (CDLA Permissive 2.0,
+which allows use with attribution; given in `world.json`'s `attribution`). A name found only in Google or
+Wanderlog listings is not used: the sign then shows the kind in Greek.
 
 To add one, append it to `businesses` in `assets/source/story.json` (lat/lon of its door, optional `faces` lat/lon
 to pick the wall facing a square, optional `furniture` colours) and re-run the converter.
@@ -565,7 +658,7 @@ given anyway.
   (not lime) joints for the promenade flags; the whitewashed base
   strip on house walls; drainage channels down the middle of some lanes.
 - Pavements and kerbs in core (stand on them, step up) once the rules know about paths.
-- Fishing boats (caïques) in the marina, bougainvillea, cats.
+- Bougainvillea, cats; boats rocking a little (the core deck would need to follow).
 - Businesses: opening hours from OSM (`opening_hours`) once time is an input; people working in them; more
   shops from OSM `shop=*`/`amenity=*` nodes (there are ~290 in the extract) with the same storefront code.
 - Day/night cycle and time as an input to core: shops open and close, people move between places on schedules.
@@ -573,5 +666,12 @@ given anyway.
 - Save/load (serialise `Explore`; `World` is regenerated from `world.json`).
 - Fast travel to discovered places (`Event::Teleport` already exists as a development aid).
 - Audio: footsteps per surface (`Ground::Land(Cover)` is ready for it), sea, cicadas, church bells; effects already come out of core (`Jumped`, `Landed`, `Splashed` …).
-- Expand the map: the rest of Parikia, then Naoussa and Lefkes. Raise the bbox in `osm_to_world.py` once the
-  renderer streams town blocks.
+- **Roadmap for the map (2026-12-12).** Do not enlarge the map until the owner is satisfied with the current
+  area. Then, first, complete the seafront to the beach where today's render stops (the Livadia side, east and
+  north-east of the fishing harbour); then go towards the Kastro chunk by chunk, each checked against the aerial
+  imagery and the owner's photos (`docs/photo-reference.md`, the photo-derived reference index, descriptions
+  only) before the next. Only after that the rest of Parikia, then Naoussa and Lefkes.
+- Open: the two smaller Norfolk Island pines of the 2015 photos (one perhaps by the post office arcade); the
+  east side of the marina's finger pier and the west quay of the fishing harbour (their boats do not fit the
+  terrain as mapped); the backdrop of the long flat-topped ridge with its monastery to the S/SE and the conical
+  hills to the E (beyond the map, seen from the roof terrace); the home's exact terrace and structure sizes.

@@ -12,6 +12,7 @@ use crate::{
     Motion, Pace, PersonId, Phase, PlaceId, QUAY_LEVEL, SEA_LEVEL, State, TreeKind, VehicleKind,
     World, WorldError, init, start, update, update_all,
 };
+use crate::{Berth, BoatKind, CRADLE, RoofPartKind};
 
 const DT: f32 = 1.0 / 60.0;
 
@@ -27,7 +28,10 @@ fn hill(y: f32) -> f32 {
 /// A pine stands at (-15, 8), an olive at (-30, 8). A car is parked at (18, 20) facing east, a
 /// van at (18, 30) facing north and a scooter at (24, 30) facing east. A 2 m hedge runs along
 /// x = -20 from y = 12 to 24, a 1 m garden wall along y = 40 from x = 0 to 12, and a kerb along
-/// x = -10 from y = -10 to -2.
+/// x = -10 from y = -10 to -2. D: a house -48..-36 × -12..-2, 6 m, with a roof terrace: a 0.3 m
+/// parapet 0.95 m high all round and a rooftop room -46..-40 × -6..-3 standing 2.6 m. A Norfolk
+/// pine stands at (-30, 18). A varka floats at (40, -10) bow east, a 13 m yacht at (40, 10) bow
+/// north, and a caique is hauled out on land at (-30, 46).
 fn test_world() -> World {
     World::from_json(&test_world_json()).expect("test world parses")
 }
@@ -57,14 +61,28 @@ fn test_world_json() -> String {
         "buildings": [
           {{ "id": 1, "kind": "House", "top": 3.55, "footprint": [[0,0],[6,0],[6,6],[0,6]] }},
           {{ "id": 2, "kind": "House", "top": 1.2, "footprint": [[10,0],[12,0],[12,6],[10,6]] }},
-          {{ "id": 3, "kind": "House", "top": 3.55, "footprint": [[0,8],[6,8],[6,14],[0,14]] }}
+          {{ "id": 3, "kind": "House", "top": 3.55, "footprint": [[0,8],[6,8],[6,14],[0,14]] }},
+          {{ "id": 4, "kind": "House", "top": 6.0, "footprint": [[-48,-12],[-36,-12],[-36,-2],[-48,-2]],
+            "parts": [
+              {{ "kind": "Parapet", "top": 6.95, "footprint": [[-48,-12],[-36,-12],[-36,-11.7],[-48,-11.7]] }},
+              {{ "kind": "Parapet", "top": 6.95, "footprint": [[-36.3,-12],[-36,-12],[-36,-2],[-36.3,-2]] }},
+              {{ "kind": "Parapet", "top": 6.95, "footprint": [[-48,-2.3],[-36,-2.3],[-36,-2],[-48,-2]] }},
+              {{ "kind": "Parapet", "top": 6.95, "footprint": [[-48,-12],[-47.7,-12],[-47.7,-2],[-48,-2]] }},
+              {{ "kind": "Rooftop", "top": 8.6, "footprint": [[-46,-6],[-40,-6],[-40,-3],[-46,-3]] }}
+            ] }}
         ],
         "trees": [
           {{ "kind": "Pine", "pos": [-15, 8], "trunk": 0.25 }},
           {{ "kind": "Olive", "pos": [-30, 8], "trunk": 0.3 }},
           {{ "kind": "Palm", "pos": [-40, 8], "trunk": 0.24 }},
           {{ "kind": "Tamarisk", "pos": [-40, 20], "trunk": 0.2 }},
-          {{ "kind": "Broadleaf", "pos": [-25, 30], "trunk": 0.5 }}
+          {{ "kind": "Broadleaf", "pos": [-25, 30], "trunk": 0.5 }},
+          {{ "kind": "Araucaria", "pos": [-30, 18], "trunk": 0.35, "height": 21 }}
+        ],
+        "boats": [
+          {{ "id": "varka", "kind": "Varka", "berth": "Afloat", "pos": [40, -10], "heading": 0, "length": 5.5 }},
+          {{ "id": "yacht", "kind": "Yacht", "berth": "Afloat", "pos": [40, 10], "heading": 1.5707964, "length": 13 }},
+          {{ "id": "hauled", "kind": "Caique", "berth": "Ashore", "pos": [-30, 46], "heading": 0, "length": 9 }}
         ],
         "vehicles": [
           {{ "id": "car", "kind": "Car", "pos": [18, 20], "heading": 0 }},
@@ -191,11 +209,19 @@ fn inside_any_wall(world: &World, p: glam::Vec3) -> bool {
             && world.barrier_top(b) > p.z + STEP_UP
             && crate::geom::contains(&b.footprint, p.xy())
     });
+    let in_part = world.buildings().any(|b| {
+        b.parts
+            .iter()
+            .any(|r| r.top > p.z + STEP_UP && crate::geom::contains(&r.footprint, p.xy()))
+    });
+    let in_boat = world
+        .boats()
+        .any(|b| world.boat_top(b) > p.z + STEP_UP && crate::geom::contains(&b.footprint, p.xy()));
     let ground = world.land_height(p.xy());
     let in_trunk = world.trees().any(|t| {
         p.z < ground + t.trunk_height() && p.xy().distance(t.pos) < RADIUS + t.trunk - 0.02
     });
-    in_building || in_vehicle || in_barrier || in_trunk
+    in_building || in_vehicle || in_barrier || in_trunk || in_part || in_boat
 }
 
 // --- phases --------------------------------------------------------------------------------
@@ -380,6 +406,178 @@ fn palms_are_tall_and_tamarisks_low() {
     assert!(
         !blocked(tamarisk, 2.0),
         "above the tamarisk trunk, in its feathery crown"
+    );
+}
+
+// --- the Norfolk pine, boats, roof terraces ----------------------------------------------------
+
+#[test]
+fn the_norfolk_pine_has_a_tall_bare_trunk() {
+    let world = test_world();
+    let pine = tree_of(&world, TreeKind::Araucaria);
+    assert_eq!(pine.trunk_height(), 4.0);
+    let blocked = |z: f32| {
+        let state = exploring_at(&world, pine.pos.x, pine.pos.y + 0.1, z);
+        let (state, _) = update(&world, state, Event::Tick { dt: DT });
+        explore(&state).player.pos.xy().distance(pine.pos) > 0.2
+    };
+    assert!(blocked(0.0), "trunk at the ground");
+    assert!(blocked(3.0), "still bare trunk at 3 m");
+    assert!(!blocked(4.5), "in the lowest whorl");
+}
+
+fn boat_of(world: &World, id: &str) -> crate::Boat {
+    world
+        .boats()
+        .find(|b| b.id == id)
+        .cloned()
+        .expect("test world has the boat")
+}
+
+#[test]
+fn a_boat_hull_is_pointed_at_the_bow_and_sized_by_its_kind() {
+    let world = test_world();
+    let varka = boat_of(&world, "varka");
+    assert_eq!((varka.kind, varka.berth), (BoatKind::Varka, Berth::Afloat));
+    let (min, max) = varka.bounds();
+    assert!(
+        (max.x - min.x - 5.5).abs() < 1e-3,
+        "length {}",
+        max.x - min.x
+    );
+    assert!((max.y - min.y - 2.0).abs() < 1e-3, "beam {}", max.y - min.y);
+    assert!(
+        (varka.footprint[0] - Vec2::new(42.75, -10.0)).length() < 1e-4,
+        "bow"
+    );
+    // A 13 m yacht is the yacht's reference hull; turned north, its bow points north.
+    let yacht = boat_of(&world, "yacht");
+    assert!((yacht.scale() - 1.0).abs() < 1e-6);
+    assert!((yacht.footprint[0] - Vec2::new(40.0, 16.5)).length() < 1e-3);
+}
+
+#[test]
+fn you_can_stand_on_a_boat_deck_at_its_freeboard() {
+    let world = test_world();
+    let varka = boat_of(&world, "varka");
+    let deck = world.boat_top(&varka);
+    assert!((deck - (SEA_LEVEL + 0.6)).abs() < 1e-4, "deck at {deck}");
+    let state = exploring_at(&world, varka.pos.x, varka.pos.y, 2.0);
+    let (state, _) = hold(&world, state, Vec2::ZERO, Pace::Walk, 1.0);
+    let p = explore(&state).player;
+    assert!(
+        matches!(p.motion, Motion::Grounded { .. }),
+        "{:?}",
+        p.motion
+    );
+    assert!((p.pos.z - deck).abs() < 1e-4, "{}", p.pos);
+}
+
+#[test]
+fn a_swimmer_is_pushed_round_a_hull() {
+    let world = test_world();
+    let varka = boat_of(&world, "varka");
+    let state = exploring_at(&world, 40.0, -14.0, 0.0);
+    let state = map_explore(state, |e| Explore {
+        player: crate::Player {
+            pos: glam::Vec3::new(40.0, -14.0, SWIM_Z),
+            motion: Motion::Swimming,
+            ..e.player
+        },
+        ..e
+    });
+    let (path, _) = trace(&world, state, Vec2::Y, Pace::Run, 4.0);
+    assert!(
+        path.iter()
+            .all(|p| !crate::geom::contains(&varka.footprint, p.pos.xy())),
+        "swam through the hull"
+    );
+}
+
+#[test]
+fn a_hauled_out_boat_stands_on_its_cradle() {
+    let world = test_world();
+    let caique = boat_of(&world, "hauled");
+    assert_eq!(caique.berth, Berth::Ashore);
+    let hull = BoatKind::Caique.hull();
+    let expected = world.land_height(caique.pos) + CRADLE + hull.draft + hull.deck;
+    assert!((world.boat_top(&caique) - expected).abs() < 1e-4);
+    // Too high to vault at a jog: walking into its side stops you.
+    let state = exploring_at(&world, -30.0, 43.0, 0.0);
+    let (state, _) = hold(&world, state, Vec2::Y, Pace::Walk, 3.0);
+    let p = explore(&state).player;
+    assert!(
+        !crate::geom::contains(&caique.footprint, p.pos.xy()),
+        "{}",
+        p.pos
+    );
+}
+
+#[test]
+fn a_roof_terrace_parapet_keeps_a_walker_in_and_a_runner_hops_onto_it() {
+    let world = test_world();
+    let home = world.buildings().find(|b| b.id == 4).expect("house D");
+    assert_eq!(
+        home.parts
+            .iter()
+            .filter(|p| p.kind == RoofPartKind::Parapet)
+            .count(),
+        4
+    );
+    // Walking west across the terrace stops at the parapet's inner face.
+    let state = exploring_at(&world, -38.0, -9.0, 6.0);
+    let (state, _) = hold(&world, state, -Vec2::X, Pace::Walk, 8.0);
+    let p = explore(&state).player;
+    assert!(
+        (p.pos.z - 6.0).abs() < 1e-4,
+        "still on the terrace: {}",
+        p.pos
+    );
+    assert!(
+        p.pos.x > -47.7 + RADIUS - 0.02,
+        "walked through the parapet: {}",
+        p.pos
+    );
+    // Jogging at it, you hop up onto its top.
+    let state = exploring_at(&world, -38.0, -9.0, 6.0);
+    let (path, _) = trace(&world, state, -Vec2::X, Pace::Run, 4.0);
+    assert!(
+        path.iter()
+            .any(|p| matches!(p.motion, Motion::Grounded { .. }) && (p.pos.z - 6.95).abs() < 1e-3),
+        "never stood on the parapet"
+    );
+}
+
+#[test]
+fn a_rooftop_room_is_solid_and_climbed_from_the_terrace() {
+    let world = test_world();
+    assert_eq!(
+        world.roof_under(Vec2::new(-43.0, -4.5), f32::MAX),
+        Some(8.6)
+    );
+    let state = exploring_at(&world, -43.0, -9.0, 6.0);
+    let (path, effects) = trace(&world, state, Vec2::Y, Pace::Sprint, 4.0);
+    assert!(effects.contains(&Effect::StartedClimbing));
+    assert!(
+        path.iter()
+            .any(|p| matches!(p.motion, Motion::Grounded { .. }) && (p.pos.z - 8.6).abs() < 1e-3),
+        "never stood on the studio's roof"
+    );
+}
+
+#[test]
+fn climbing_the_street_wall_of_a_terrace_house_gets_you_onto_the_terrace() {
+    let world = test_world();
+    // Sprint at the south facade (y = -12) from the street.
+    let state = exploring_at(&world, -42.0, -15.0, 0.0);
+    let (path, effects) = trace(&world, state, Vec2::Y, Pace::Sprint, 6.0);
+    assert!(effects.contains(&Effect::StartedClimbing));
+    assert!(
+        path.iter()
+            .any(|p| matches!(p.motion, Motion::Grounded { .. })
+                && (p.pos.z - 6.0).abs() < 1e-3
+                && (-11.7..-2.3).contains(&p.pos.y)),
+        "never stood on the terrace floor"
     );
 }
 
@@ -1342,6 +1540,11 @@ fn split_world(text: &str) -> (String, BTreeMap<ChunkId, String>) {
                 .into_iter()
                 .map(|v| (ChunkId::of(point(&v["pos"])), ("vehicles", v))),
         )
+        .chain(
+            list("boats")
+                .into_iter()
+                .map(|v| (ChunkId::of(point(&v["pos"])), ("boats", v))),
+        )
         .chain(list("barriers").into_iter().map(|b| {
             let points: Vec<Vec2> = b["points"]
                 .as_array()
@@ -1356,7 +1559,7 @@ fn split_world(text: &str) -> (String, BTreeMap<ChunkId, String>) {
             BTreeMap::<ChunkId, Value>::new(),
             |mut tiles, (id, (key, item))| {
                 let chunk = tiles.entry(id).or_insert_with(
-                    || json!({ "buildings": [], "trees": [], "vehicles": [], "barriers": [] }),
+                    || json!({ "buildings": [], "trees": [], "vehicles": [], "barriers": [], "boats": [] }),
                 );
                 chunk[key].as_array_mut().expect("list").push(item);
                 tiles
@@ -1366,7 +1569,12 @@ fn split_world(text: &str) -> (String, BTreeMap<ChunkId, String>) {
         .as_object()
         .expect("object")
         .iter()
-        .filter(|(k, _)| !matches!(k.as_str(), "buildings" | "trees" | "vehicles" | "barriers"))
+        .filter(|(k, _)| {
+            !matches!(
+                k.as_str(),
+                "buildings" | "trees" | "vehicles" | "barriers" | "boats"
+            )
+        })
         .map(|(k, v)| (k.clone(), v.clone()))
         .collect::<serde_json::Map<_, _>>();
     (
@@ -1455,6 +1663,19 @@ fn a_streamed_world_answers_like_the_whole_one() {
                         b.contact() == Contact::Solid && crate::geom::contains(&b.footprint, p)
                     })
                     .map(|b| whole.barrier_top(b)),
+            )
+            .chain(
+                whole
+                    .boats()
+                    .filter(|b| crate::geom::contains(&b.footprint, p))
+                    .map(|b| whole.boat_top(b)),
+            )
+            .chain(
+                whole
+                    .buildings()
+                    .flat_map(|b| b.parts.iter())
+                    .filter(|r| crate::geom::contains(&r.footprint, p))
+                    .map(|r| r.top),
             )
             .reduce(f32::max);
         assert_eq!(whole.roof_under(p, f32::MAX), every, "roof at {p}");
@@ -1612,4 +1833,191 @@ fn start_state(world: &World) -> State {
         phase: Phase::Exploring(start(world)),
         ..init(5)
     }
+}
+
+// --- harbours, the Norfolk pine and the home (real data) -----------------------------------------
+
+/// Whether two boat outlines overlap: a corner of one inside the other, or crossing edges.
+fn hulls_overlap(a: &[Vec2], b: &[Vec2]) -> bool {
+    let cross = |p: Vec2, q: Vec2, r: Vec2| (q - p).perp_dot(r - p);
+    let crossing = crate::geom::edges(a).any(|(p, q)| {
+        crate::geom::edges(b).any(|(r, s)| {
+            cross(p, q, r) * cross(p, q, s) < 0.0 && cross(r, s, p) * cross(r, s, q) < 0.0
+        })
+    });
+    crossing
+        || a.iter().any(|&p| crate::geom::contains(b, p))
+        || b.iter().any(|&p| crate::geom::contains(a, p))
+}
+
+#[test]
+fn parikia_moors_its_boats_in_open_water_clear_of_each_other() {
+    let world = real_world();
+    let boats: Vec<_> = world.boats().collect();
+    let afloat: Vec<_> = boats.iter().filter(|b| b.berth == Berth::Afloat).collect();
+    assert!(afloat.len() > 80, "{} boats afloat", afloat.len());
+    let in_box = |x0: f32, y0: f32, x1: f32, y1: f32| {
+        afloat
+            .iter()
+            .filter(|b| (x0..x1).contains(&b.pos.x) && (y0..y1).contains(&b.pos.y))
+            .count()
+    };
+    // The fishing harbour (mole, land quay, west quay and head), the quay off Αλκίμαχου, the marina.
+    assert!(in_box(240.0, 195.0, 340.0, 275.0) >= 35, "fishing harbour");
+    assert!(in_box(340.0, 250.0, 375.0, 280.0) >= 6, "off Αλκίμαχου");
+    assert!(in_box(95.0, 125.0, 215.0, 245.0) >= 40, "marina");
+    for b in &afloat {
+        b.footprint.iter().chain([&b.pos]).for_each(|&p| {
+            assert_eq!(
+                world.ground_at(p),
+                Ground::Sea,
+                "{} touches land or a pier at {p}",
+                b.id
+            );
+        });
+        assert!(
+            (world.roof_under(b.pos, f32::MAX).unwrap_or(f32::MIN) - world.boat_top(b)).abs()
+                < 1e-4,
+            "{} deck",
+            b.id
+        );
+        // About a metre for a boat of its kind's length; a big excursion boat stands higher.
+        let freeboard = (world.boat_top(b) - SEA_LEVEL) / b.scale();
+        assert!(
+            (0.5..1.4).contains(&freeboard),
+            "{} freeboard {freeboard}",
+            b.id
+        );
+    }
+    let overlaps: Vec<_> = boats
+        .iter()
+        .enumerate()
+        .flat_map(|(i, a)| boats[i + 1..].iter().map(move |b| (a, b)))
+        .filter(|(a, b)| a.pos.distance(b.pos) < 30.0 && hulls_overlap(&a.footprint, &b.footprint))
+        .map(|(a, b)| (a.id.clone(), b.id.clone()))
+        .collect();
+    assert!(overlaps.is_empty(), "overlapping hulls: {overlaps:?}");
+    // The hauled-out caique stands on its cradle on dry land, clear of the houses.
+    let ashore: Vec<_> = boats.iter().filter(|b| b.berth == Berth::Ashore).collect();
+    assert!(!ashore.is_empty(), "no boat hauled out");
+    for b in &ashore {
+        b.footprint.iter().for_each(|&p| {
+            assert!(
+                !matches!(world.ground_at(p), Ground::Sea | Ground::Pier),
+                "{} in the water",
+                b.id
+            );
+            assert!(
+                !world
+                    .buildings_near(p)
+                    .any(|h| crate::geom::contains(&h.footprint, p)),
+                "{} in a house",
+                b.id
+            );
+        });
+        assert!(world.boat_top(b) > world.land_height(b.pos) + CRADLE);
+    }
+}
+
+#[test]
+fn parikia_has_its_fishing_harbour_mole_at_quay_level() {
+    let world = real_world();
+    // Along the mole (262,227)→(323,274), a few metres in from the rock bank on the basin side.
+    let along = (Vec2::new(323.0, 274.0) - Vec2::new(262.0, 227.0)).normalize();
+    let inward = -along.perp();
+    let off: Vec<_> = [0.2, 0.4, 0.6, 0.8]
+        .iter()
+        .map(|t| Vec2::new(262.0, 227.0).lerp(Vec2::new(323.0, 274.0), *t) + inward * 4.0)
+        .filter(|&p| {
+            world.ground_at(p) != Ground::Pier || (world.land_height(p) - QUAY_LEVEL).abs() > 0.15
+        })
+        .map(|p| (p, world.ground_at(p), world.land_height(p)))
+        .collect();
+    assert!(
+        off.is_empty(),
+        "mole deck missing or off quay level: {off:?}"
+    );
+}
+
+#[test]
+fn parikia_has_its_norfolk_pine_standing_clear() {
+    let world = real_world();
+    let pines: Vec<_> = world
+        .trees()
+        .filter(|t| t.kind == TreeKind::Araucaria)
+        .collect();
+    assert_eq!(pines.len(), 1, "one surveyed Norfolk Island pine");
+    let pine = pines[0];
+    assert!(
+        pine.pos.distance(Vec2::new(357.0, 193.5)) < 0.5,
+        "at {}",
+        pine.pos
+    );
+    assert!((0.3..0.4).contains(&pine.trunk), "trunk {}", pine.trunk);
+    let crowded: Vec<_> = world
+        .trees()
+        .filter(|t| t.kind != TreeKind::Araucaria && t.pos.distance(pine.pos) < 3.0)
+        .map(|t| (t.kind, t.pos))
+        .collect();
+    assert!(crowded.is_empty(), "trees under the pine: {crowded:?}");
+    // Its trunk is solid like any tree's: a walker is stopped at it.
+    let state = exploring_at(
+        &world,
+        pine.pos.x - 3.0,
+        pine.pos.y,
+        world.land_height(pine.pos - Vec2::X * 3.0),
+    );
+    let (end, _) = hold(&world, state, Vec2::X, Pace::Walk, 3.0);
+    let x = match &end.phase {
+        Phase::Exploring(e) => e.player.pos.x,
+        Phase::Title => f32::MAX,
+    };
+    assert!(
+        x < pine.pos.x - pine.trunk,
+        "walked through the trunk to x {x}"
+    );
+}
+
+#[test]
+fn parikia_has_the_home_with_its_roof_terrace() {
+    let world = real_world();
+    let home = world
+        .buildings()
+        .find(|b| b.id == 1_474_966_089)
+        .expect("the home, OSM 1474966089");
+    let parapets: Vec<_> = home
+        .parts
+        .iter()
+        .filter(|p| p.kind == RoofPartKind::Parapet)
+        .collect();
+    let rooms: Vec<_> = home
+        .parts
+        .iter()
+        .filter(|p| p.kind == RoofPartKind::Rooftop)
+        .collect();
+    assert!(parapets.len() >= 4, "{} parapet walls", parapets.len());
+    assert!(rooms.len() >= 2, "{} rooftop rooms and stacks", rooms.len());
+    for p in &parapets {
+        let h = p.top - home.top;
+        assert!((0.9..1.1).contains(&h), "parapet {h} m");
+    }
+    // The terrace is about 6.5 m above the street at the door (the spawn is in the street outside).
+    let street = world.land_height(world.spawn.pos);
+    assert!(
+        (5.8..7.2).contains(&(home.top - street)),
+        "terrace {} m above the street",
+        home.top - street
+    );
+    // The studio stands at least 2.5 m above the terrace, which surrounds it.
+    let studio = rooms
+        .iter()
+        .filter(|r| {
+            crate::geom::bounds(&r.footprint)
+                .1
+                .distance(crate::geom::bounds(&r.footprint).0)
+                > 3.0
+        })
+        .map(|r| r.top - home.top)
+        .fold(0.0_f32, f32::max);
+    assert!((2.5..3.0).contains(&studio), "studio {studio} m");
 }

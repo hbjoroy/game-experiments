@@ -75,6 +75,9 @@ export type Building = {
   readonly top: number;
   readonly footprint: readonly Vec2[];
   readonly name?: string;
+  /** A hand-described house (the home, docs/spawn-area.md): Blender models its roof terrace,
+   * rooftop rooms and street front; the client only needs where its street door is. */
+  readonly detail?: { readonly door: Vec2 };
 };
 
 export type PathKind = "Road" | "Street" | "Alley" | "Steps";
@@ -104,9 +107,12 @@ export type PierShape =
 
 export type Pier = { readonly id: number; readonly kind: "Pier" | "Breakwater"; readonly shape: PierShape };
 
+export type TreeKind = "Pine" | "Olive" | "Palm" | "Tamarisk" | "Broadleaf" | "Araucaria";
+export const TREE_KINDS: readonly TreeKind[] = ["Pine", "Olive", "Palm", "Tamarisk", "Broadleaf", "Araucaria"];
+
 /** Trees are solid in core: the renderer draws exactly these. Mirrors core's `Tree`. */
 export type Tree = {
-  readonly kind: "Pine" | "Olive" | "Palm" | "Tamarisk" | "Broadleaf";
+  readonly kind: TreeKind;
   readonly pos: Vec2;
   /** Trunk radius at the ground, metres (the collision circle). */
   readonly trunk: number;
@@ -212,6 +218,76 @@ export type Person = {
   readonly lines: { readonly stranger: readonly string[]; readonly acquainted: readonly string[]; readonly friend: readonly string[] };
 };
 
+/** Moored and hauled-out boats (assets/source/harbours.json): solid in core, their deck stood on.
+ * Mirrors core's `BoatKind` and `Berth`. */
+export type BoatKind = "Varka" | "Caique" | "Rib" | "Yacht" | "Cruiser";
+export type Berth = "Afloat" | "Ashore";
+
+export type Boat = {
+  /** Stable across rebuilds: the band colour is hashed from it. */
+  readonly id: string;
+  readonly kind: BoatKind;
+  readonly berth: Berth;
+  /** Midships, on the waterline (afloat) or over the cradle (ashore). */
+  readonly pos: Vec2;
+  /** Direction of the bow, radians counter-clockwise from east. */
+  readonly heading: number;
+  /** Overall length, metres: the model is scaled by it over the kind's hull length. */
+  readonly length: number;
+};
+
+/** A business's front on the seafront (assets/source/seafront-businesses.json): drawn only. */
+export type ShopKind =
+  | "Taverna"
+  | "Rental"
+  | "Travel"
+  | "Cafe"
+  | "Shop"
+  | "Supermarket"
+  | "Hotel"
+  | "Bakery"
+  | "Pharmacy"
+  | "PostOffice"
+  | "Kiosk"
+  | "Bar"
+  | "Bank"
+  | "IceCream";
+
+export type Awning = "Plain" | "Stripes" | "Cream" | "None";
+
+export type Shopfront = {
+  readonly id: string;
+  readonly kind: ShopKind;
+  /** Shown on the sign board; null: a generic sign for the kind. */
+  readonly name: string | null;
+  readonly source: "OpenStreetMap" | "Overture" | null;
+  /** Middle of the shopfront on its wall, and the ground height just outside. */
+  readonly pos: Vec2;
+  readonly z: number;
+  /** Outward from the wall, radians counter-clockwise from east. */
+  readonly facing: number;
+  readonly width: number;
+  /** Height of the building's wall. */
+  readonly height: number;
+  /** Depth of the terrace in front, metres (0: none). Never over a road. */
+  readonly terrace: number;
+  readonly colour: string;
+  readonly awning: Awning;
+};
+
+/** A covered terrace: reed matting on white beams, or a green vine canopy. Drawn only. */
+export type Terrace = {
+  readonly id: string;
+  readonly style: "Reeds" | "Vine";
+  readonly polygon: readonly Vec2[];
+  readonly z: number;
+  readonly height: number;
+};
+
+/** A tree seen from everywhere (the Norfolk Island pine): drawn from base.json in every tile, near
+ * and far; it is also in its tile's trees for the rules. */
+export type Landmark = { readonly kind: TreeKind; readonly pos: Vec2; readonly size: number; readonly turn: number };
+
 /** `base.json`: everything about the town that every device holds (docs/streaming.md). */
 export type BaseData = {
   readonly attribution: string;
@@ -225,6 +301,7 @@ export type BaseData = {
   readonly places: readonly Place[];
   readonly people: readonly Person[];
   readonly spawn: { readonly name: string; readonly pos: Vec2; readonly facing: number };
+  readonly landmarks?: readonly Landmark[];
 };
 
 /** Walls, hedges and kerbs: surveyed ones (spawn-area.json) and the converter's low walls round
@@ -241,13 +318,17 @@ export type Barrier = {
   readonly points: readonly Vec2[];
 };
 
-/** `c_<i>_<j>.json`: the buildings, trees, parked vehicles and barriers anchored in one tile. Any
+/** `c_<i>_<j>.json`: the buildings, trees, parked vehicles, barriers, boats, shopfronts and
+ * covered terraces anchored in one tile. Any
  * key may be missing (a tile absent from the manifest is loaded as `{}`). */
 export type ChunkData = {
   readonly buildings?: readonly Building[];
   readonly trees?: readonly Tree[];
   readonly vehicles?: readonly Vehicle[];
   readonly barriers?: readonly Barrier[];
+  readonly boats?: readonly Boat[];
+  readonly shopfronts?: readonly Shopfront[];
+  readonly terraces?: readonly Terrace[];
 };
 
 /** `manifest.json`: content hashes of every streamed file; `model` is null for a tile with no
@@ -266,7 +347,7 @@ export const tileKey = (t: TileId): string => `${t.i}_${t.j}`;
 
 export const SEA_LEVEL = 0;
 /** Quays and pier decks stand this high (QUAY_LEVEL in osm_to_world.py and in core). */
-export const PIER_TOP = 1.2;
+export const PIER_TOP = 0.8;
 
 export const assertNever = (value: never): never => {
   throw new Error(`Unhandled variant: ${JSON.stringify(value)}`);

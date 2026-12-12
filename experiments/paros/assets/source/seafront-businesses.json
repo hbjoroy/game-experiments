@@ -1,0 +1,1124 @@
+{
+ "schema": "businesses/1",
+ "date": "2026-12-12",
+ "frame": "local metres, x east, y north (world.json frame)",
+ "note": "Shops, cafés, tavernas, hotels and services on the harbour road and the port front, for the procedural shopfronts (osm_to_world.py seafront_shops). Positions are the businesses' public map points; `facade` is the point of the game footprint nearest the road where the sign goes (our reading of aerial imagery, Bing z19 2024-06-13, reference only). Names are shown only when they come from OpenStreetMap (ODbL) or Overture Maps places (CDLA Permissive 2.0); a name known only from other listings is left out (null) and the shop gets a generic sign for its kind. Shops move and close: re-check before relying on any of it. The businesses already in story.json (Little Green Rocket, Cava Tassos, ...) are not repeated here. Duplicates of one business under two sources (Ελαία/Elaea, Βιδάλης/BIDALIS, Afros, Zorbas/Ζορμπάς, the post office) are kept once.",
+ "sources": [
+  "OpenStreetMap extract parikia.osm.gz (ODbL 1.0)",
+  "Overture Maps Foundation places, release 2026-11-18.0 (CDLA Permissive 2.0)",
+  "Bing Maps aerial z19 (reference only, no pixels kept)"
+ ],
+ "businesses": [
+  {
+   "name": null,
+   "name_source": "OpenStreetMap",
+   "kind": "Kiosk",
+   "type": "shop=kiosk",
+   "pos": [
+    78.9,
+    80.5
+   ],
+   "building": 9000000005280,
+   "facade": [
+    84.1,
+    81.2
+   ],
+   "refs": [
+    "osm:node/5346922694"
+   ],
+   "confidence": "medium"
+  },
+  {
+   "name": "National",
+   "name_source": "Overture",
+   "kind": "Rental",
+   "type": "car_rental_service",
+   "pos": [
+    93.8,
+    76.6
+   ],
+   "building": 1474966112,
+   "facade": [
+    98.2,
+    81.0
+   ],
+   "refs": [
+    "overture:a68c1867-12e6-441c-a"
+   ],
+   "confidence": "medium"
+  },
+  {
+   "name": "Alamo Rent A Car",
+   "name_source": "Overture",
+   "kind": "Rental",
+   "type": "travel_service",
+   "pos": [
+    93.8,
+    76.6
+   ],
+   "building": 1474966112,
+   "facade": [
+    98.2,
+    81.0
+   ],
+   "refs": [
+    "overture:e33a4643-9124-4004-b"
+   ],
+   "confidence": "medium"
+  },
+  {
+   "name": "Φαρμακείο Πάρος Ειρήνη Θωμά Κοντού",
+   "name_source": "Overture",
+   "kind": "Pharmacy",
+   "type": "pharmacy",
+   "pos": [
+    101.7,
+    64.8
+   ],
+   "building": 1474966111,
+   "facade": [
+    103.0,
+    74.3
+   ],
+   "refs": [
+    "overture:acf000b4-b033-4619-9"
+   ],
+   "confidence": "medium"
+  },
+  {
+   "name": "Hertz Car Rental - Paros, Parikia",
+   "name_source": "Overture",
+   "kind": "Travel",
+   "type": "travel_agent",
+   "pos": [
+    103.1,
+    65.7
+   ],
+   "building": 1474966111,
+   "facade": [
+    103.0,
+    74.3
+   ],
+   "refs": [
+    "overture:f2db977b-aa1a-4e15-a",
+    "overture:c9c2f177-4d53-4a87-a"
+   ],
+   "confidence": "high"
+  },
+  {
+   "name": "Δραγάτης",
+   "name_source": "OpenStreetMap",
+   "kind": "Shop",
+   "type": "shop=gift",
+   "pos": [
+    88.5,
+    92.7
+   ],
+   "building": 310422556,
+   "facade": [
+    83.2,
+    92.7
+   ],
+   "refs": [
+    "osm:node/5346922695"
+   ],
+   "confidence": "medium"
+  },
+  {
+   "name": "Avant Travel Services",
+   "name_source": "Overture",
+   "kind": "Travel",
+   "type": "travel_service",
+   "pos": [
+    87.9,
+    98.6
+   ],
+   "building": 310422556,
+   "facade": [
+    83.2,
+    92.7
+   ],
+   "refs": [
+    "overture:5d99d3ea-ae67-432a-9"
+   ],
+   "confidence": "medium"
+  },
+  {
+   "name": "El cafe Paros",
+   "name_source": "Overture",
+   "kind": "Cafe",
+   "type": "cafe",
+   "pos": [
+    97.2,
+    101.5
+   ],
+   "building": 310422573,
+   "facade": [
+    95.4,
+    101.5
+   ],
+   "refs": [
+    "overture:624915b4-ba77-41de-a"
+   ],
+   "confidence": "medium"
+  },
+  {
+   "name": "Κάραμελ",
+   "name_source": "Overture",
+   "kind": "Bakery",
+   "type": "candy_store",
+   "pos": [
+    95.8,
+    107.9
+   ],
+   "building": 310422573,
+   "facade": [
+    95.4,
+    101.5
+   ],
+   "refs": [
+    "overture:f74cca59-e2b3-4c63-9"
+   ],
+   "confidence": "medium"
+  },
+  {
+   "name": "Κρητικός",
+   "name_source": "OpenStreetMap",
+   "kind": "Supermarket",
+   "type": "shop=supermarket",
+   "pos": [
+    110.3,
+    101.1
+   ],
+   "building": 900000001123201,
+   "facade": [
+    109.5,
+    106.2
+   ],
+   "refs": [
+    "osm:node/4795207410"
+   ],
+   "confidence": "medium"
+  },
+  {
+   "name": "Admiral",
+   "name_source": "Overture",
+   "kind": "Shop",
+   "type": "sporting_goods_store",
+   "pos": [
+    134.1,
+    115.9
+   ],
+   "building": 145510886003,
+   "facade": [
+    135.2,
+    113.6
+   ],
+   "refs": [
+    "overture:56506c71-ac65-4cfe-8"
+   ],
+   "confidence": "medium"
+  },
+  {
+   "name": "Zoumis",
+   "name_source": "OpenStreetMap",
+   "kind": "Bakery",
+   "type": "shop=bakery",
+   "pos": [
+    147.8,
+    111.9
+   ],
+   "building": 145510886103,
+   "facade": [
+    148.1,
+    115.9
+   ],
+   "refs": [
+    "osm:node/4795208799"
+   ],
+   "confidence": "medium"
+  },
+  {
+   "name": "Arsenis",
+   "name_source": "Overture",
+   "kind": "Supermarket",
+   "type": "grocery_store",
+   "pos": [
+    148.1,
+    116.3
+   ],
+   "building": 145510886103,
+   "facade": [
+    148.1,
+    115.9
+   ],
+   "refs": [
+    "overture:dd64ce26-6b8d-4616-8"
+   ],
+   "confidence": "medium"
+  },
+  {
+   "name": "Sport 2000",
+   "name_source": "Overture",
+   "kind": "Shop",
+   "type": "sporting_goods_store",
+   "pos": [
+    188.8,
+    105.3
+   ],
+   "building": 310422559,
+   "facade": [
+    194.9,
+    114.5
+   ],
+   "refs": [
+    "overture:ce492951-6e3b-4462-8"
+   ],
+   "confidence": "medium"
+  },
+  {
+   "name": "Arista",
+   "name_source": "OpenStreetMap",
+   "kind": "Supermarket",
+   "type": "shop=supermarket",
+   "pos": [
+    197.1,
+    103.4
+   ],
+   "building": 31042256802,
+   "facade": [
+    197.6,
+    108.4
+   ],
+   "refs": [
+    "osm:node/1866943740"
+   ],
+   "confidence": "medium"
+  },
+  {
+   "name": "Parikia Pharmacy",
+   "name_source": "Overture",
+   "kind": "Pharmacy",
+   "type": "pharmacy",
+   "pos": [
+    189.6,
+    123.0
+   ],
+   "building": 310422567,
+   "facade": [
+    189.4,
+    127.1
+   ],
+   "refs": [
+    "overture:19adfecb-2e36-4417-b"
+   ],
+   "confidence": "medium"
+  },
+  {
+   "name": "BIDALIS",
+   "name_source": "OpenStreetMap",
+   "kind": "Supermarket",
+   "type": "shop=supermarket",
+   "pos": [
+    204.1,
+    115.8
+   ],
+   "building": 31042257101,
+   "facade": [
+    208.0,
+    119.7
+   ],
+   "refs": [
+    "osm:node/4408395291"
+   ],
+   "confidence": "medium"
+  },
+  {
+   "name": "Afros Yacht Services",
+   "name_source": "OpenStreetMap",
+   "kind": "Travel",
+   "type": "shop=travel_agency",
+   "pos": [
+    224.4,
+    109.1
+   ],
+   "building": 727547143,
+   "facade": [
+    228.4,
+    115.5
+   ],
+   "refs": [
+    "osm:node/6818021729"
+   ],
+   "confidence": "medium"
+  },
+  {
+   "name": "Marina Café",
+   "name_source": "OpenStreetMap",
+   "kind": "Cafe",
+   "type": "bar",
+   "pos": [
+    229.5,
+    130.2
+   ],
+   "building": 9000000015056,
+   "facade": [
+    231.3,
+    130.6
+   ],
+   "refs": [
+    "osm:node/2126821053",
+    "overture:7dc57ac4-7af9-4533-a"
+   ],
+   "confidence": "high"
+  },
+  {
+   "name": "Dari Dari Taverna",
+   "name_source": "Overture",
+   "kind": "Bar",
+   "type": "bar",
+   "pos": [
+    227.6,
+    139.9
+   ],
+   "building": 9000000018912,
+   "facade": [
+    228.6,
+    137.8
+   ],
+   "refs": [
+    "overture:b94c9d14-5ec3-49d5-9"
+   ],
+   "confidence": "medium"
+  },
+  {
+   "name": "IRIA Rent a Car",
+   "name_source": "OpenStreetMap",
+   "kind": "Rental",
+   "type": "car_rental",
+   "pos": [
+    246.1,
+    132.2
+   ],
+   "building": 310422566,
+   "facade": [
+    242.1,
+    134.5
+   ],
+   "refs": [
+    "osm:node/5068149121"
+   ],
+   "confidence": "medium"
+  },
+  {
+   "name": "Paros Port Service",
+   "name_source": "Overture",
+   "kind": "Travel",
+   "type": "travel_service",
+   "pos": [
+    237.1,
+    164.4
+   ],
+   "building": 591778313,
+   "facade": [
+    236.1,
+    168.5
+   ],
+   "refs": [
+    "overture:5ce2b816-2d85-49d8-9"
+   ],
+   "confidence": "medium"
+  },
+  {
+   "name": "To Souvlaki Tou Pepe",
+   "name_source": "OpenStreetMap",
+   "kind": "Taverna",
+   "type": "restaurant",
+   "pos": [
+    275.8,
+    165.2
+   ],
+   "building": 31042257201,
+   "facade": [
+    274.3,
+    162.5
+   ],
+   "refs": [
+    "osm:node/4795208602",
+    "overture:9137702c-1c38-46bd-8"
+   ],
+   "confidence": "high"
+  },
+  {
+   "name": "Elaea",
+   "name_source": "OpenStreetMap",
+   "kind": "Taverna",
+   "type": "restaurant",
+   "pos": [
+    284.1,
+    164.5
+   ],
+   "building": 31042257202,
+   "facade": [
+    283.7,
+    164.1
+   ],
+   "refs": [
+    "osm:node/14056671527"
+   ],
+   "confidence": "medium"
+  },
+  {
+   "name": "ΕΛΤΑ (Hellenic Post)",
+   "name_source": "Overture",
+   "kind": "PostOffice",
+   "type": "post_office",
+   "pos": [
+    314.3,
+    177.4
+   ],
+   "building": 31042257502,
+   "facade": [
+    308.1,
+    170.9
+   ],
+   "refs": [
+    "overture:c772cd8c-8f0f-441d-b"
+   ],
+   "confidence": "medium"
+  },
+  {
+   "name": "Trata",
+   "name_source": "OpenStreetMap",
+   "kind": "Taverna",
+   "type": "restaurant",
+   "pos": [
+    380.5,
+    212.4
+   ],
+   "building": 1474966083,
+   "facade": [
+    366.2,
+    206.2
+   ],
+   "refs": [
+    "osm:node/4795208798"
+   ],
+   "confidence": "high",
+   "note": "Moved 2026-12-12: the owner and the owner's photos put Trata in the corner building of Αλκίμαχου and the harbour road (OSM 1474966083, the first building on the home's side of the street), its blue-and-white striped awnings and blue sign on the harbour-road front; the OSM node lies 6 m off it, in the next block, and the survey had matched it to an ML footprint there"
+  },
+  {
+   "name": "Aromas",
+   "name_source": "OpenStreetMap",
+   "kind": "Taverna",
+   "type": "restaurant",
+   "pos": [
+    382.8,
+    220.5
+   ],
+   "building": 1474966086,
+   "facade": [
+    391.9,
+    225.7
+   ],
+   "refs": [
+    "osm:node/5064390521",
+    "overture:0eeeed1f-bd55-4576-a"
+   ],
+   "confidence": "high"
+  },
+  {
+   "name": "Taberna Kali Orexi",
+   "name_source": "OpenStreetMap",
+   "kind": "Taverna",
+   "type": "restaurant",
+   "pos": [
+    389.4,
+    226.7
+   ],
+   "building": 1474966086,
+   "facade": [
+    391.9,
+    225.7
+   ],
+   "refs": [
+    "osm:node/5064390125"
+   ],
+   "confidence": "medium"
+  },
+  {
+   "name": "Asterias Hotel",
+   "name_source": "Overture",
+   "kind": "Hotel",
+   "type": "hotel",
+   "pos": [
+    401.2,
+    250.4
+   ],
+   "building": 9000000007984,
+   "facade": [
+    407.0,
+    247.8
+   ],
+   "refs": [
+    "overture:103bbcfc-41dd-4df7-a"
+   ],
+   "confidence": "medium"
+  },
+  {
+   "name": "Aeoli",
+   "name_source": "OpenStreetMap",
+   "kind": "Taverna",
+   "type": "restaurant",
+   "pos": [
+    410.7,
+    242.3
+   ],
+   "building": 9000000007984,
+   "facade": [
+    407.0,
+    247.8
+   ],
+   "refs": [
+    "osm:node/4309104223",
+    "overture:44f99511-dfe3-47ce-8"
+   ],
+   "confidence": "high"
+  },
+  {
+   "name": "Hotel Stella",
+   "name_source": "OpenStreetMap",
+   "kind": "Hotel",
+   "type": "hotel",
+   "pos": [
+    430.5,
+    269.1
+   ],
+   "building": 900000000496001,
+   "facade": [
+    438.5,
+    277.5
+   ],
+   "refs": [
+    "osm:node/6731326101"
+   ],
+   "confidence": "medium"
+  },
+  {
+   "name": "Corner",
+   "name_source": "OpenStreetMap",
+   "kind": "Bakery",
+   "type": "shop=bakery",
+   "pos": [
+    -95.0,
+    59.4
+   ],
+   "building": 9000000002400,
+   "facade": [
+    -97.7,
+    63.7
+   ],
+   "refs": [
+    "osm:node/4327218268"
+   ],
+   "confidence": "medium"
+  },
+  {
+   "name": "Μύλος Café",
+   "name_source": "Overture",
+   "kind": "Cafe",
+   "type": "coffee_shop",
+   "pos": [
+    -95.9,
+    66.9
+   ],
+   "building": 9000000002400,
+   "facade": [
+    -97.7,
+    63.7
+   ],
+   "refs": [
+    "overture:76d96c19-cf87-4cfe-a"
+   ],
+   "confidence": "medium"
+  },
+  {
+   "name": "ELLER Boutique",
+   "name_source": "Overture",
+   "kind": "Shop",
+   "type": "clothing_store",
+   "pos": [
+    -112.4,
+    58.9
+   ],
+   "building": 1455092470,
+   "facade": [
+    -107.3,
+    65.0
+   ],
+   "refs": [
+    "overture:fb18f19b-e355-4100-a"
+   ],
+   "confidence": "medium"
+  },
+  {
+   "name": "John's Rooms & Studios",
+   "name_source": "Overture",
+   "kind": "Hotel",
+   "type": "hotel",
+   "pos": [
+    -95.6,
+    42.0
+   ],
+   "building": 9000000000944,
+   "facade": [
+    -90.6,
+    45.0
+   ],
+   "refs": [
+    "overture:8d1ecff5-8400-45c8-b"
+   ],
+   "confidence": "medium"
+  },
+  {
+   "name": "Cultivos Coffee",
+   "name_source": "Overture",
+   "kind": "Cafe",
+   "type": "coffee_shop",
+   "pos": [
+    -96.1,
+    58.9
+   ],
+   "building": 9000000002400,
+   "facade": [
+    -97.7,
+    63.7
+   ],
+   "refs": [
+    "overture:342ceaa7-0ab2-4c9c-8"
+   ],
+   "confidence": "medium"
+  },
+  {
+   "name": "Γυραδικο",
+   "name_source": "Overture",
+   "kind": "Taverna",
+   "type": "greek_restaurant",
+   "pos": [
+    -85.4,
+    49.6
+   ],
+   "building": 1284632743,
+   "facade": [
+    -83.8,
+    63.8
+   ],
+   "refs": [
+    "overture:f7f925bf-4122-44a2-9"
+   ],
+   "confidence": "medium"
+  },
+  {
+   "name": "Taverna Hellas",
+   "name_source": "OpenStreetMap",
+   "kind": "Taverna",
+   "type": "cafe",
+   "pos": [
+    -81.0,
+    64.7
+   ],
+   "building": 1284632743,
+   "facade": [
+    -83.8,
+    63.8
+   ],
+   "refs": [
+    "osm:node/5064390622",
+    "overture:6d0eaa8c-f4ef-46d0-9"
+   ],
+   "confidence": "medium"
+  },
+  {
+   "name": "Paros Drive",
+   "name_source": "Overture",
+   "kind": "Rental",
+   "type": "car_rental_service",
+   "pos": [
+    -70.7,
+    66.9
+   ],
+   "building": 9000000004672,
+   "facade": [
+    -63.3,
+    67.8
+   ],
+   "refs": [
+    "overture:55ca9ef1-8ec1-429d-b"
+   ],
+   "confidence": "medium"
+  },
+  {
+   "name": "Limani Cafe",
+   "name_source": "OpenStreetMap",
+   "kind": "Taverna",
+   "type": "restaurant",
+   "pos": [
+    -66.7,
+    65.5
+   ],
+   "building": 9000000004672,
+   "facade": [
+    -63.3,
+    67.8
+   ],
+   "refs": [
+    "osm:node/11966174570",
+    "overture:718d9c46-0dbc-41f8-8"
+   ],
+   "confidence": "medium"
+  },
+  {
+   "name": "Dos On Board",
+   "name_source": "Overture",
+   "kind": "Cafe",
+   "type": "coffee_shop",
+   "pos": [
+    -61.7,
+    43.3
+   ],
+   "building": 128463274505,
+   "facade": [
+    -61.4,
+    48.4
+   ],
+   "refs": [
+    "overture:ee7ca25c-4673-438d-8"
+   ],
+   "confidence": "medium"
+  },
+  {
+   "name": "Paradise Rent a Car",
+   "name_source": "Overture",
+   "kind": "Rental",
+   "type": "car_rental_service",
+   "pos": [
+    -51.4,
+    40.4
+   ],
+   "building": 128463274504,
+   "facade": [
+    -46.7,
+    49.8
+   ],
+   "refs": [
+    "overture:f90faf1e-2824-485d-b"
+   ],
+   "confidence": "medium"
+  },
+  {
+   "name": "Γρηγόρης",
+   "name_source": "OpenStreetMap",
+   "kind": "Cafe",
+   "type": "fast_food",
+   "pos": [
+    -48.8,
+    57.6
+   ],
+   "building": 1284632746,
+   "facade": [
+    -46.4,
+    61.5
+   ],
+   "refs": [
+    "osm:node/5346904403",
+    "overture:de96a56a-f6bc-48e6-8"
+   ],
+   "confidence": "medium"
+  },
+  {
+   "name": "AUTO DERMATAS PAROS RENTALS | Car Rental Paros | Ενοικιάσεις Αυτοκινήτων |",
+   "name_source": "Overture",
+   "kind": "Rental",
+   "type": "bus_rental",
+   "pos": [
+    -45.6,
+    62.7
+   ],
+   "building": 1284632746,
+   "facade": [
+    -46.4,
+    61.5
+   ],
+   "refs": [
+    "overture:4ecb98c2-f713-4300-9"
+   ],
+   "confidence": "medium"
+  },
+  {
+   "name": "Hotel Kontes",
+   "name_source": "Overture",
+   "kind": "Hotel",
+   "type": "hotel",
+   "pos": [
+    -46.0,
+    36.6
+   ],
+   "building": 128463274501,
+   "facade": [
+    -43.3,
+    46.0
+   ],
+   "refs": [
+    "overture:12dee4ba-e1c5-4ec8-b"
+   ],
+   "confidence": "medium"
+  },
+  {
+   "name": "Ferry Travel Greece",
+   "name_source": "Overture",
+   "kind": "Travel",
+   "type": "travel_service",
+   "pos": [
+    -37.5,
+    61.0
+   ],
+   "building": 9000000016288,
+   "facade": [
+    -33.5,
+    66.8
+   ],
+   "refs": [
+    "overture:9c87918a-d835-482a-8"
+   ],
+   "confidence": "medium"
+  },
+  {
+   "name": "Oasis",
+   "name_source": "OpenStreetMap",
+   "kind": "Hotel",
+   "type": "hotel",
+   "pos": [
+    -34.2,
+    51.5
+   ],
+   "building": 128463274702,
+   "facade": [
+    -34.5,
+    52.6
+   ],
+   "refs": [
+    "osm:node/5346904404",
+    "overture:2196e83f-e018-43ad-a",
+    "overture:cbcda8f2-0742-4970-9"
+   ],
+   "confidence": "medium"
+  },
+  {
+   "name": "Alpha Bank",
+   "name_source": "OpenStreetMap",
+   "kind": "Bank",
+   "type": "bank",
+   "pos": [
+    -25.3,
+    34.5
+   ],
+   "building": 1284632753,
+   "facade": [
+    -22.9,
+    41.6
+   ],
+   "refs": [
+    "osm:node/4804243188",
+    "overture:dd9a1768-b373-4827-a"
+   ],
+   "confidence": "medium"
+  },
+  {
+   "name": "Ζορμπάς",
+   "name_source": "OpenStreetMap",
+   "kind": "Taverna",
+   "type": "restaurant",
+   "pos": [
+    -26.9,
+    45.6
+   ],
+   "building": 128463274703,
+   "facade": [
+    -29.6,
+    47.1
+   ],
+   "refs": [
+    "osm:node/5346904409"
+   ],
+   "confidence": "medium"
+  },
+  {
+   "name": "Holidays Travel Paros",
+   "name_source": "Overture",
+   "kind": "Travel",
+   "type": "travel_service",
+   "pos": [
+    -27.8,
+    51.3
+   ],
+   "building": 9000000016288,
+   "facade": [
+    -33.5,
+    66.8
+   ],
+   "refs": [
+    "overture:bccdda10-378a-4e6c-8"
+   ],
+   "confidence": "medium"
+  },
+  {
+   "name": "Cyclades rent a car",
+   "name_source": "OpenStreetMap",
+   "kind": "Rental",
+   "type": "car_rental",
+   "pos": [
+    -26.9,
+    53.4
+   ],
+   "building": 9000000016288,
+   "facade": [
+    -33.5,
+    66.8
+   ],
+   "refs": [
+    "osm:node/11220168137",
+    "overture:5b5b485c-1c33-4d32-a"
+   ],
+   "confidence": "medium"
+  },
+  {
+   "name": "Mastiha Gelato",
+   "name_source": "Overture",
+   "kind": "IceCream",
+   "type": "ice_cream_shop",
+   "pos": [
+    -20.7,
+    41.6
+   ],
+   "building": 9000000017296,
+   "facade": [
+    -20.3,
+    47.2
+   ],
+   "refs": [
+    "overture:16a0086d-f7e7-4a63-a"
+   ],
+   "confidence": "medium"
+  },
+  {
+   "name": "Hair line coiffure",
+   "name_source": "Overture",
+   "kind": "Shop",
+   "type": "beauty_salon",
+   "pos": [
+    -20.4,
+    42.9
+   ],
+   "building": 9000000017296,
+   "facade": [
+    -20.3,
+    47.2
+   ],
+   "refs": [
+    "overture:2362fa7b-be45-4f46-8"
+   ],
+   "confidence": "medium"
+  },
+  {
+   "name": "Paros Grecia",
+   "name_source": "Overture",
+   "kind": "Travel",
+   "type": "tour_operator",
+   "pos": [
+    -8.2,
+    52.2
+   ],
+   "building": 9000000017296,
+   "facade": [
+    -20.3,
+    47.2
+   ],
+   "refs": [
+    "overture:d1f0628b-7b70-4c8b-a"
+   ],
+   "confidence": "medium"
+  },
+  {
+   "name": "Enterprise Rent-A-Car",
+   "name_source": "Overture",
+   "kind": "Rental",
+   "type": "travel_service",
+   "pos": [
+    27.2,
+    49.2
+   ],
+   "building": 9000000016928,
+   "facade": [
+    31.7,
+    44.6
+   ],
+   "refs": [
+    "overture:2c068bf4-4ef6-48ee-a"
+   ],
+   "confidence": "medium"
+  }
+ ],
+ "terraces": [
+  {
+   "id": "little-green-rocket",
+   "style": "Reeds",
+   "place": "little-green-rocket",
+   "polygon": [
+    [
+     338,
+     186
+    ],
+    [
+     350,
+     186
+    ],
+    [
+     352,
+     199
+    ],
+    [
+     340,
+     200
+    ]
+   ],
+   "height": 2.7,
+   "confidence": "medium",
+   "note": "covered terrace from listing photos (date unknown): white-painted timber pergola beams with reed matting, reed-screen side fences, red cube planters with pink busy lizzies, about 8-10 square white tables, painted wooden taverna chairs; the Norfolk pine stands right behind the side fence. Outline low confidence (aerial imagery)"
+  },
+  {
+   "id": "trata-yard",
+   "style": "Vine",
+   "area": [
+    [
+     375,
+     205
+    ],
+    [
+     395,
+     205
+    ],
+    [
+     395,
+     232
+    ],
+    [
+     375,
+     232
+    ]
+   ],
+   "height": 3.0,
+   "confidence": "low",
+   "note": "the block between the harbour road and Ευδήμου holding Trata, Aromas and Kali Orexi has a large dark-green canopy over its yard in the imagery (a vine pergola or trees): drawn as a green canopy over the open ground of the block. Low confidence, applied at the owner's request (2026-12-12)"
+  }
+ ]
+}

@@ -63,6 +63,9 @@ EPS = 1e-3
 
 # Material slots, in order. Names are what the web client looks up.
 MATERIALS = ["Plaster", "PlasterBase", "Roof", "Stone", "Trim", "Marble", "Reveal"] + [f"Shutter{i}" for i in range(6)]
+# A hand-described house (a building with `detail`, the home): its terrace tiles and screed, rough
+# unpainted render, timber, painted shutters, cream canvas, terracotta pots, glass.
+MATERIALS += ["Tile", "Screed", "Render", "Wood", "Paint", "Fabric", "Terracotta", "Glass", "Leaf"]
 SLOT = {name: i for i, name in enumerate(MATERIALS)}
 SHUTTER_COUNT = 6
 
@@ -150,7 +153,7 @@ def boundary_distance(poly: list, q: tuple) -> float:
 
 
 def has_lip(b: dict) -> bool:
-    return b["kind"] != "Castle" and abs(signed_area(b["footprint"])) > 12.0
+    return b["kind"] != "Castle" and "detail" not in b and abs(signed_area(b["footprint"])) > 12.0
 
 
 def occlusion(buildings: list, height):
@@ -266,7 +269,160 @@ def add_body(bm: bmesh.types.BMesh, b: dict, height, hidden) -> tuple:
             box(bm, Matrix.Translation((px, py + 0.95, top + 1.15)), (1.3, 0.42, 0.42), SLOT["Marble"])
             box(bm, Matrix.Translation((px, py + 0.75, top + 0.5)), (1.0, 0.08, 0.95), SLOT["Trim"])
 
+    if "detail" in b:
+        add_detail(bm, b)
     return (len(quads) - len(culled), len(culled))
+
+
+def prism(bm: bmesh.types.BMesh, ring: list, bottom: float, top: float, side: int, cap: int) -> None:
+    """Walls round a CCW ring from bottom to top and a flat cap."""
+    low = [bm.verts.new((x, y, bottom)) for x, y in ring]
+    high = [bm.verts.new((x, y, top)) for x, y in ring]
+    n = len(ring)
+    for i in range(n):
+        j = (i + 1) % n
+        bm.faces.new((low[i], low[j], high[j], high[i])).material_index = side
+    bm.faces.new(high).material_index = cap
+
+
+def flat(bm: bmesh.types.BMesh, ring: list, z: float, slot: int) -> None:
+    bm.faces.new([bm.verts.new((x, y, z)) for x, y in ring]).material_index = slot
+
+
+def item_frame(pos, z: float, turn: float) -> Matrix:
+    return Matrix.Translation((pos[0], pos[1], z)) @ Matrix.Rotation(turn, 4, "Z")
+
+
+def cylinder(bm: bmesh.types.BMesh, matrix: Matrix, radius: float, depth: float, slot: int, sides: int = 12, scale=(1.0, 1.0)) -> None:
+    geom = bmesh.ops.create_cone(bm, cap_ends=True, segments=sides, radius1=radius, radius2=radius, depth=depth, matrix=matrix @ Matrix.Diagonal((scale[0], scale[1], 1.0, 1.0)))
+    for f in {f for v in geom["verts"] for f in v.link_faces}:
+        f.material_index = slot
+
+
+def add_detail(bm: bmesh.types.BMesh, b: dict) -> None:
+    """The home (osm_to_world.py survey_details, docs/spawn-area.md): its own parapet (smooth white
+    by the tiles, rough render by the screed), the terrace finishes, the rooftop studio and block,
+    chimneys and antennas, the street front's arched door recess, shuttered window and balcony, and
+    the terrace furniture."""
+    d = b["detail"]
+    roof = d["roof"]
+    (sx0, sy0), (sx1, sy1) = d["parapet"]["split"]
+    bare_c = centroid(d["bare"])
+
+    def side(p) -> float:
+        return (sx1 - sx0) * (p[1] - sy0) - (sy1 - sy0) * (p[0] - sx0)
+
+    bare_sign = side(bare_c) > 0
+    flat(bm, d["tiled"], roof + 0.012, SLOT["Tile"])
+    flat(bm, d["bare"], roof + 0.012, SLOT["Screed"])
+    for part in b.get("parts", []):
+        ring = [tuple(q) for q in part["footprint"]]
+        if signed_area(ring) < 0:
+            ring = ring[::-1]
+        if part["kind"] == "Parapet":
+            rough = (side(centroid(ring)) > 0) == bare_sign
+            # the bitumen upturn at the foot of the bare zone's parapet is the dark Reveal band
+            prism(bm, ring, roof - 0.05, part["top"], SLOT["Render" if rough else "Plaster"], SLOT["Render" if rough else "Trim"])
+            if rough:
+                cx, cy = centroid(ring)
+                prism(bm, [(x + (cx - x) * 0.02, y + (cy - y) * 0.02) for x, y in ring], roof, roof + 0.15, SLOT["Reveal"], SLOT["Reveal"])
+        else:
+            small = abs(signed_area(ring)) < 1.0
+            prism(bm, ring, roof - 0.05, part["top"], SLOT["Render" if small and part["top"] - roof < 3.0 else "Plaster"], SLOT["Roof"] if not small else SLOT["Trim"])
+            if small:
+                cx, cy = centroid(ring)
+                box(bm, Matrix.Translation((cx, cy, part["top"] + 0.1)), (0.75, 0.75, 0.06), SLOT["Trim"])
+                for k in (-1, 1):
+                    box(bm, Matrix.Translation((cx + 0.22 * k, cy, part["top"] + 0.04)), (0.08, 0.5, 0.08), SLOT["Trim"])
+
+    for o in d["openings"]:
+        f = item_frame(o["pos"], o["z"], o["facing"] - math.pi / 2)  # local y outward
+        w, h = o["width"], o["height"]
+        if o["kind"] == "Door":
+            box(bm, f @ Matrix.Translation((0, 0.02, h / 2)), (w + 0.12, 0.05, h + 0.06), SLOT["Marble"])
+            box(bm, f @ Matrix.Translation((0, 0.04, h / 2)), (w, 0.05, h), SLOT["Reveal"])
+            box(bm, f @ Matrix.Translation((0, 0.06, h / 2)), (w - 0.12, 0.04, h - 0.1), SLOT["Glass"])
+        elif o["kind"] == "Window":
+            sill = 0.9 if o["z"] >= roof - 0.01 else 0.0
+            box(bm, f @ Matrix.Translation((0, 0.03, sill + h / 2)), (w, 0.05, h), SLOT["Reveal"])
+            box(bm, f @ Matrix.Translation((0, 0.09, sill - 0.04)), (w + 0.2, 0.18, 0.05), SLOT["Marble"])
+            slot = SLOT["Paint" if o.get("shutters") == "Blue" else "Wood"]
+            for k in (-1, 1):
+                box(bm, f @ Matrix.Translation((k * w * 0.27, 0.08, sill + h / 2)), (w * 0.46, 0.04, h - 0.04), slot)
+        elif o["kind"] == "Arch":
+            r = w / 2
+            spring = h - r
+            box(bm, f @ Matrix.Translation((0, 0.015, spring / 2)), (w, 0.04, spring), SLOT["Reveal"])
+            cylinder(bm, f @ Matrix.Translation((0, 0.015, spring)) @ Matrix.Rotation(math.pi / 2, 4, "X"), r, 0.04, SLOT["Reveal"], 16)
+            box(bm, f @ Matrix.Translation((0, 0.05, 1.1)), (1.15, 0.05, 2.2), SLOT["Wood"])
+            box(bm, f @ Matrix.Translation((0, 0.0, -0.05)), (w + 0.3, 0.6, 0.12), SLOT["Marble"])
+    for bal in d["balconies"]:
+        f = item_frame(bal["pos"], bal["z"], bal["facing"] - math.pi / 2)
+        w, dep = bal["width"], bal["depth"]
+        # A recessed balcony sits in a dark loggia cut into the wall; the others are cantilevered.
+        y0 = -dep if bal["recessed"] else 0.0
+        if bal["recessed"]:
+            box(bm, f @ Matrix.Translation((0, 0.01, 1.3)), (w, 0.02, 2.6), SLOT["Reveal"])
+        box(bm, f @ Matrix.Translation((0, y0 + dep / 2, -0.075)), (w, dep, 0.15), SLOT["Trim"])
+        box(bm, f @ Matrix.Translation((0, 0.03 + (0.0 if not bal["recessed"] else 0.02), 1.1)), (1.3, 0.06, 2.2), SLOT["Trim"])
+        box(bm, f @ Matrix.Translation((0, 0.04, 1.1)), (0.04, 0.06, 2.2), SLOT["Reveal"])
+        front = y0 + dep - 0.03
+        box(bm, f @ Matrix.Translation((0, front, 1.0)), (w, 0.06, 0.05), SLOT["Trim"])
+        bars = max(2, int(w / 0.14))
+        for k in range(bars + 1):
+            box(bm, f @ Matrix.Translation((-w / 2 + k * w / bars, front, 0.5)), (0.025, 0.025, 1.0), SLOT["Trim"])
+        if not bal["recessed"]:
+            for sgn in (-1, 1):
+                box(bm, f @ Matrix.Translation((sgn * (w / 2 - 0.03), dep / 2, 1.0)), (0.05, dep, 0.05), SLOT["Trim"])
+                for k in range(1, int(dep / 0.14)):
+                    box(bm, f @ Matrix.Translation((sgn * (w / 2 - 0.03), k * 0.14, 0.5)), (0.025, 0.025, 1.0), SLOT["Trim"])
+        if bal["canopy"]:
+            box(bm, f @ Matrix.Translation((0, 0.3, 2.55)), (1.7, 0.6, 0.1), SLOT["Trim"])
+        if bal["awning"]:
+            box(bm, f @ Matrix.Translation((0, dep / 2 + 0.05, 2.35)) @ Matrix.Rotation(-0.3, 4, "X"), (w, dep + 0.2, 0.03), SLOT["Fabric"])
+    cp = d["carport"]
+    (ax, ay), (cx, cy) = cp["from"], cp["to"]
+    f = item_frame(((ax + cx) / 2, (ay + cy) / 2), cp["z"], cp["facing"] - math.pi / 2)
+    span = math.dist(cp["from"], cp["to"])
+    box(bm, f @ Matrix.Translation((0, 0.01, 1.1)), (span - 0.2, 0.02, 2.2), SLOT["Reveal"])
+    box(bm, f @ Matrix.Translation((0, cp["depth"] / 2, cp["height"])) @ Matrix.Rotation(0.08, 4, "X"), (span, cp["depth"], 0.05), SLOT["Reveal"])
+    for sgn in (-1, 1):
+        box(bm, f @ Matrix.Translation((sgn * (span / 2 - 0.05), cp["depth"] - 0.05, cp["height"] / 2)), (0.06, 0.06, cp["height"]), SLOT["Reveal"])
+    px, py = d["downpipe"]
+    box(bm, Matrix.Translation((px, py, (cp["z"] + d["roof"]) / 2)) @ Matrix.Rotation(cp["facing"], 4, "Z") @ Matrix.Translation((0.06, 0, 0)), (0.1, 0.1, d["roof"] - cp["z"]), SLOT["Trim"])
+
+    for it in d["items"]:
+        f = item_frame(it["pos"], it["z"], it.get("turn", 0.0))
+        kind = it["kind"]
+        if kind == "Table":
+            cylinder(bm, f @ Matrix.Translation((0, 0, 0.74)), 0.55, 0.04, SLOT["Wood"], 16, (1.6, 1.0))
+            for k in (-1, 1):
+                box(bm, f @ Matrix.Translation((0.6 * k, 0, 0.36)), (0.06, 0.6, 0.72), SLOT["Wood"])
+        elif kind == "Lounger":
+            box(bm, f @ Matrix.Translation((0.05, 0, 0.22)), (0.6, 0.6, 0.06), SLOT["Wood"])
+            box(bm, f @ Matrix.Translation((0.05, 0, 0.28)), (0.55, 0.55, 0.07), SLOT["Fabric"])
+            box(bm, f @ Matrix.Translation((0.36, 0, 0.6)) @ Matrix.Rotation(-0.35, 4, "Y"), (0.06, 0.58, 0.8), SLOT["Wood"])
+            box(bm, f @ Matrix.Translation((0.31, 0, 0.62)) @ Matrix.Rotation(-0.35, 4, "Y"), (0.07, 0.53, 0.7), SLOT["Fabric"])
+            for k in (-1, 1):
+                box(bm, f @ Matrix.Translation((0.05, 0.28 * k, 0.33)), (0.5, 0.04, 0.04), SLOT["Wood"])
+                box(bm, f @ Matrix.Translation((0.05, 0.28 * k, 0.1)), (0.5, 0.04, 0.2), SLOT["Wood"])
+        elif kind == "Parasol":
+            box(bm, f @ Matrix.Translation((0, 0, 0.06)), (0.5, 0.5, 0.12), SLOT["Trim"])
+            box(bm, f @ Matrix.Translation((0, 0, 1.25)), (0.05, 0.05, 2.4), SLOT["Wood"])
+            canopy = bmesh.ops.create_cone(bm, cap_ends=False, segments=4, radius1=2.1, radius2=0.05, depth=0.5, matrix=f @ Matrix.Translation((0, 0, 2.45)) @ Matrix.Rotation(math.pi / 4, 4, "Z"))
+            for face_ in {g for v in canopy["verts"] for g in v.link_faces}:
+                face_.material_index = SLOT["Fabric"]
+        elif kind == "Pot":
+            cylinder(bm, f @ Matrix.Translation((0, 0, 0.22)), 0.22, 0.44, SLOT["Terracotta"], 10)
+            cylinder(bm, f @ Matrix.Translation((0, 0, 0.75)), 0.35, 0.6, SLOT["Leaf"], 8)
+        elif kind == "AirCon":
+            box(bm, f @ Matrix.Translation((-0.25, 0, 0.3)), (0.32, 0.8, 0.6), SLOT["Trim"])
+        elif kind == "Lamp":
+            box(bm, f @ Matrix.Translation((0, 0.08, 0)), (0.18, 0.18, 0.18), SLOT["Trim"])
+        elif kind == "Antenna":
+            box(bm, f @ Matrix.Translation((0, 0, it["height"] / 2)), (0.04, 0.04, it["height"]), SLOT["Reveal"])
+            for k in range(3):
+                box(bm, f @ Matrix.Translation((0, 0, it["height"] - 0.15 - 0.3 * k)), (0.9 - 0.15 * k, 0.03, 0.03), SLOT["Reveal"])
 
 
 def add_far_body(bm: bmesh.types.BMesh, b: dict, hidden) -> tuple:

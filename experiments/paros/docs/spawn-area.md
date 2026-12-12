@@ -402,7 +402,41 @@ Read by the converter like spawn-area.json (`SURVEYS`); only `high` and `medium`
 * `yards.areas[]`: polygons where yard kinds come from the imagery; `yards.kinds[]`: `{id, at[x,y], kind:
   Courtyard | Garden | Dirt | Open, confidence, ...}`: the yard containing `at` gets that kind (`Open`: no yard,
   no wall).
-* `trees[]`: tree canopies read from the imagery, `{id, kind, pos, canopy_radius, confidence}`.
+* `trees[]`: tree canopies read from the imagery, `{id, kind, pos, canopy_radius, confidence}`. `kind:
+  "Araucaria"` (spawn-area.json t-lgr, the Norfolk Island pine at (357, 193.5)) takes `height` (21 m) and
+  `trunk_radius` (0.35 m) instead and becomes a landmark (README 2026-12-12); no tree is planted within 3 m of it.
+* `details[]` (2026-12-12): a building described by hand, `{ref, building: id, confidence, frame: {origin, u, v},
+  storeys, roof_above_street, street_door[u,v], facade: {arch, windows[], balconies[{at, width, depth,
+  floor, canopy?, awning?, recessed?}], carport, downpipe}, parapet: {height, thickness,
+  tiled_finish, bare_finish}, terrace: {split_u, bare_side, tiles, bare}, rooftop: [{rect[u0,v0,u1,v1], height,
+  kind}], openings: [{kind, at[u,v], faces: ±u|±v, width, height}], items: [{kind, at, turn?, on?, height?}]}`,
+  all in the local frame (u along the street, v away from it, metres). The converter (`survey_details`) sets the
+  building's top to the street height at the door plus `roof_above_street`, adds its `parts` (a parapet wall per
+  footprint edge, the rooftop rooms, the chimneys) for the rules and its `detail` for Blender. One entry: the
+  home, Αλκίμαχου 5 (OSM 1474966089), from the owner and `docs/photo-reference.md`.
+
+### `harbours.json` (`schema: "harbours/1"`, 2026-12-12)
+
+The harbours' boats and decks from the imagery survey and the owner's photos, read by the converter
+(`HARBOURS`; only `high` and `medium` items):
+
+* `moles[]`: `{id, osm, line[[x,y],[x,y]], deck_width, side: right|left, confidence, note}`: a deck `deck_width`
+  wide on that side of the line, painted as pier and laid at quay level. The fishing harbour's mole (OSM 504438261,
+  taken for a revetment before, 8 m) and the marina's finger pier (inferred from its boats, 5 m).
+* `rows[]`: `{id, harbour, from, to, count, heading: radians | "along", length[min,max], kinds{Kind: weight},
+  layout, seen, confidence}`: `count` boats with their sterns spread along from→to (bows along `heading`;
+  `along`: alternately alongside and perpendicular), kind and length hashed from the id.
+* `boats[]`: `{id, kind, berth: Afloat|Ashore, pos, heading, length, seen, confidence}`.
+
+The converter moves each boat out along its heading until it is clear of land, piers and the boats placed before
+it (`moor_boats`) and reports what it left out (15 of 109 on 2026-12-12: the fishing harbour's west quay, the
+marina finger's east side, two single boats on the pier).
+
+### `seafront-businesses.json` (`schema: "businesses/1"`, 2026-12-12)
+
+`businesses[]`: `{name | null, name_source: OpenStreetMap | Overture, kind, type, pos, building, facade, refs,
+confidence}` (55 along the seafront, duplicates dropped); `terraces[]`: `{id, style: Reeds | Vine, polygon | area,
+height, confidence, note}`. See the README's Businesses section for licences.
 
 ### Needs the owner's help
 

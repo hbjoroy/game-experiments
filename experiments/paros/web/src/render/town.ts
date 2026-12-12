@@ -14,6 +14,8 @@ import { shore } from "./shore";
 import { streets } from "./streets";
 import { planter, scenery } from "./vegetation";
 import { garage } from "./vehicles";
+import { harbour } from "./boats";
+import { shopMaterials, shopMeshes } from "./shopfronts";
 import { type BarrierMaterials, barrierMeshes } from "./barriers";
 import type { Models, Parts } from "./models";
 import { heightField, type HeightField } from "./terrain";
@@ -107,13 +109,25 @@ const openings = (b: Building, height: HeightField): { readonly windows: readonl
       return { a, c, e, t, ground };
     });
   });
-  const doorSlot = slots.findIndex((s) => s.e === longest);
+  // A hand-described house (the home) has its street front modelled in Blender: no generic door,
+  // nor windows on the wall nearest its street door.
+  const door = b.detail?.door;
+  const streetEdge = door
+    ? edges.reduce(
+        (best, [a, c], i) => {
+          const d = Math.hypot((a[0] + c[0]) / 2 - door[0], (a[1] + c[1]) / 2 - door[1]);
+          return d < best.d ? { i, d } : best;
+        },
+        { i: -1, d: Infinity },
+      ).i
+    : -1;
+  const doorSlot = door ? -1 : slots.findIndex((s) => s.e === longest);
   // The door model's origin is its threshold, the window's the middle of the opening.
   const doors = doorSlot >= 0 ? [slots[doorSlot]].flatMap((s) => (s ? [{ matrix: place(s.a, s.c, s.t, s.ground), colour }] : [])) : [];
   const windows = slots.flatMap((s, si) => {
     const floors = Math.max(1, Math.round((b.top - s.ground - 0.45) / LEVEL));
     return Array.from({ length: floors }, (_, f) => f).flatMap((f) => {
-      const skip = (f === 0 && si === doorSlot) || hash(b.id * 31 + si * 7 + f) < 0.25;
+      const skip = (f === 0 && si === doorSlot) || s.e === streetEdge || hash(b.id * 31 + si * 7 + f) < 0.25;
       return skip ? [] : [{ matrix: place(s.a, s.c, s.t, s.ground + f * LEVEL + 1.65), colour }];
     });
   });
@@ -275,7 +289,7 @@ const pierGeometry = (pier: Pier): THREE.BufferGeometry | null => {
 const surfaceMaterial = (s: { readonly map: THREE.Texture; readonly bump: THREE.Texture }, opts: THREE.MeshStandardMaterialParameters): THREE.MeshStandardMaterial =>
   new THREE.MeshStandardMaterial({ map: s.map, bumpMap: s.bump, bumpScale: 1.5, ...opts });
 
-export const buildTown = (world: BaseData, models: Models): Town => {
+export const buildTown = (world: BaseData, models: Models, lite: boolean): Town => {
   const group = new THREE.Group();
   const cells = decodeTerrain(world.terrain);
   const height = heightField(world.elevation);
@@ -310,6 +324,17 @@ export const buildTown = (world: BaseData, models: Models): Town => {
     Reveal: new THREE.MeshStandardMaterial({ color: 0x16222e, roughness: 0.25, metalness: 0.2 }),
     Marble: new THREE.MeshStandardMaterial({ color: 0xd4d7d9, roughness: 0.45, metalness: 0.3 }),
     Trim: new THREE.MeshStandardMaterial({ ...ao, color: 0xe9e7e0, roughness: 0.85 }),
+    // The home's roof terrace and furniture (blender_town.py add_detail): pale cream tiles, grey
+    // screed, rough beige render, teak, cobalt shutters, cream canvas, terracotta, glass, leaves.
+    Tile: new THREE.MeshStandardMaterial({ ...ao, color: 0xe6dfcf, roughness: 0.6 }),
+    Screed: new THREE.MeshStandardMaterial({ ...ao, color: 0xa69d8c, roughness: 0.97 }),
+    Render: new THREE.MeshStandardMaterial({ ...ao, color: 0xc9bca2, roughness: 1 }),
+    Wood: new THREE.MeshStandardMaterial({ ...ao, color: 0x8a5f3a, roughness: 0.8 }),
+    Paint: new THREE.MeshStandardMaterial({ ...ao, color: 0x1f4fa0, roughness: 0.6 }),
+    Fabric: new THREE.MeshStandardMaterial({ ...ao, color: 0xeee4cc, roughness: 0.95, side: THREE.DoubleSide }),
+    Terracotta: new THREE.MeshStandardMaterial({ ...ao, color: 0xa8532e, roughness: 0.9 }),
+    Glass: new THREE.MeshStandardMaterial({ color: 0x22303a, roughness: 0.1, metalness: 0.4 }),
+    Leaf: new THREE.MeshStandardMaterial({ ...ao, color: 0x4a6a30, roughness: 0.95 }),
   };
   const propMaterials: Readonly<Record<string, THREE.Material>> = {
     Trim: new THREE.MeshStandardMaterial({ color: 0xf3f1ea, roughness: 0.85 }),
@@ -322,6 +347,8 @@ export const buildTown = (world: BaseData, models: Models): Town => {
   const domes = domeKit();
   const plant = planter(models.trees, height);
   const park = garage(models.vehicles, height);
+  const moor = harbour(models.boats, height);
+  const shops = shopMaterials();
   const fences: BarrierMaterials = {
     wall: wallMat,
     coping: new THREE.MeshStandardMaterial({ color: 0xe9e7e0, roughness: 0.9 }),
@@ -364,6 +391,8 @@ export const buildTown = (world: BaseData, models: Models): Town => {
     shore(world.terrain, cells, height, world.piers, world.seawalls),
     seafront(world.paths, height),
     businesses(world.places, height),
+    // The landmark trees (the Norfolk Island pine): in the base, so they show from every tile.
+    ...plant((world.landmarks ?? []).map((l) => ({ ...l, trunk: 0.35 }))),
     ...piers,
     ...far.values(),
   );
@@ -377,11 +406,14 @@ export const buildTown = (world: BaseData, models: Models): Town => {
       return m;
     });
     const tileOpenings = buildings.filter((b) => b.kind === "House").map((b) => openings(b, height));
+    const fronts = shopMeshes(data.shopfronts ?? [], data.terraces ?? [], shops, lite);
     const instanced = [
       ...instancedParts(models.window, propMaterial, tileOpenings.flatMap((o) => o.windows)),
       ...instancedParts(models.door, propMaterial, tileOpenings.flatMap((o) => o.doors)),
-      ...plant(data.trees ?? []),
+      // Landmark trees are drawn from the base (above).
+      ...plant((data.trees ?? []).filter((t) => t.kind !== "Araucaria")),
       ...park(data.vehicles ?? []),
+      ...moor(data.boats ?? []),
     ];
     const churchDomes = buildings
       .filter((b) => b.kind === "Church")
@@ -390,16 +422,27 @@ export const buildTown = (world: BaseData, models: Models): Town => {
     const mills = buildings.filter((b) => b.kind === "Windmill").map((b) => windmill(b, mill, height));
     const walls = barrierMeshes(data.barriers ?? [], height, fences);
     const tile = new THREE.Group();
-    const parts = [...houses, ...instanced, ...churchDomes, ...mills.map((m) => m.object), ...walls];
+    const parts = [...houses, ...instanced, ...churchDomes, ...mills.map((m) => m.object), ...walls, ...fronts];
     if (parts.length > 0) tile.add(...parts);
     // Only what this tile created: body geometries (handed over by the caller), the mills' and the walls'.
-    const owned = [...houses.map((h) => h.geometry), ...mills.flatMap((m) => [...geometriesOf(m.object)]), ...walls.map((w) => w.geometry)];
+    const owned = [
+      ...houses.map((h) => h.geometry),
+      ...mills.flatMap((m) => [...geometriesOf(m.object)]),
+      ...walls.map((w) => w.geometry),
+      ...fronts.map((f) => f.geometry),
+    ];
+    // The sign board material and its atlas are this tile's alone.
+    const ownMaterials = fronts.flatMap((f) => (f.material instanceof THREE.MeshStandardMaterial && f.material.map ? [f.material] : []));
     return {
       group: tile,
       solids: [...houses, ...mills.map((m) => m.object), ...walls],
       animate: (time) => mills.forEach((m) => void (m.sails.rotation.z = -time * 0.35)),
       dispose: () => {
         owned.forEach((g) => g.dispose());
+        ownMaterials.forEach((m) => {
+          m.map?.dispose();
+          m.dispose();
+        });
         // Frees the instance matrix and colour buffers; the shared model geometry stays.
         instanced.forEach((m) => m.dispose());
       },

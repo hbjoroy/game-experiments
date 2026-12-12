@@ -7,7 +7,7 @@
 
 import * as THREE from "three";
 import { mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import { CELL, type Terrain, type Tree, type Vec2 } from "../types";
+import { CELL, TREE_KINDS, type Terrain, type Tree, type Vec2 } from "../types";
 import { foliage } from "./foliage";
 import type { Models, Parts } from "./models";
 import type { HeightField } from "./terrain";
@@ -104,6 +104,8 @@ const CROWN: Readonly<Record<Tree["kind"], number>> = {
   Tamarisk: 0x93a482,
   // Big shade trees: deep, glossy summer green, darker than the olives.
   Broadleaf: 0x6f9448,
+  // The Norfolk Island pine: a dark, slightly bluish green, darker than any other tree in town.
+  Araucaria: 0x4a7a44,
 };
 
 /** A number from a tree's position, to hash its variant and tint by. Its index in the chunk would
@@ -121,7 +123,7 @@ const treePlant = (height: HeightField) => (tree: Tree): Plant => {
     z: height(x, y),
     scale: new THREE.Vector3(tree.size, tall, tree.size),
     turn: tree.turn,
-    colour: tint(CROWN[tree.kind], tree.kind === "Pine" ? 0.6 : 0.4, spot(tree.pos)),
+    colour: tint(CROWN[tree.kind], tree.kind === "Pine" ? 0.6 : tree.kind === "Araucaria" ? 0.1 : 0.4, spot(tree.pos)),
   };
 };
 
@@ -192,6 +194,7 @@ export const planter = (models: Models["trees"], height: HeightField): Planter =
     Palm: card(textures.Palm),
     Tamarisk: card(textures.Tamarisk),
     Broadleaf: card(textures.Broadleaf),
+    Araucaria: card(textures.Araucaria),
   };
   const material = (kind: Tree["kind"], part: string): THREE.Material =>
     part === "Bark" ? bark : part === "PalmBark" ? palmBark : cards[kind];
@@ -199,7 +202,7 @@ export const planter = (models: Models["trees"], height: HeightField): Planter =
   const white = new THREE.Color(1, 1, 1);
 
   return (trees) =>
-    (["Pine", "Olive", "Palm", "Tamarisk", "Broadleaf"] as const).flatMap((kind) => {
+    TREE_KINDS.flatMap((kind) => {
       const variants: readonly Parts[] = models[kind];
       const plants = trees.filter((tr) => tr.kind === kind);
       return variants.flatMap((parts, v) => {

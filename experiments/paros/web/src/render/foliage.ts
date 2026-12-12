@@ -175,12 +175,43 @@ const broadLeaves = (ctx: CanvasRenderingContext2D, rand: () => number): void =>
   });
 };
 
+/** Norfolk Island pine: flat sprays of stiff, curved, closely set branchlets with short awl-shaped
+ * needles all along them, dense enough that a tier reads as a dark green shelf. */
+const araucariaSprays = (ctx: CanvasRenderingContext2D, rand: () => number): void => {
+  Array.from({ length: 9 }).forEach((_, b) => {
+    const y0 = 16 + b * ((SIZE - 32) / 8) + (rand() - 0.5) * 8;
+    const bow = (rand() - 0.5) * 30;
+    const points = Array.from({ length: 17 }, (_, i) => {
+      const t = i / 16;
+      return [10 + t * (SIZE - 20), y0 + bow * Math.sin(Math.PI * t)] as const;
+    });
+    ctx.strokeStyle = grey(rand, 120, 160, 4);
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    points.forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
+    ctx.stroke();
+    points.forEach(([x, y]) => {
+      Array.from({ length: 14 }).forEach(() => {
+        const a = (rand() < 0.5 ? -1 : 1) * (0.5 + rand() * 0.9);
+        const l = 10 + rand() * 12;
+        ctx.strokeStyle = grey(rand, 120, 215);
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.lineTo(x + Math.cos(a) * l * 0.5, y + Math.sin(a) * l);
+        ctx.stroke();
+      });
+    });
+  });
+};
+
 export type Foliage = {
   readonly Pine: THREE.Texture;
   readonly Olive: THREE.Texture;
   readonly Tamarisk: THREE.Texture;
   readonly Palm: THREE.Texture;
   readonly Broadleaf: THREE.Texture;
+  readonly Araucaria: THREE.Texture;
 };
 
 export const foliage = (): Foliage => ({
@@ -189,4 +220,5 @@ export const foliage = (): Foliage => ({
   Tamarisk: canvas(sprays, 37),
   Palm: canvas(leaflets, 41),
   Broadleaf: canvas(broadLeaves, 53),
+  Araucaria: canvas(araucariaSprays, 67),
 });
