@@ -1,8 +1,24 @@
 import * as T from "three";
-import { batch, box, canvas, glow, group, light, mesh, metal, noise, place, rod, sphere } from "./shapes";
+import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
+import {
+  batch,
+  box,
+  canvas,
+  glow,
+  group,
+  light,
+  mesh,
+  metal,
+  noise,
+  place,
+  rod,
+  shadow,
+  sphere,
+} from "./shapes";
 import { lighting } from "./dock";
 import type { View, Direction } from "./types";
 
+const railTop = 0.44;
 const palettes = [
   [0x0fe5ee, 0x005778, 0x061627],
   [0x55f6ad, 0x12675b, 0x061b21],
@@ -88,6 +104,14 @@ const addDeck = (scene: T.Scene, width: number, height: number) => {
   );
   tile.frustumCulled = false;
   scene.add(tile);
+  // A shallow bevel catches the dock lights only on the drivable rail.
+  const rail = new T.InstancedMesh(
+    new RoundedBoxGeometry(0.979, railTop - 0.1, 0.979, 1, 0.065),
+    tile.material,
+    width * height,
+  );
+  rail.frustumCulled = false;
+  scene.add(rail);
   const outline = new T.InstancedMesh(new T.BoxGeometry(1, 1, 1), strip, 4 * width * height);
   outline.frustumCulled = false;
   scene.add(outline);
@@ -123,6 +147,7 @@ const addDeck = (scene: T.Scene, width: number, height: number) => {
     ctx.fillRect(0, 0, width * 40, height * 40);
     const random = noise(1120);
     tile.count = 0;
+    rail.count = 0;
     outline.count = 0;
     for (let cell = 0; cell < floor.length; cell++) {
       const col = cell % width,
@@ -130,11 +155,15 @@ const addDeck = (scene: T.Scene, width: number, height: number) => {
       const x = col - (width - 1) / 2,
         z = row - (height - 1) / 2;
       if (floor[cell]) {
-        const color = new T.Color(baseColor).multiplyScalar((rails[cell] ? 1.62 : 0.56) + random() * 0.16);
+        const color = new T.Color(baseColor).multiplyScalar(0.56 + random() * 0.16);
         tile.setMatrixAt(tile.count, matrix.makeTranslation(x, 0.04, z));
         tile.setColorAt(tile.count++, color);
+        if (rails[cell]) {
+          rail.setMatrixAt(rail.count, matrix.makeTranslation(x, (railTop + 0.1) / 2, z));
+          rail.setColorAt(rail.count++, color.multiplyScalar(2.5));
+        }
         if (!fresh && last?.[cell] === 0) {
-          wash.setMatrixAt(wash.count++, matrix.makeTranslation(x, 0.139, z));
+          wash.setMatrixAt(wash.count++, matrix.makeTranslation(x, rails[cell] ? railTop + 0.03 : 0.139, z));
           remaining = 0.51;
         }
         for (const [d, dx, dz] of [
@@ -145,7 +174,10 @@ const addDeck = (scene: T.Scene, width: number, height: number) => {
         ] as const) {
           if (floor[cell + d] !== 0 || (col === 0 && dx < 0) || (col === width - 1 && dx > 0)) continue;
           matrix.makeScale(dx === 0 ? 1.05 : 0.108, 0.055, dz === 0 ? 1.05 : 0.108);
-          outline.setMatrixAt(outline.count++, matrix.setPosition(x + dx * 0.444, 0.129, z + dz * 0.444));
+          outline.setMatrixAt(
+            outline.count++,
+            matrix.setPosition(x + dx * 0.444, railTop + 0.015, z + dz * 0.444),
+          );
         }
       } else {
         const u = col * 40,
@@ -155,6 +187,22 @@ const addDeck = (scene: T.Scene, width: number, height: number) => {
         ctx.strokeStyle = "#84bdf43b";
         ctx.lineWidth = 1.32;
         ctx.strokeRect(u, v, 40, 40);
+        // Repaint contact shadows only on a seal, without a per-frame shadow pass.
+        for (const [d, dx, dy] of [
+          [-1, 1, 0],
+          [1, -1, 0],
+          [-width, 0, 1],
+          [width, 0, -1],
+        ] as const) {
+          if (!rails[cell + d]) continue;
+          const a = u + 20 * (1 - dx),
+            b = v + 20 * (1 - dy);
+          const shade = ctx.createLinearGradient(a, b, a + 23 * dx, b + 23 * dy);
+          shade.addColorStop(0, "#000310cc");
+          shade.addColorStop(1, "#00031000");
+          ctx.fillStyle = shade;
+          ctx.fillRect(u, v, 40, 40);
+        }
         if (col % 4 === 2 && row % 4 === 0) {
           ctx.fillStyle = "#8accff9c";
           ctx.fillRect(u - 6, v - 1, 12, 2);
@@ -167,6 +215,8 @@ const addDeck = (scene: T.Scene, width: number, height: number) => {
     map.needsUpdate = true;
     tile.instanceMatrix.needsUpdate = true;
     if (tile.instanceColor) tile.instanceColor.needsUpdate = true;
+    rail.instanceMatrix.needsUpdate = true;
+    if (rail.instanceColor) rail.instanceColor.needsUpdate = true;
     outline.instanceMatrix.needsUpdate = true;
   };
   return { paint, advance };
@@ -174,6 +224,7 @@ const addDeck = (scene: T.Scene, width: number, height: number) => {
 
 const storm = (scene: T.Scene, large: boolean) => {
   const orb = group(scene);
+  shadow(orb, -0.17, -0.75, 0.17, 3.8, 3.4);
   const hot = light(large ? 0xff1466 : 0xfe5937);
   const white = light(0xffe3ec);
   const center = group(orb);
@@ -238,9 +289,12 @@ const storm = (scene: T.Scene, large: boolean) => {
 
 const battery = (scene: T.Scene) => {
   const item = group(scene);
+  const coin = group(item);
+  shadow(item, -0.09, 0.01, 0.12, 2.5, 2.3);
   const gold = light(0xffad12);
-  rod(item, gold, 0, 0.14, 0, 0.546, 0.111, "y", 6);
-  rod(item, metal(0x351608), 0, 0.21, 0, 0.446, 0.07, "y", 6);
+  rod(coin, metal(0xb8640b), 0, 0.035, 0, 0.537, 0.16, "y", 6);
+  rod(coin, gold, 0, 0.14, 0, 0.546, 0.111, "y", 6);
+  rod(coin, metal(0x351608), 0, 0.21, 0, 0.446, 0.07, "y", 6);
   const bolt = new T.Shape();
   bolt.moveTo(0.1, 0.36);
   bolt.lineTo(-0.245, -0.03);
@@ -248,9 +302,9 @@ const battery = (scene: T.Scene) => {
   bolt.lineTo(-0.12, -0.36);
   bolt.lineTo(0.256, 0.046);
   bolt.lineTo(0.05, 0.046);
-  mesh(item, new T.ShapeGeometry(bolt), light(0xffef85), 0, 0.256, 0).rotation.x = -Math.PI / 2;
-  glow(item, 0xff9711, 0, 0.37, 0, 2.53, 0.56);
-  return item;
+  mesh(coin, new T.ShapeGeometry(bolt), light(0xffef85), 0, 0.256, 0).rotation.x = -Math.PI / 2;
+  glow(coin, 0xff9711, 0, 0.37, 0, 2.53, 0.56);
+  return { item, coin };
 };
 
 const railMine = (scene: T.Scene) => {
@@ -327,14 +381,14 @@ export const arena = (w: number, h: number, step: number, mineStep: number) => {
     portrait = width / available < 0.98;
     const across = portrait ? h : w;
     const length = portrait ? w : h;
-    const tilt = portrait ? 0.356 : usable / available < 1.32 ? 0.29 : 0.55;
+    const tilt = portrait ? 0.4 : usable / available < 1.32 ? 0.38 : 0.62;
     const spread = portrait ? 1.056 : 1.072;
     const extent =
       Math.max(((length + 3.4) * Math.cos(tilt) * height) / available, ((across + 3.5) * height) / usable) *
       spread;
     const offset = distance * Math.sin(tilt);
     camera.position.set(portrait ? offset : 0, distance * Math.cos(tilt), portrait ? 0 : offset);
-    for (const item of cores) item.rotation.y = portrait ? Math.PI / 2 : 0;
+    for (const { item } of cores) item.rotation.y = portrait ? Math.PI / 2 : 0;
     camera.lookAt(0, 0, 0);
     camera.fov = (Math.atan(extent / (2 * distance)) * 360) / Math.PI;
     camera.setViewOffset(
@@ -378,7 +432,7 @@ export const arena = (w: number, h: number, step: number, mineStep: number) => {
     const frac = s.delay / step;
     const dx = Number(s.facing === "Right") - Number(s.facing === "Left");
     const dz = Number(s.facing === "Down") - Number(s.facing === "Up");
-    rig.position.set(x(s.player) - dx * frac, 0.118, z(s.player) - dz * frac);
+    rig.position.set(x(s.player) - dx * frac, railTop + 0.01, z(s.player) - dz * frac);
     rig.rotation.y = Math.atan2(dx, dz);
     rig.visible = s.stun === 0 || s.stun % 9 < 6;
     mine.body.visible = s.mine.kind === "Hunting";
@@ -387,7 +441,7 @@ export const arena = (w: number, h: number, step: number, mineStep: number) => {
       const f = delay / mineStep;
       mine.body.position.set(
         T.MathUtils.lerp(x(cell), x(from), f),
-        0.25,
+        railTop + 0.02,
         T.MathUtils.lerp(z(cell), z(from), f),
       );
       mine.update(t);
@@ -402,7 +456,7 @@ export const arena = (w: number, h: number, step: number, mineStep: number) => {
     marker.scale.setScalar(1 + 0.055 * Math.sin(t * 7));
     if (s.phase === "Playing") clock += dt * (s.pulse > 0 ? 0.26 : 1);
     pulse.visible = s.pulse > 0;
-    if (s.pulse === 180 || s.pulse > 170) pulse.position.set(rig.position.x, 0.236, rig.position.z);
+    if (s.pulse > 170) pulse.position.set(rig.position.x, railTop + 0.08, rig.position.z);
     pulse.scale.setScalar(0.4 + (180 - s.pulse) * 0.47);
     pulse.material.opacity = Math.max(0, (s.pulse - 100) / 100);
     storms.forEach(({ orb, update }, i) => {
@@ -427,12 +481,13 @@ export const arena = (w: number, h: number, step: number, mineStep: number) => {
         }
       }
     });
-    cores.forEach((item, i) => {
+    cores.forEach(({ item, coin }, i) => {
       const cell = s.cores[i];
       item.visible = cell !== undefined;
       if (cell !== undefined) {
-        item.position.set(x(cell), 0.11 + 0.12 * Math.sin(t * 4 + i), z(cell));
-        item.rotation.z = 0.18 * Math.sin(t * 2 + i);
+        item.position.set(x(cell), 0, z(cell));
+        coin.position.y = 0.32 + 0.12 * Math.sin(t * 4 + i);
+        coin.rotation.z = 0.18 * Math.sin(t * 2 + i);
       }
     });
     trail.count = 0;
@@ -443,9 +498,9 @@ export const arena = (w: number, h: number, step: number, mineStep: number) => {
       const u = (x(cell) + x(prev)) * 0.5,
         v = (z(cell) + z(prev)) * 0.5;
       matrix.makeScale(along ? 1.39 : 0.396, 0.149, along ? 0.396 : 1.39);
-      trail.setMatrixAt(trail.count++, matrix.setPosition(u, 0.143, v));
+      trail.setMatrixAt(trail.count++, matrix.setPosition(u, railTop - 0.075, v));
       matrix.makeScale(along ? 1.126 : 0.123, 0.053, along ? 0.123 : 1.126);
-      wire.setMatrixAt(wire.count++, matrix.setPosition(u, 0.24, v));
+      wire.setMatrixAt(wire.count++, matrix.setPosition(u, railTop + 0.02, v));
     });
     trail.instanceMatrix.needsUpdate = wire.instanceMatrix.needsUpdate = true;
     renderer.render(scene, camera);

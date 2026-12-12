@@ -11,12 +11,37 @@ const keys: Readonly<Record<string, Direction>> = {
   ArrowRight: "Right",
 };
 
+const gamepadDirection = (pad: Gamepad): Direction => {
+  if (pad.buttons[12]?.pressed) return "Up";
+  if (pad.buttons[13]?.pressed) return "Down";
+  if (pad.buttons[14]?.pressed) return "Left";
+  if (pad.buttons[15]?.pressed) return "Right";
+  const x = pad.axes[0] ?? 0,
+    y = pad.axes[1] ?? 0;
+  if (Math.max(Math.abs(x), Math.abs(y)) < 0.42) return "Stop";
+  if (Math.abs(x) > Math.abs(y)) return x < 0 ? "Left" : "Right";
+  return y < 0 ? "Up" : "Down";
+};
+
+const controller = () => {
+  try {
+    return navigator
+      .getGamepads?.()
+      .find(
+        (p) => p?.connected && (p.mapping === "standard" || (/xbox/i.test(p.id) && p.buttons.length >= 16)),
+      );
+  } catch {
+    // Embedded browsers can block the Gamepad API. Keyboard and touch still work.
+    return undefined;
+  }
+};
+
 export const input = (
   send: (e: Command) => void,
   actions: {
     enter: () => void;
     pulse: () => void;
-    guide: () => void;
+    secondary: () => void;
     pause: () => void;
     controller: (value: boolean) => void;
     escape: () => void;
@@ -128,7 +153,7 @@ export const input = (
   let connected = false;
   let buttons = 0;
   const poll = (canSteer: boolean) => {
-    const pad = navigator.getGamepads?.().find((p) => p?.connected && p.mapping === "standard");
+    const pad = controller();
     if (connected !== Boolean(pad)) {
       connected = Boolean(pad);
       actions.controller(connected);
@@ -138,34 +163,19 @@ export const input = (
       }
     }
     if (!pad) return;
-    const pressed = (index: number) => pad.buttons[index]?.pressed;
     const now = pad.buttons.reduce((mask, b, i) => (b.pressed ? mask | (1 << i) : mask), 0);
     const edge = now & ~buttons;
     buttons = now;
-    if (edge & (1 << 9) || edge & (1 << 1)) actions.escape();
-    else if (edge & 1) actions.enter();
-    else if (edge & (1 << 3)) actions.guide();
-    if (edge & (1 << 2)) actions.pulse();
+    const tapped = (index: number) => (edge & (1 << index)) !== 0;
+    if (tapped(9) || tapped(1)) {
+      actions.escape();
+      return;
+    }
+    if (tapped(0)) actions.enter();
+    else if (tapped(3)) actions.secondary();
+    if (tapped(2)) actions.pulse();
     if (!canSteer) return;
-    const x = pad.axes[0] ?? 0,
-      y = pad.axes[1] ?? 0;
-    const direction: Direction = pressed(12)
-      ? "Up"
-      : pressed(13)
-        ? "Down"
-        : pressed(14)
-          ? "Left"
-          : pressed(15)
-            ? "Right"
-            : Math.max(Math.abs(x), Math.abs(y)) < 0.42
-              ? "Stop"
-              : Math.abs(x) > Math.abs(y)
-                ? x < 0
-                  ? "Left"
-                  : "Right"
-                : y < 0
-                  ? "Up"
-                  : "Down";
+    const direction = gamepadDirection(pad);
     if (direction !== stick) {
       stick = direction;
       steer(stick);

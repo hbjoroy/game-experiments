@@ -456,6 +456,14 @@ strong {
 .controller #intro button svg {
   display: none;
 }
+.controller #confirm::before {
+  content: "A";
+}
+.controller #other::before {
+  content: "Y";
+}
+.controller #modal button::before,
+.controller .tools kbd,
 .controller .pad-key {
   display: inline-grid;
   place-items: center;
@@ -506,9 +514,9 @@ kbd {
 }
 #toast {
   position: absolute;
-  top: 16%;
+  top: clamp(56px, 8.8vh, 100px);
   left: 50%;
-  padding: 7px 22px;
+  padding: 3px 15px;
   background: #030b18e6;
   border-left: 3px solid currentColor;
   color: var(--amber);
@@ -631,6 +639,9 @@ dialog .actions .primary {
   }
 }
 @media (max-width: 720px) {
+  #toast {
+    top: 99px;
+  }
   #level {
     min-width: unset;
   }
@@ -744,6 +755,10 @@ dialog .actions .primary {
   }
 }
 @media (max-height: 530px) and (orientation: landscape) {
+  #toast {
+    top: 43px;
+    font-size: 12px;
+  }
   header {
     height: 49px;
     padding: 0 106px 0 0;

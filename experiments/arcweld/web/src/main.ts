@@ -100,15 +100,25 @@ const run = async () => {
     }
     const armed = state.welder === "Armed";
     const cutting = state.trail.length > 0;
-    byId("weld").setAttribute("aria-pressed", String(armed || cutting));
+    const weld = byId("weld");
+    const active = String(armed || cutting);
+    if (weld.getAttribute("aria-pressed") !== active) weld.setAttribute("aria-pressed", active);
     text("mode", cutting ? "Live" : armed ? "Ready" : "Weld");
     text("trigger", controller ? "A" : "Space");
     const { mine } = state;
+    const escapeHint =
+      cutting || armed
+        ? "finish a weld!"
+        : controller
+          ? "A to weld!"
+          : compact.matches
+            ? "tap Weld!"
+            : "Space to weld!";
     const alarm =
       mine.kind === "Hunting"
-        ? "Mine in pursuit · finish a weld!"
+        ? `Mine in pursuit · ${escapeHint}`
         : mine.kind === "Countdown" && mine.ticks <= 120
-          ? `Mine in ${(Math.ceil(mine.ticks / 6) / 10).toFixed(1)} s · finish a weld!`
+          ? `Mine in ${(Math.ceil(mine.ticks / 6) / 10).toFixed(1)} s · ${escapeHint}`
           : "";
     byId("hint").classList.toggle("danger", alarm !== "");
     const hint = state.stun
@@ -284,7 +294,10 @@ const run = async () => {
     mute,
     fullscreen,
     pulse,
-    guide,
+    secondary: () => {
+      if (modal.open) back();
+      else guide();
+    },
     pause,
     wake: sound.wake,
     controller: (active) => {

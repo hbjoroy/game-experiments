@@ -10,7 +10,7 @@ Pilot Unit 07 across five orbital scrapyards. Cut a wire through the dark tiles,
 - Press X or tap Pulse to slow plasma for three seconds. It recharges with time or by sealing gold cells.
 - A mine starts hunting after 12 seconds from your first move or 4 seconds on an open wire, whichever comes first. Watch for the two-second warning. The mine follows the rails and then your wire. A successful seal clears it. Pulse only slows plasma.
 - Earn 10 points per new tile, 500 per gold cell and 1,000 per trapped satellite. The large pink storm determines which side stays open. Small orange satellites can be caught. A new deck repairs one life, up to three.
-- B, Escape or P pauses. On a controller use A to confirm, Y for help on the title screen and B to go back. M toggles audio. F toggles fullscreen where supported. The game auto-pauses when the tab loses focus.
+- B, Escape or P pauses. On a controller use A to confirm, Y for help on the title screen or the second option in a dialog. Disconnecting the controller pauses the game. M toggles audio. F toggles fullscreen where supported. The game auto-pauses when the tab loses focus.
 
 ## Build and check
 
@@ -33,10 +33,9 @@ Target 60 simulation ticks per second with at most five catch-up ticks per frame
 
 ## Decisions
 
+- 2026-12-12 — Lift the active rails above sealed plates and increase the fixed camera tilt by a few degrees. Bake contact shadows into the grid on each seal so the extra depth needs no shadow render pass.
 - 2026-12-12 — Give the mine a short, visible countdown and a lower speed than the robot. Find a route on connected rails and follow the ordered wire once the mine reaches its anchor. Pause freezes both clocks.
-
 - 2026-12-12 — Derive playable rails from the open area after each seal. Include diagonal neighbours to make corners steerable. Send the same rail mask to the renderer. Poll standard gamepads once per frame and trigger buttons on their rising edge.
-
 - 2026-12-12 — Keep rules independent of the renderer. Use an iterative four-neighbour flood fill from the primary storm after each completed cut. Enclosed satellites give a bonus and do not block the seal. The tests play through every layout with normal inputs.
 - 2026-12-12 — Use one procedural robot for the dock and the deck. Batch rigid pieces by material and instance the tiles, wire and sparks. Rotate the camera and inputs together in portrait. Revisit if the deck dimensions change.
 - 2026-12-12 — Use Web Audio for the synth loop and cues. Fontsource packages supply local Latin subsets of Chakra Petch and Space Grotesk. Their OFL notices ship in `web/public/fonts.txt`. Avoid a runtime font CDN.
