@@ -1,4 +1,4 @@
-use crate::Rng;
+use crate::{Mine, Rng};
 use glam::Vec2;
 use serde::{Deserialize, Serialize};
 
@@ -57,6 +57,7 @@ pub enum Effect {
         trapped: usize,
     },
     Damage,
+    MineHit,
     Pulse,
     Clear,
     Win,
@@ -80,6 +81,7 @@ pub struct State {
     pub player: usize,
     pub anchor: usize,
     pub welder: Welder,
+    pub mine: Mine,
     pub facing: Direction,
     pub delay: u8,
     pub trail: Vec<usize>,

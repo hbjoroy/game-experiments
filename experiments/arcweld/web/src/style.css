@@ -415,6 +415,13 @@ strong {
   text-align: center;
   text-shadow: 0 1px 4px black;
 }
+#hint.danger {
+  color: #ff8271;
+  text-shadow:
+    0 0 12px #ff351488,
+    0 1px 4px black;
+  font-variant-numeric: tabular-nums;
+}
 .tools {
   display: flex;
   gap: 10px;

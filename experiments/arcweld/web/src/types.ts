@@ -2,7 +2,7 @@ export type Direction = "Up" | "Down" | "Left" | "Right" | "Stop";
 export type Command =
   { kind: "Steer"; direction: Direction } | { kind: "Confirm" | "Arm" | "Pulse" | "Pause" | "Title" };
 export type Effect =
-  | { kind: "Launch" | "Damage" | "Pulse" | "Clear" | "Win" | "Lose" }
+  | { kind: "Launch" | "Damage" | "MineHit" | "Pulse" | "Clear" | "Win" | "Lose" }
   | { kind: "Weld"; points: number; cores: number; trapped: number };
 export type Phase = "Title" | "Playing" | "Paused" | "Won" | "Lost" | "Clear";
 export type View = {
@@ -14,6 +14,10 @@ export type View = {
   readonly player: number;
   readonly anchor: number;
   readonly welder: "Locked" | "Armed";
+  readonly mine:
+    | { readonly kind: "Idle" }
+    | { readonly kind: "Countdown"; readonly ticks: number }
+    | { readonly kind: "Hunting"; readonly cell: number; readonly from: number; readonly delay: number };
   readonly facing: Direction;
   readonly delay: number;
   readonly trail: readonly number[];

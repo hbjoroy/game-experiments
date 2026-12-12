@@ -253,7 +253,33 @@ const battery = (scene: T.Scene) => {
   return item;
 };
 
-export const arena = (w: number, h: number, step: number) => {
+const railMine = (scene: T.Scene) => {
+  const body = group(scene);
+  const steel = metal(0x23172b),
+    red = light(0xff2819),
+    hot = light(0xfff4be);
+  rod(body, steel, 0, 0.24, 0, 0.62, 0.44, "y", 12);
+  rod(body, red, 0, 0.39, 0, 0.66, 0.09, "y", 12);
+  rod(body, steel, 0, 0.48, 0, 0.49, 0.14, "y", 12);
+  for (let i = 0; i < 8; i++) {
+    const angle = (i * Math.PI) / 4;
+    const x = Math.sin(angle),
+      z = Math.cos(angle);
+    box(body, steel, x * 0.72, 0.25, z * 0.72, 0.22, 0.24, 0.35).rotation.y = angle;
+    box(body, red, x * 0.88, 0.27, z * 0.88, 0.18, 0.24, 0.17).rotation.y = angle;
+  }
+  sphere(body, red, 0, 0.53, 0, 0.376);
+  sphere(body, hot, 0, 0.76, 0, 0.217);
+  batch(body);
+  const flare = glow(body, 0xff3014, 0, 0.83, 0, 4.4);
+  const update = (t: number) => {
+    body.rotation.y = t * 3.4;
+    flare.material.opacity = 0.77 + 0.22 * Math.sin(t * 12);
+  };
+  return { body, update };
+};
+
+export const arena = (w: number, h: number, step: number, mineStep: number) => {
   const scene = new T.Scene();
   lighting(scene);
   scene.background = new T.Color(0x020a17);
@@ -262,6 +288,7 @@ export const arena = (w: number, h: number, step: number) => {
   const { paint, advance } = addDeck(scene, w, h);
   const storms = [storm(scene, true), storm(scene, false), storm(scene, false)];
   const cores = Array.from({ length: 3 }, () => battery(scene));
+  const mine = railMine(scene);
   const trail = new T.InstancedMesh(new T.BoxGeometry(1, 1, 1), light(0xffb21f), w * h);
   trail.frustumCulled = false;
   scene.add(trail);
@@ -354,6 +381,17 @@ export const arena = (w: number, h: number, step: number) => {
     rig.position.set(x(s.player) - dx * frac, 0.118, z(s.player) - dz * frac);
     rig.rotation.y = Math.atan2(dx, dz);
     rig.visible = s.stun === 0 || s.stun % 9 < 6;
+    mine.body.visible = s.mine.kind === "Hunting";
+    if (s.mine.kind === "Hunting") {
+      const { cell, from, delay } = s.mine;
+      const f = delay / mineStep;
+      mine.body.position.set(
+        T.MathUtils.lerp(x(cell), x(from), f),
+        0.25,
+        T.MathUtils.lerp(z(cell), z(from), f),
+      );
+      mine.update(t);
+    }
     lamp.material.opacity = 0.4 + 0.18 * Math.sin(t * 7);
     bubbles.forEach((bubble, i) => {
       bubble.visible = s.trail.length > 0;

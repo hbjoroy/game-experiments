@@ -67,6 +67,9 @@ impl Game {
     pub fn step() -> u8 {
         game::STEP_TICKS
     }
+    pub fn mine_step() -> usize {
+        game::MINE_STEP
+    }
 }
 
 impl Game {

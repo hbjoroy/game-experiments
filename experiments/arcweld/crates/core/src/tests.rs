@@ -97,6 +97,82 @@ fn a_tap_advances_even_between_frames_and_reverse_reels_in() {
 }
 
 #[test]
+fn a_slow_cut_draws_a_mine_along_the_wire_around_corners() {
+    let s = travel(armed(play()), Direction::Up, 4);
+    let s = travel(s, Direction::Right, 6);
+    let s = after(s, 4 * 60 - 10 * usize::from(STEP_TICKS));
+    assert!(matches!(s.mine, Mine::Countdown { ticks: 1, .. }));
+    let launched = after(s, 1);
+    assert_eq!(launched.mine.cell(), Some(launched.anchor));
+    let paused = update(launched.clone(), Event::Pause).0;
+    assert_eq!(after(paused.clone(), 800), paused);
+    let path = launched.trail.clone();
+    let hit = path[..path.len() - 1].iter().fold(launched, |s, &cell| {
+        let next = after(s, MINE_STEP);
+        assert_eq!(next.mine.cell(), Some(cell));
+        next
+    });
+    let damaged = after(hit, MINE_STEP);
+    assert_eq!(damaged.lives, 2);
+    assert_eq!(damaged.player, damaged.anchor);
+    assert_eq!(damaged.mine, Mine::Idle);
+    assert_eq!(after(damaged, 900).lives, 2);
+}
+
+#[test]
+fn sealing_a_cut_shuts_down_the_pursuit() {
+    let s = travel(armed(play()), Direction::Up, 3);
+    let s = travel(s, Direction::Right, WIDTH / 2 - 2);
+    let chasing = after(s, 160);
+    assert!(chasing.mine.cell().is_some());
+    let docked = travel(chasing, Direction::Right, 2);
+    assert_eq!(docked.lives, 3);
+    assert!(docked.percent > 0);
+    assert_eq!(docked.mine, Mine::Idle);
+}
+
+#[test]
+fn mining_a_rail_never_cuts_across_the_deck() {
+    let s = after(play(), 2000);
+    assert_eq!(s.mine, Mine::Idle);
+    let corner = travel(s, Direction::Left, WIDTH / 2);
+    let launched = after(corner, 12 * 60 - WIDTH / 2 * usize::from(STEP_TICKS) + 1);
+    let start = launched.mine.cell().unwrap();
+    let chased = (0..11).fold(launched, |s, _| {
+        let prev = s.mine.cell().unwrap();
+        let next = after(s, MINE_STEP);
+        let cell = next.mine.cell().unwrap();
+        assert_eq!(next.rails[cell], 1);
+        assert_eq!(position(prev).distance_squared(position(cell)), 1.);
+        next
+    });
+    assert_ne!(start, chased.player);
+    let lost = after(State { lives: 1, ..chased }, MINE_STEP);
+    assert_eq!(lost.phase, Phase::Lost);
+    assert_eq!(update(lost, Event::Confirm).0.mine, Mine::Idle);
+}
+
+#[test]
+fn a_rail_mine_follows_you_onto_the_wire_and_blocks_reversing_through_it() {
+    let s = travel(play(), Direction::Right, 1);
+    let s = after(s, 12 * 60 - usize::from(STEP_TICKS) + 1);
+    let s = travel(armed(s), Direction::Up, 6);
+    let s = after(s, 13 * MINE_STEP - 6 * usize::from(STEP_TICKS));
+    assert_eq!(s.mine.cell(), Some(s.trail[0]));
+    let hit = travel(s, Direction::Down, 5);
+    assert_eq!(hit.mine, Mine::Idle);
+    assert_eq!(hit.lives, 2);
+}
+
+#[test]
+fn reeling_in_preserves_the_rail_timer() {
+    let s = travel(armed(play()), Direction::Up, 1);
+    let s = travel(s, Direction::Down, 1);
+    assert!(matches!(s.mine, Mine::Countdown { ticks: 711, .. }));
+    assert_eq!(s.welder, Welder::Locked);
+}
+
+#[test]
 fn corner_weld_claims_only_the_side_without_the_storm() {
     let s = travel(armed(play()), Direction::Up, 4);
     let cut = travel(s, Direction::Right, WIDTH / 2);

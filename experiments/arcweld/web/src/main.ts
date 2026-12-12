@@ -19,6 +19,7 @@ const compact = matchMedia("(pointer:coarse),(max-width:720px)");
 const instructions = (pad: boolean) =>
   `<p><b class="cyan">Follow the rail</b> with ${pad ? "the D-pad or left stick" : compact.matches ? "the thumb pad or a drag" : "arrows or WASD"}. ${pad ? "Press A" : compact.matches ? "Tap Weld" : "Press Space"} once, then steer into the grid. Return to a lit rail to seal the side without the <b class="red">pink storm</b>.</p>
 <p><b class="amber">Guard the wire.</b> Crossing it or touching plasma costs a life. Reverse to reel it in. Trap small sparks for a bonus.</p>
+<p><b class="red">Outrun the mine.</b> It follows the rail after 12 seconds or your open wire after 4. Finish a weld to shake it off.</p>
 <p><b class="cyan">${!pad && compact.matches ? "Tap Pulse" : "Press X"}</b> to slow plasma for three seconds. Gold cells restore Pulse. ${pad ? "Press B to pause or go back." : "Reach the target on all five decks."}</p>`;
 
 const run = async () => {
@@ -102,8 +103,16 @@ const run = async () => {
     byId("weld").setAttribute("aria-pressed", String(armed || cutting));
     text("mode", cutting ? "Live" : armed ? "Ready" : "Weld");
     text("trigger", controller ? "A" : "Space");
+    const { mine } = state;
+    const alarm =
+      mine.kind === "Hunting"
+        ? "Mine in pursuit · finish a weld!"
+        : mine.kind === "Countdown" && mine.ticks <= 120
+          ? `Mine in ${(Math.ceil(mine.ticks / 6) / 10).toFixed(1)} s · finish a weld!`
+          : "";
+    byId("hint").classList.toggle("danger", alarm !== "");
     const hint = state.stun
-      ? "Wire broken · back on the rail"
+      ? "Back on the rail"
       : cutting
         ? "Reach a lit rail to seal the cut"
         : armed
@@ -113,7 +122,7 @@ const run = async () => {
             : compact.matches
               ? "Tap Weld, then steer off the rail"
               : "Arrows / WASD to steer  ·  Space to weld";
-    text("hint", hint);
+    text("hint", alarm || hint);
   };
   const change = () => {
     resetInput();
@@ -178,6 +187,16 @@ const run = async () => {
       storage("best", String(best));
     }
     if (state.trail.length > prev.trail.length) sound.wire();
+    if (prev.mine.kind === "Countdown") {
+      const mine = state.mine;
+      if (mine.kind === "Hunting") sound.alarm(true);
+      if (
+        mine.kind === "Countdown" &&
+        mine.ticks <= 120 &&
+        Math.ceil(prev.mine.ticks / 60) > Math.ceil(mine.ticks / 60)
+      )
+        sound.alarm(false);
+    }
     for (const e of effects) {
       sound.play(e);
       switch (e.kind) {
@@ -196,8 +215,9 @@ const run = async () => {
           scene.paint(state.level, game.floor(), game.rails(), true);
           break;
         case "Damage":
+        case "MineHit":
           animate("flash", "hit");
-          text("toast", "Wire broken   −1");
+          text("toast", e.kind === "MineHit" ? "Mine hit   −1" : "Wire broken   −1");
           animate("toast", "show");
           resetInput();
           break;

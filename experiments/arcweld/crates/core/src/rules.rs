@@ -1,5 +1,6 @@
 use crate::{
-    DECKS, Direction, Effect, Event, HEIGHT, Phase, Rng, STEP_TICKS, State, Storm, WIDTH, Welder,
+    DECKS, Direction, Effect, Event, HEIGHT, Mine, Phase, Rng, STEP_TICKS, State, Storm, WIDTH,
+    Welder,
 };
 use glam::Vec2;
 use std::collections::VecDeque;
@@ -186,6 +187,7 @@ fn contact(storms: &[Storm], cell: usize) -> bool {
 }
 
 fn tick(s: State) -> (State, Vec<Effect>) {
+    let mine = s.mine.advance(&s);
     let dt = if s.pulse > 0 { 0.18 } else { 1.0 } / 60.;
     let storms = s
         .storms
@@ -195,14 +197,18 @@ fn tick(s: State) -> (State, Vec<Effect>) {
     let recharge = u8::from(s.pulse == 0 && s.clock.is_multiple_of(7));
     let s = State {
         storms,
+        mine,
         clock: s.clock + 1,
         charge: (s.charge + recharge).min(100),
         pulse: s.pulse.saturating_sub(1),
         stun: s.stun.saturating_sub(1),
         ..s
     };
+    if mine.cell() == Some(s.player) {
+        return break_wire(s, Effect::MineHit);
+    }
     if s.trail.iter().any(|&cell| contact(&s.storms, cell)) {
-        return break_wire(s);
+        return break_wire(s, Effect::Damage);
     }
     if s.delay > 0 {
         return (
@@ -249,6 +255,13 @@ fn tick(s: State) -> (State, Vec<Effect>) {
 }
 
 fn step(s: State, cell: usize) -> (State, Vec<Effect>) {
+    if s.mine.cell() == Some(cell) {
+        return break_wire(s, Effect::MineHit);
+    }
+    let s = State {
+        mine: s.mine.on_move(s.rails[cell] == 1),
+        ..s
+    };
     if s.floor[cell] == 1 {
         if s.trail.is_empty() || (s.trail.len() == 1 && cell == s.anchor) {
             return (
@@ -264,7 +277,7 @@ fn step(s: State, cell: usize) -> (State, Vec<Effect>) {
         return weld(s, cell);
     }
     if contact(&s.storms, cell) {
-        return break_wire(s);
+        return break_wire(s, Effect::Damage);
     }
     let len = s.trail.len();
     if len >= 2 && s.trail[len - 2] == cell {
@@ -278,7 +291,7 @@ fn step(s: State, cell: usize) -> (State, Vec<Effect>) {
         );
     }
     if s.trail.contains(&cell) {
-        return break_wire(s);
+        return break_wire(s, Effect::Damage);
     }
     let trail = s.trail.into_iter().chain([cell]).collect();
     (
@@ -292,17 +305,18 @@ fn step(s: State, cell: usize) -> (State, Vec<Effect>) {
     )
 }
 
-fn break_wire(s: State) -> (State, Vec<Effect>) {
+fn break_wire(s: State, damage: Effect) -> (State, Vec<Effect>) {
     let lives = s.lives - 1;
     let (phase, effects) = if lives == 0 {
-        (Phase::Lost, vec![Effect::Damage, Effect::Lose])
+        (Phase::Lost, vec![damage, Effect::Lose])
     } else {
-        (Phase::Playing, vec![Effect::Damage])
+        (Phase::Playing, vec![damage])
     };
     (
         State {
             phase,
             lives,
+            mine: Mine::Idle,
             player: s.anchor,
             welder: Welder::Locked,
             trail: vec![],
@@ -380,6 +394,7 @@ fn weld(s: State, cell: usize) -> (State, Vec<Effect>) {
             percent,
             phase,
             player: landing,
+            mine: Mine::Idle,
             anchor: landing,
             delay: if landing == cell { s.delay } else { 0 },
             trail: vec![],
