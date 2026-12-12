@@ -11,10 +11,39 @@ const keys: Readonly<Record<string, Direction>> = {
   ArrowRight: "Right",
 };
 
+const gamepadDirection = (pad: Gamepad): Direction => {
+  if (pad.buttons[12]?.pressed) return "Up";
+  if (pad.buttons[13]?.pressed) return "Down";
+  if (pad.buttons[14]?.pressed) return "Left";
+  if (pad.buttons[15]?.pressed) return "Right";
+  const x = pad.axes[0] ?? 0,
+    y = pad.axes[1] ?? 0;
+  if (Math.max(Math.abs(x), Math.abs(y)) < 0.42) return "Stop";
+  if (Math.abs(x) > Math.abs(y)) return x < 0 ? "Left" : "Right";
+  return y < 0 ? "Up" : "Down";
+};
+
+const controller = () => {
+  try {
+    return navigator
+      .getGamepads?.()
+      .find(
+        (p) => p?.connected && (p.mapping === "standard" || (/xbox/i.test(p.id) && p.buttons.length >= 16)),
+      );
+  } catch {
+    // Embedded browsers can block the Gamepad API. Keyboard and touch still work.
+    return undefined;
+  }
+};
+
 export const input = (
   send: (e: Command) => void,
   actions: {
     enter: () => void;
+    pulse: () => void;
+    secondary: () => void;
+    pause: () => void;
+    controller: (value: boolean) => void;
     escape: () => void;
     mute: () => void;
     fullscreen: () => void;
@@ -47,6 +76,9 @@ export const input = (
         e.preventDefault();
         actions.enter();
         break;
+      case "KeyX":
+        actions.pulse();
+        break;
       case "Escape":
       case "KeyP":
         e.preventDefault();
@@ -71,6 +103,7 @@ export const input = (
   let originX = 0,
     originY = 0;
   let prev: Direction = "Stop";
+  let stick: Direction = "Stop";
   const drag = (ev: PointerEvent) => {
     if (pointer !== ev.pointerId) return;
     const dx = ev.clientX - originX,
@@ -92,6 +125,7 @@ export const input = (
   const reset = () => {
     pointer = undefined;
     prev = "Stop";
+    stick = "Stop";
     held.clear();
     if (nub) nub.style.translate = "";
   };
@@ -114,5 +148,38 @@ export const input = (
       }
     });
   }
-  return reset;
+  // Edge exposes console controllers through the standard Gamepad mapping.
+  // Keep button edges across scene changes so a held A cannot arm the next cut.
+  let connected = false;
+  let buttons = 0;
+  const poll = (canSteer: boolean) => {
+    const pad = controller();
+    if (connected !== Boolean(pad)) {
+      connected = Boolean(pad);
+      actions.controller(connected);
+      if (!connected) {
+        buttons = 0;
+        actions.pause();
+      }
+    }
+    if (!pad) return;
+    const now = pad.buttons.reduce((mask, b, i) => (b.pressed ? mask | (1 << i) : mask), 0);
+    const edge = now & ~buttons;
+    buttons = now;
+    const tapped = (index: number) => (edge & (1 << index)) !== 0;
+    if (tapped(9) || tapped(1)) {
+      actions.escape();
+      return;
+    }
+    if (tapped(0)) actions.enter();
+    else if (tapped(3)) actions.secondary();
+    if (tapped(2)) actions.pulse();
+    if (!canSteer) return;
+    const direction = gamepadDirection(pad);
+    if (direction !== stick) {
+      stick = direction;
+      steer(stick);
+    }
+  };
+  return { reset, poll };
 };

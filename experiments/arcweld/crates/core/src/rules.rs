@@ -1,4 +1,7 @@
-use crate::{DECKS, Direction, Effect, Event, HEIGHT, Phase, Rng, STEP_TICKS, State, Storm, WIDTH};
+use crate::{
+    DECKS, Direction, Effect, Event, HEIGHT, Mine, Phase, Rng, STEP_TICKS, State, Storm, WIDTH,
+    Welder,
+};
 use glam::Vec2;
 use std::collections::VecDeque;
 
@@ -21,8 +24,7 @@ pub(crate) fn index(pos: Vec2) -> usize {
     pos.y.round() as usize * WIDTH + pos.x.round() as usize
 }
 
-// Coordinates are symmetric about the centre of the deck. Each plate is safe
-// even before it is connected. Only the originally open cells count towards the goal.
+// Only the originally open cells count towards the goal.
 fn solid(level: usize, cell: usize) -> u8 {
     let x = (cell % WIDTH).abs_diff(WIDTH / 2);
     let y = (cell / WIDTH).abs_diff(HEIGHT / 2);
@@ -34,6 +36,18 @@ fn solid(level: usize, cell: usize) -> u8 {
         _ => false,
     };
     u8::from(x == WIDTH / 2 || y == HEIGHT / 2 || fixture)
+}
+
+// Include diagonal neighbours so a four-way driver can round a convex corner.
+// Every open cell is inside the rim, so the eight indices are in bounds.
+fn rails(floor: &[u8]) -> Vec<u8> {
+    let mut edge = vec![0; CELLS];
+    for i in (0..CELLS).filter(|&i| floor[i] == 0) {
+        for row in [i - WIDTH, i, i + WIDTH] {
+            edge[row - 1..=row + 1].copy_from_slice(&floor[row - 1..=row + 1]);
+        }
+    }
+    edge
 }
 
 pub(crate) fn deck(level: usize, lives: u8, score: usize, rng: Rng) -> State {
@@ -70,6 +84,7 @@ pub(crate) fn deck(level: usize, lives: u8, score: usize, rng: Rng) -> State {
         rng,
         goal: 55 + level * 5,
         storms,
+        rails: rails(&floor),
         floor,
         area,
         player: HOME,
@@ -127,6 +142,13 @@ pub fn update(s: State, event: Event) -> (State, Vec<Effect>) {
                 ..s
             })
         }
+        (Playing, Event::Arm) if s.trail.is_empty() && s.stun == 0 => silent(State {
+            welder: match s.welder {
+                Welder::Locked => Welder::Armed,
+                Welder::Armed => Welder::Locked,
+            },
+            ..s
+        }),
         (Playing, Event::Pulse) if s.charge == 100 && s.stun == 0 => (
             State {
                 pulse: 180,
@@ -165,6 +187,7 @@ fn contact(storms: &[Storm], cell: usize) -> bool {
 }
 
 fn tick(s: State) -> (State, Vec<Effect>) {
+    let mine = s.mine.advance(&s);
     let dt = if s.pulse > 0 { 0.18 } else { 1.0 } / 60.;
     let storms = s
         .storms
@@ -174,14 +197,18 @@ fn tick(s: State) -> (State, Vec<Effect>) {
     let recharge = u8::from(s.pulse == 0 && s.clock.is_multiple_of(7));
     let s = State {
         storms,
+        mine,
         clock: s.clock + 1,
         charge: (s.charge + recharge).min(100),
         pulse: s.pulse.saturating_sub(1),
         stun: s.stun.saturating_sub(1),
         ..s
     };
+    if mine.cell() == Some(s.player) {
+        return break_wire(s, Effect::MineHit);
+    }
     if s.trail.iter().any(|&cell| contact(&s.storms, cell)) {
-        return break_wire(s);
+        return break_wire(s, Effect::Damage);
     }
     if s.delay > 0 {
         return (
@@ -209,7 +236,11 @@ fn tick(s: State) -> (State, Vec<Effect>) {
         queued: Direction::Stop,
         ..s
     };
-    if let Some(cell) = next {
+    if let Some(cell) = next
+        && (ready.rails[cell] == 1
+            || (ready.floor[cell] == 0
+                && (ready.welder == Welder::Armed || !ready.trail.is_empty())))
+    {
         step(
             State {
                 facing: direction,
@@ -224,6 +255,13 @@ fn tick(s: State) -> (State, Vec<Effect>) {
 }
 
 fn step(s: State, cell: usize) -> (State, Vec<Effect>) {
+    if s.mine.cell() == Some(cell) {
+        return break_wire(s, Effect::MineHit);
+    }
+    let s = State {
+        mine: s.mine.on_move(s.rails[cell] == 1),
+        ..s
+    };
     if s.floor[cell] == 1 {
         if s.trail.is_empty() || (s.trail.len() == 1 && cell == s.anchor) {
             return (
@@ -239,7 +277,7 @@ fn step(s: State, cell: usize) -> (State, Vec<Effect>) {
         return weld(s, cell);
     }
     if contact(&s.storms, cell) {
-        return break_wire(s);
+        return break_wire(s, Effect::Damage);
     }
     let len = s.trail.len();
     if len >= 2 && s.trail[len - 2] == cell {
@@ -253,12 +291,13 @@ fn step(s: State, cell: usize) -> (State, Vec<Effect>) {
         );
     }
     if s.trail.contains(&cell) {
-        return break_wire(s);
+        return break_wire(s, Effect::Damage);
     }
     let trail = s.trail.into_iter().chain([cell]).collect();
     (
         State {
             player: cell,
+            welder: Welder::Locked,
             trail,
             ..s
         },
@@ -266,18 +305,20 @@ fn step(s: State, cell: usize) -> (State, Vec<Effect>) {
     )
 }
 
-fn break_wire(s: State) -> (State, Vec<Effect>) {
+fn break_wire(s: State, damage: Effect) -> (State, Vec<Effect>) {
     let lives = s.lives - 1;
     let (phase, effects) = if lives == 0 {
-        (Phase::Lost, vec![Effect::Damage, Effect::Lose])
+        (Phase::Lost, vec![damage, Effect::Lose])
     } else {
-        (Phase::Playing, vec![Effect::Damage])
+        (Phase::Playing, vec![damage])
     };
     (
         State {
             phase,
             lives,
+            mine: Mine::Idle,
             player: s.anchor,
+            welder: Welder::Locked,
             trail: vec![],
             held: Direction::Stop,
             queued: Direction::Stop,
@@ -312,6 +353,13 @@ pub(crate) fn sealed_floor(s: &State) -> Vec<u8> {
 
 fn weld(s: State, cell: usize) -> (State, Vec<Effect>) {
     let floor = sealed_floor(&s);
+    let rails = rails(&floor);
+    // A loop can seal its own landing point. Dock on the last exposed bend.
+    let landing = std::iter::once(cell)
+        .chain(s.trail.iter().rev().copied())
+        .chain([s.anchor])
+        .find(|&i| rails[i] == 1)
+        .unwrap_or(cell);
     let gained = floor.iter().zip(&s.floor).filter(|(a, b)| a != b).count();
     let claimed = s.claimed + gained;
     let percent = 100 * claimed / s.area;
@@ -339,13 +387,16 @@ fn weld(s: State, cell: usize) -> (State, Vec<Effect>) {
     (
         State {
             floor,
+            rails,
             cores,
             storms,
             claimed,
             percent,
             phase,
-            player: cell,
-            anchor: cell,
+            player: landing,
+            mine: Mine::Idle,
+            anchor: landing,
+            delay: if landing == cell { s.delay } else { 0 },
             trail: vec![],
             charge: if captured > 0 { 100 } else { s.charge },
             score: s.score + points,

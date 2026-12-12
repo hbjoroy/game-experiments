@@ -16,10 +16,11 @@ const storage = (key: string, value?: string) => {
   }
 };
 const compact = matchMedia("(pointer:coarse),(max-width:720px)");
-const instructions =
-  () => `<p><b class="cyan">Move</b> with ${compact.matches ? "the thumb pad or drag on the deck" : "arrows or WASD"}. Leave the lit edge, turn, then reach safe ground to seal the side without the <b class="red">pink storm</b>.</p>
-<p><b class="amber">Guard the wire.</b> If plasma touches your open trail or you cross it, you lose a life. Reverse to reel it in. Trap small sparks for bonus points.</p>
-<p><b class="cyan">${compact.matches ? "Tap Pulse" : "Press Space"}</b> to slow time for three seconds. Seal gold cells to recharge. Reach the target on all five decks.</p>`;
+const instructions = (pad: boolean) =>
+  `<p><b class="cyan">Follow the rail</b> with ${pad ? "the D-pad or left stick" : compact.matches ? "the thumb pad or a drag" : "arrows or WASD"}. ${pad ? "Press A" : compact.matches ? "Tap Weld" : "Press Space"} once, then steer into the grid. Return to a lit rail to seal the side without the <b class="red">pink storm</b>.</p>
+<p><b class="amber">Guard the wire.</b> Crossing it or touching plasma costs a life. Reverse to reel it in. Trap small sparks for a bonus.</p>
+<p><b class="red">Outrun the mine.</b> It follows the rail after 12 seconds or your open wire after 4. Finish a weld to shake it off.</p>
+<p><b class="cyan">${!pad && compact.matches ? "Tap Pulse" : "Press X"}</b> to slow plasma for three seconds. Gold cells restore Pulse. ${pad ? "Press B to pause or go back." : "Reach the target on all five decks."}</p>`;
 
 const run = async () => {
   await init();
@@ -32,6 +33,7 @@ const run = async () => {
   let muted = storage("mute") === "yes";
   let oldTime = 0;
   let help = false;
+  let controller = false;
   let resetInput = () => {};
   const bind = (id: string, action: () => void) => {
     byId(id).onclick = () => {
@@ -66,7 +68,7 @@ const run = async () => {
   const message = (title: string, subtitle: string, info: string, confirm: string, other: string) => {
     text("title", title);
     text("subtitle", subtitle);
-    if (help) byId("info").innerHTML = instructions();
+    if (help) byId("info").innerHTML = instructions(controller);
     else text("info", info);
     text("confirm", confirm);
     text("other", other);
@@ -96,18 +98,41 @@ const run = async () => {
       hearts.setAttribute("aria-label", state.lives + " lives");
       hearts.innerHTML = '<i class="live"></i>'.repeat(state.lives) + "<i></i>".repeat(3 - state.lives);
     }
-    const hint = state.stun
-      ? "Wire broken · return to the rim"
-      : state.trail.length
-        ? "Reach a lit tile to seal the cut"
-        : !state.percent
-          ? compact.matches
-            ? "Drag to move off the rim and back"
-            : "Arrows / WASD  ·  Leave the rim and return to seal a section"
+    const armed = state.welder === "Armed";
+    const cutting = state.trail.length > 0;
+    const weld = byId("weld");
+    const active = String(armed || cutting);
+    if (weld.getAttribute("aria-pressed") !== active) weld.setAttribute("aria-pressed", active);
+    text("mode", cutting ? "Live" : armed ? "Ready" : "Weld");
+    text("trigger", controller ? "A" : "Space");
+    const { mine } = state;
+    const escapeHint =
+      cutting || armed
+        ? "finish a weld!"
+        : controller
+          ? "A to weld!"
           : compact.matches
-            ? "Seal the side without the storm"
-            : "Move with arrows or WASD  ·  Esc to pause";
-    text("hint", hint);
+            ? "tap Weld!"
+            : "Space to weld!";
+    const alarm =
+      mine.kind === "Hunting"
+        ? `Mine in pursuit · ${escapeHint}`
+        : mine.kind === "Countdown" && mine.ticks <= 120
+          ? `Mine in ${(Math.ceil(mine.ticks / 6) / 10).toFixed(1)} s · ${escapeHint}`
+          : "";
+    byId("hint").classList.toggle("danger", alarm !== "");
+    const hint = state.stun
+      ? "Back on the rail"
+      : cutting
+        ? "Reach a lit rail to seal the cut"
+        : armed
+          ? "Welder ready · steer into the grid"
+          : controller
+            ? "Stick or D-pad to steer  ·  A to weld  ·  B to pause"
+            : compact.matches
+              ? "Tap Weld, then steer off the rail"
+              : "Arrows / WASD to steer  ·  Space to weld";
+    text("hint", alarm || hint);
   };
   const change = () => {
     resetInput();
@@ -172,6 +197,16 @@ const run = async () => {
       storage("best", String(best));
     }
     if (state.trail.length > prev.trail.length) sound.wire();
+    if (prev.mine.kind === "Countdown") {
+      const mine = state.mine;
+      if (mine.kind === "Hunting") sound.alarm(true);
+      if (
+        mine.kind === "Countdown" &&
+        mine.ticks <= 120 &&
+        Math.ceil(prev.mine.ticks / 60) > Math.ceil(mine.ticks / 60)
+      )
+        sound.alarm(false);
+    }
     for (const e of effects) {
       sound.play(e);
       switch (e.kind) {
@@ -183,15 +218,16 @@ const run = async () => {
               (e.trapped ? "   ·   Spark trapped" : e.cores ? "   ·   Pulse charged" : "   ·   Sealed"),
           );
           animate("toast", "show");
-          scene.paint(state.level, game.floor(), false);
+          scene.paint(state.level, game.floor(), game.rails(), false);
           break;
         case "Launch":
           byId("toast").className = "";
-          scene.paint(state.level, game.floor(), true);
+          scene.paint(state.level, game.floor(), game.rails(), true);
           break;
         case "Damage":
+        case "MineHit":
           animate("flash", "hit");
-          text("toast", "Wire broken   −1");
+          text("toast", e.kind === "MineHit" ? "Mine hit   −1" : "Wire broken   −1");
           animate("toast", "show");
           resetInput();
           break;
@@ -215,7 +251,7 @@ const run = async () => {
     );
   const enter = () => {
     sound.wake();
-    send({ kind: state.phase === "Playing" ? "Pulse" : "Confirm" });
+    send({ kind: state.phase === "Playing" ? "Arm" : "Confirm" });
   };
   const back = () => {
     if (help) {
@@ -234,18 +270,43 @@ const run = async () => {
   bind("sound", mute);
   bind("full", fullscreen);
   bind("pause", escape);
-  bind("pulse", enter);
+  const pulse = () => {
+    sound.wake();
+    send({ kind: "Pulse" });
+  };
+  bind("weld", enter);
+  bind("pulse", pulse);
   bind("confirm", enter);
   bind("other", back);
   bind("start", enter);
-  bind("help", () => {
+  const guide = () => {
+    if (state.phase !== "Title" || help) return;
     help = true;
     message("How to play", "Field guide", "", "Start run", "Back");
-  });
-  resetInput = input(send, { enter, escape, mute, fullscreen, wake: sound.wake });
+  };
+  bind("help", guide);
   const pause = () => {
     if (state.phase === "Playing") send({ kind: "Pause" });
   };
+  const controls = input(send, {
+    enter,
+    escape,
+    mute,
+    fullscreen,
+    pulse,
+    secondary: () => {
+      if (modal.open) back();
+      else guide();
+    },
+    pause,
+    wake: sound.wake,
+    controller: (active) => {
+      controller = active;
+      document.body.classList.toggle("controller", active);
+      if (help) byId("info").innerHTML = instructions(active);
+    },
+  });
+  resetInput = controls.reset;
   window.addEventListener("blur", pause);
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) pause();
@@ -256,6 +317,7 @@ const run = async () => {
   const frame = (now: number) => {
     const dt = Math.min(0.12, (now - oldTime) / 1000);
     oldTime = now;
+    if (document.hasFocus()) controls.poll(state.phase === "Playing" && !state.stun);
     if (state.phase === "Playing") {
       apply(game.advance(dt));
       sound.beat(state.pulse > 0);

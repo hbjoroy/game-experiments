@@ -10,7 +10,7 @@ export const createView = () => {
   byId("stage").append(renderer.domElement);
   const hero = dock();
   const bot = robot();
-  const board = arena(Game.width(), Game.height(), Game.step());
+  const board = arena(Game.width(), Game.height(), Game.step(), Game.mine_step());
   const compact = matchMedia("(pointer:coarse),(max-width:720px)");
   const reduce = matchMedia("(prefers-reduced-motion: reduce)");
   let clock = 0;

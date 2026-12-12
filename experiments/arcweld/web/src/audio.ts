@@ -45,6 +45,7 @@ export const audio = () => {
         chord(e.cores ? [440, 660, 880, 1320] : [330, 495, 660]);
         break;
       case "Damage":
+      case "MineHit":
         tone(171, 0.47, 0.14, "sawtooth", 0, 33);
         break;
       case "Pulse":
@@ -82,5 +83,9 @@ export const audio = () => {
       tone(640, 0.17, 0.09);
     }
   };
-  return { wake, play, beat, mute, wire: () => tone(930, 0.037, 0.014, "triangle", 0, 442) };
+  const alarm = (launched: boolean) => {
+    tone(launched ? 580 : 880, 0.18, 0.055, "square", 0, launched ? 165 : 720);
+    if (launched) tone(420, 0.25, 0.052, "square", 0.12, 120);
+  };
+  return { wake, play, beat, mute, alarm, wire: () => tone(930, 0.037, 0.014, "triangle", 0, 442) };
 };
