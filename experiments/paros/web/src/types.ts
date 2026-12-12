@@ -129,7 +129,7 @@ export type Vehicle = {
 };
 
 /** Terrain cell values, mirroring core's `Ground` / `Cover`. */
-export const CELL = { Sea: 0, Paved: 1, Pier: 2, Scrub: 3, Grass: 4, Sand: 5, Wood: 6, Rock: 7, Dirt: 8 } as const;
+export const CELL = { Sea: 0, Paved: 1, Pier: 2, Scrub: 3, Grass: 4, Sand: 5, Wood: 6, Rock: 7, Dirt: 8, Courtyard: 9, Garden: 10 } as const;
 export type Cell = (typeof CELL)[keyof typeof CELL];
 export type Cover = Exclude<keyof typeof CELL, "Sea" | "Pier">;
 export const isLand = (v: number): boolean => v !== CELL.Sea && v !== CELL.Pier;
@@ -227,8 +227,9 @@ export type BaseData = {
   readonly spawn: { readonly name: string; readonly pos: Vec2; readonly facing: number };
 };
 
-/** Surveyed walls, hedges and kerbs (spawn-area.json). Walls and hedges are solid in core (cut into
- * pieces of `BARRIER_PIECE`); kerbs are stepped over. Mirrors core's `BarrierKind`. */
+/** Walls, hedges and kerbs: surveyed ones (spawn-area.json) and the converter's low walls round
+ * private yards (ids `yards/...`). Walls and hedges are solid in core (cut into pieces of
+ * `BARRIER_PIECE`, 2 m); kerbs are stepped over. Mirrors core's `BarrierKind`. */
 export type BarrierKind = "Wall" | "Hedge" | "Kerb";
 
 export type Barrier = {

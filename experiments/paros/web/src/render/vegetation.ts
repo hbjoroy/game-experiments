@@ -2,7 +2,7 @@
 // palms along the seafront road, tamarisks behind the beaches and a few surveyed big shade trees)
 // are solid, so the converter
 // places them and they arrive with the tile they stand in (docs/streaming.md). Phrygana bushes and
-// stones are scenery you walk through: hashed from the cell index here, the same every visit, and
+// stones (and the shrubs and bougainvillea of private gardens) are scenery you walk through: hashed from the cell index here, the same every visit, and
 // built once for the whole town since they come from the terrain every device holds.
 
 import * as THREE from "three";
@@ -28,7 +28,15 @@ const DENSITY: Readonly<Record<number, Partial<Record<Kind, number>>>> = {
   [CELL.Scrub]: { bush: 0.2, stone: 0.025 },
   [CELL.Grass]: { bush: 0.025 },
   [CELL.Wood]: { bush: 0.05 },
+  // Private gardens: shrubs, some of them bougainvillea; the odd one in a paved courtyard.
+  [CELL.Garden]: { bush: 0.14 },
+  [CELL.Courtyard]: { bush: 0.015 },
 };
+
+/** Watered garden shrubs: a deeper green than the phrygana, and about one in five a bougainvillea
+ * in flower (magenta). */
+const gardenShrub = (k: number): THREE.Color =>
+  hash(k, 42) < 0.2 ? tint(0xa8306a, 0.6, k) : hash(k, 43) < 0.5 ? tint(0x3f5f2a, 1, k) : tint(0x2f4a24, 1, k);
 
 /** Instanced meshes are split into tiles this big so the camera culls what it cannot see. */
 const TILE = 128;
@@ -68,14 +76,17 @@ const plantsOf = (t: Terrain, cells: Uint8Array, height: HeightField, kind: Kind
     if (chance === 0 || hash(k, salt) >= chance) return;
     const x = t.origin[0] + ((k % t.cols) + hash(k, salt + 10)) * t.cell;
     const y = t.origin[1] + (Math.floor(k / t.cols) + hash(k, salt + 20)) * t.cell;
-    const size = 0.7 + hash(k, salt + 30) * 0.6;
+    const yard = v === CELL.Garden || v === CELL.Courtyard;
+    const size = (yard ? 1.1 : 0.7) + hash(k, salt + 30) * 0.6;
     const scale = {
       bush: new THREE.Vector3(0.5 * size, 0.38 * size, 0.5 * size),
       stone: new THREE.Vector3(0.35 * size, 0.22 * size, 0.28 * size),
     }[kind];
     const colour = {
       // Thyme and sage greys, darker lentisk, and the odd bush already burnt brown by July.
-      bush: hash(k, 40) < 0.1 ? tint(0x6e5f40, 1, k) : hash(k, 41) < 0.55 ? tint(0x56603f, 1, k) : tint(0x36442a, 1, k),
+      bush: yard
+        ? gardenShrub(k)
+        : hash(k, 40) < 0.1 ? tint(0x6e5f40, 1, k) : hash(k, 41) < 0.55 ? tint(0x56603f, 1, k) : tint(0x36442a, 1, k),
       stone: tint(0xb8b2a4, 0.3, k),
     }[kind];
     out.push({ x, y, z: height(x, y), scale, turn: hash(k, salt + 50) * Math.PI * 2, colour });

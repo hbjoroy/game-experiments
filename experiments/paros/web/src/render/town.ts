@@ -325,8 +325,7 @@ export const buildTown = (world: BaseData, models: Models): Town => {
   const fences: BarrierMaterials = {
     wall: wallMat,
     coping: new THREE.MeshStandardMaterial({ color: 0xe9e7e0, roughness: 0.9 }),
-    hedge: new THREE.MeshStandardMaterial({ color: 0x4a682e, roughness: 0.95 }),
-    hedgeTop: new THREE.MeshStandardMaterial({ color: 0x5f8238, roughness: 0.95 }),
+    hedge: new THREE.MeshStandardMaterial({ color: 0x3b5426, roughness: 0.95, vertexColors: true }),
     kerb: new THREE.MeshStandardMaterial({ color: 0xeceae3, roughness: 0.92 }),
   };
 

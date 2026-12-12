@@ -98,6 +98,8 @@ ML Building Footprints inside the bbox, cut from the Greece file for quadkey 122
 - `assets/scripts/crop_dem.py` — Copernicus GLO-30 tile → `assets/source/dem/copernicus-glo30.png/.json`
 - `assets/source/story.json` — hand-written places, people and their lines, in real lat/lon
 - `assets/source/spawn-area.json` — surveyed detail around the start (parking, lanes, lots, trees, corrections; `docs/spawn-area.md`)
+- `assets/source/start-and-seafront.json` — imagery survey of 250 m round the start and the seafront rows: building
+  operations (add / remove / replace / storeys), yard kinds, tree canopies (`docs/spawn-area.md` §10)
 - `assets/scripts/make_textures.py` — CC0 scans → `assets/export/textures/` (lane flags with lime joints, asphalt, concrete, rock, lot dirt)
 - `assets/scripts/chunk_world.py` — world.json → `assets/export/stream/` (base file, per-tile data, minimap, manifest)
 - `assets/scripts/blender_town.py` — tile data → per-tile house bodies with bevelled corners, parapet lips,
@@ -107,7 +109,7 @@ ML Building Footprints inside the bbox, cut from the Greece file for quadkey 122
 - `assets/scripts/blender_vehicles.py` — parked hatchback, saloon, van and scooter (`vehicles.glb`)
 - `assets/scripts/osm_to_world.py` — OSM + story → `assets/export/world.json` (local metres, x east / y north)
 - `crates/core` — pure rules, no I/O:
-  - `world.rs` — loads `world.json`: terrain raster (sea / pier / land by cover: paved, scrub, grass, sand, wood, rock, dirt), elevation grid (`land_height`), buildings, trees, parked vehicles and surveyed walls/hedges/kerbs with spatial indexes; buildings, vehicles, walls and hedges are all `Solid`s to the rules
+  - `world.rs` — loads `world.json`: terrain raster (sea / pier / land by cover: paved, scrub, grass, sand, wood, rock, dirt, courtyard, garden), elevation grid (`land_height`), buildings, trees, parked vehicles and walls/hedges/kerbs (surveyed ones and yard walls) with spatial indexes; buildings, vehicles, walls and hedges are all `Solid`s to the rules
   - `geom.rs` — point-in-polygon and circle push-out against building footprints
   - `movement.rs` — the body: `Grounded{gait} | Airborne | Climbing | Mantling | Swimming`
   - `social.rs` — conversations, familiarity (`Stranger → Acquainted → Friend`), discovering places
@@ -121,7 +123,7 @@ ML Building Footprints inside the bbox, cut from the Greece file for quadkey 122
   (which tiles are detailed: fetch, build, release, memory budget), `render/town.ts` (the base scene built once,
   and each tile's houses, openings, domes, windmills and trees as it arrives),
   `render/models.ts` (loads the .glb files), `render/post.ts` (GTAO and colour grade), `render/foliage.ts`
-  (leaf-card textures), `render/vehicles.ts` (parked vehicles per tile), `render/barriers.ts` (surveyed walls, hedges and kerbs per tile), `render/ground.ts` (land
+  (leaf-card textures), `render/vehicles.ts` (parked vehicles per tile), `render/barriers.ts` (walls, hedges and kerbs per tile), `render/ground.ts` (land
   surface with cover blending), `render/vegetation.ts` (bushes, stones, pines, olives, palms, tamarisks), `render/businesses.ts`
   (storefronts of real businesses), `render/streets.ts` (paving, kerbs, markings,
   stairs), `render/shore.ts` (seafront boulders, quay walls), `render/seafront.ts` (promenade bollards and lamps), `render/scans.ts` (photo-scan textures), `render/environment.ts`
@@ -374,7 +376,7 @@ ML Building Footprints inside the bbox, cut from the Greece file for quadkey 122
   - *Data corrections.* Three lanes OSM is missing (M1 high, M2 and M3 medium) are paths like OSM's: they cut
     the ML footprints, pave and level the ground. Buildings on a negative OSM `layer` are below street level and
     are left out (a general rule; it removes 2 map-wide, both at the start, and their outlines still keep ML
-    footprints away). Αλκίμαχου is 3.5 m wide (a per-path width correction from the survey). The unpaved lots
+    footprints away; replaced 2026-12-12, below: they are real one-storey houses). Αλκίμαχου is 3.5 m wide (a per-path width correction from the survey). The unpaved lots
     (NE informal car park, the small walled plot, the SW gravel car park) are a new cover `Dirt` (terrain value
     8) through converter, core `Cover`, ground shader and minimap. Its texture is the CC0 Poly Haven scan
     `brown_mud_dry` through `make_textures.py`, bleached a third of the way to pale dust as in the imagery.
@@ -468,6 +470,32 @@ ML Building Footprints inside the bbox, cut from the Greece file for quadkey 122
   planters p-quay-1..6. Visuals (`render/barriers.ts`): whitewashed wall under a coping, clipped hedge with a
   paler narrower top, limewashed kerb. Scooters: no better evidence than the survey's (all four spots low, too
   small to see at 0.24 m/px), so none are placed.
+- 2026-12-12 — **No hedges in the street.** The owner saw hedges in the middle of Αλκίμαχου by the home. The
+  surveyed g-spawn-NE and g-spawn-SW (0.3 and 0.2 m from its centre line) were the houses' shadows, not foliage
+  (imagery colour and the 66° sun's 0.43 shadow ratio both say so): removed. Lane M2 was drawn skewed under
+  h-M2-west; it is now centred between the hedge and the lot kerb. The converter clips every wall, hedge and kerb
+  where its body would reach the surface of any road, street, lane or steps (`off_the_streets`, round path ends),
+  and core tests that no barrier piece reaches a path and that the lanes round the start are as connected with
+  barriers as without. Hedges look like hedges: `BARRIER_PIECE` is 2 m (was 6 m, which stepped the top on slopes)
+  and the client draws each barrier as one body sampled every metre, its top following the ground; a hedge is an
+  irregular rounded mass of darker natural green (vertex shades), not a box.
+- 2026-12-12 — **Imagery over the `layer < 0` rule.** The rule of 2026-12-11 dropped OSM buildings on a negative
+  layer as "sunken structures" and kept ML footprints off them. The only two in the map are the Trata restaurant
+  building (1474966083) and the stub next to the home (1474966084): the owner says the Trata building was missing,
+  and the imagery shows one-storey roofs (shadows 1.3–1.8 m). The rule is gone. Surveys can now add, remove,
+  replace and set the storeys of buildings (`buildings` in a survey file, applied to the cut-up houses by point or
+  id); `start-and-seafront.json` sets both to one storey and removes one ML footprint under tree canopy at
+  (434.8, 4.9). Every ML footprint the `waterside` rule drops near the start and the seafront was checked: car parks,
+  boats and parasols, no house. Doubtful cases are listed for the owner in `docs/spawn-area.md` §10.
+- 2026-12-12 — **Private yards and gardens.** Open ground between houses had become town ground paved with the lane
+  flags (ML footprints plus the 7 m town reach, 34dc31b); there never was a yard cover. Core gains `Cover::Courtyard`
+  (9) and `Cover::Garden` (10). The converter shares each block's leftover ground out to its houses (Voronoi split,
+  at least 1.6 m wide and 3 m deep, mostly town ground), paints it Courtyard, Garden or Dirt (from imagery labels
+  near the start and along the seafront, a 45 % hash elsewhere), walls it with 1.3–1.8 m whitewashed walls with
+  gate gaps where it meets a street, lane or steps (never on one, never on a road), and plants imagery canopies in
+  the survey area and a few small olives in generic gardens. Nothing goes in front of the home's facade (its door
+  opens onto the street; a core test checks). The client draws courtyards as pale limewashed paving and gardens as
+  dark grass with shrubs, about one in five a bougainvillea in flower. Yard walls stream with the other barriers.
 
 ## Businesses
 

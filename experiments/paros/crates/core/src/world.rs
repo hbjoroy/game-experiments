@@ -69,7 +69,7 @@ pub enum Ground {
 }
 
 /// What covers open land: from OpenStreetMap where it is tagged, inferred elsewhere
-/// (paved near buildings, scrub beyond).
+/// (paved near streets, yards and gardens inside blocks of houses, scrub beyond).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Cover {
     /// Town ground: squares, lanes, yards, car parks.
@@ -86,6 +86,10 @@ pub enum Cover {
     Rock,
     /// Bare earth and gravel: the unpaved lots used as car parks.
     Dirt,
+    /// A private paved yard or patio between houses, behind a low wall: pale flags or render.
+    Courtyard,
+    /// A private garden between houses, behind a low wall: soil, shrubs, small trees.
+    Garden,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -226,8 +230,9 @@ impl BarrierKind {
 }
 
 /// Longest piece a barrier is cut into, metres: each piece's top follows the ground at its own
-/// centre, so a long hedge steps down a slope instead of floating over its low end.
-pub const BARRIER_PIECE: f32 = 6.0;
+/// centre, so a long hedge or wall follows a slope in steps too small to see (the client draws
+/// the top as one smooth line through the piece centres).
+pub const BARRIER_PIECE: f32 = 2.0;
 
 /// A straight piece of a surveyed barrier: an oriented rectangle standing on the ground.
 #[derive(Debug, Clone, PartialEq)]
@@ -982,6 +987,8 @@ fn decode_terrain(t: &TerrainFile) -> Result<Terrain, WorldError> {
                         6 => Ok(Ground::Land(Cover::Wood)),
                         7 => Ok(Ground::Land(Cover::Rock)),
                         8 => Ok(Ground::Land(Cover::Dirt)),
+                        9 => Ok(Ground::Land(Cover::Courtyard)),
+                        10 => Ok(Ground::Land(Cover::Garden)),
                         other => Err(WorldError::TerrainValue(other)),
                     }?;
                     Ok(std::iter::repeat_n(ground, pair[1] as usize))

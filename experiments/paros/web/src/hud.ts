@@ -14,6 +14,8 @@ const MAP_COLOURS: Readonly<Record<number, readonly [number, number, number]>> =
   [CELL.Sand]: [238, 224, 186],
   [CELL.Wood]: [120, 150, 96],
   [CELL.Dirt]: [200, 172, 136],
+  [CELL.Courtyard]: [236, 230, 214],
+  [CELL.Garden]: [146, 172, 104],
 };
 
 export type Hud = {

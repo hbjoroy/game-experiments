@@ -321,11 +321,12 @@ almost empty of cars; scooters are probably under-counted (too small to see at 0
 
 ## 8a. Status of the proposals (2026-12-11)
 
-Done: lanes M1–M3, the two `layer=-1` structures (left out, not flattened), the lot surfaces, Αλκίμαχου's width,
+Done: lanes M1–M3, the two `layer=-1` structures (left out on 2026-12-11; back on 2026-12-12 as one-storey
+buildings: they are the Trata building and the stub next to the home, see §10), the lot surfaces, Αλκίμαχου's width,
 parked vehicles (93 placed), broadleaf trees, the harbour road's centreline (measured along its whole length), the
 SF-E5 and SF-W2 clusters (moved 3.9 m SE onto their cars in the imagery), the inner streets' pale concrete, and the
-trusted walls, hedges and kerbs (w-lotNE-kerb, h-lotNE-east, h-M2-west, g-spawn-NE, g-spawn-SW; the two long
-hedges stop where they run into a mapped building).
+trusted walls, hedges and kerbs (w-lotNE-kerb, h-lotNE-east, h-M2-west; the two long hedges stop where they run
+into a mapped building). g-spawn-NE and g-spawn-SW were removed on 2026-12-12 (§10): they were the houses' shadows.
 
 Left open:
 * Low confidence, not built: wall w-yard-1792 (and replacing MS footprint 9000000001792 with that yard), the six quay
@@ -333,7 +334,7 @@ Left open:
   0.24 m/px), the ORL-S/ORL-SC parking.
 * SF-E4-05 (1.7 m from SF-E4-04), LOT-SW-03 (overlaps LOT-SW-02), LANE-SW-03..07 and SW-YELLOW-01 (overlap OSM
   footprints): the spots or the footprints need re-measuring.
-* Courtyard walls and gates, utility poles, street furniture (§7.2 items 4, 6, 7); façade colours (§7.3).
+* Utility poles, street furniture (§7.2 items 4, 6, 7); façade colours (§7.3).
 * The harbour road's width (kept at OSM's 6 m; kerb to kerb it is 7–8 m at the start, with a parking aisle).
 
 ---
@@ -354,3 +355,65 @@ Top level: `origin`, `frame`, `centre`, `radius`, `sources`, then arrays.
   The converter applies path `width` and path `centreline` (`value`: `[x, y, offset]` anchors on the OSM line,
   offset metres to the left of the way's direction, eased between anchors, 0 before the first and after the
   last); it reports the others as not applied.
+
+---
+
+## 10. Imagery survey of the start and the seafront (2026-12-12)
+
+The owner reported hedges in the middle of the road near the home (Αλκίμαχου 5), lost houses and no private
+gardens or patios. Imagery (Bing z19 = Esri/Vantor WorldView-3 of 2024-06-13, sun about 66° high in the ESE, so
+shadows fall WNW at about 0.43 × height) was compared with the world within about 250 m of the start and along
+the first two rows behind the harbour road from (60, 83) to (456, 308). Only derived coordinates are kept.
+
+**Hedges.** g-spawn-NE and g-spawn-SW (0.3 and 0.2 m from Αλκίμαχου's centre line, so drawn across the street
+in the game) were the 2.7–3 m shadows on the houses' NW sides: their colour is darkened street, not foliage
+(canopy reads about [41, 59, 47], the strips [93, 105, 87]). Both removed. Lane M2 was drawn skewed, so h-M2-west
+overlapped it by 8 m²; M2 is now centred between the hedge and the lot kerb (5.0 m apart in the imagery). The
+converter now clips every wall, hedge and kerb at the edge of every path (`off_the_streets`), and core tests that
+none reaches a path's surface and that the lanes round the start stay connected.
+
+**Lost houses.** Between the c916ce8 world and the last one only two OSM buildings went missing here:
+1474966083 and 1474966084, left out by the `layer < 0` rule of 2026-12-11, which also kept the ML footprints off
+the spot. The owner says the first building on the home side of Αλκίμαχου from the harbour road is the Trata
+restaurant building, then a stub, then the home (OSM 1474966089 with 1474966090 behind; the order agrees). Their
+shadows give one storey each (1.3–1.5 m and 1.5–1.8 m shadow). They are the only `layer < 0` buildings in the
+map; the rule is gone. Every ML footprint the `waterside` rule drops in the area was checked: all are quay car
+parks, boats or café parasols, none a house. ML 9000000014544 at (434.8, 4.9) lies under tree canopy and is
+removed. The map ends at x ≈ 577 (the bbox), 182 m east of the start: the houses beyond are not in it.
+
+**Gardens and patios.** There never was a garden or courtyard cover: open ground between houses was scrub until
+the ML footprints and the 7 m town-paving reach (34dc31b) turned it into town ground drawn with the lane flags.
+The converter now finds the private yards (`yards()`): each face of the street network up to 3 ha, minus houses,
+public paths and areas and the shore, shared out to its houses by a Voronoi split, opened to at least 1.6 m and
+kept only if at least 3 m deep (thinner strips are a facade's margin to the street or a side passage); then
+painted Courtyard (pale paving), Garden (green, shrubs, bougainvillea) or Dirt, and walled (1.3–1.8 m whitewashed,
+gate gaps every 12 m) where they meet a street, lane or steps, never on one. Inside the survey area the kind comes
+from the imagery at a labelled point (`yards.kinds`); outside it a hash picks about 45 % gardens.
+
+### `start-and-seafront.json` (`schema: "survey/1"`)
+
+Read by the converter like spawn-area.json (`SURVEYS`); only `high` and `medium` items are applied.
+
+* `buildings[]`: one operation each, in file order, after the ML footprints are cut into houses:
+  `{ref, op: add, footprint[[x,y]...], storeys}` (a house neither source has),
+  `{ref, op: remove | replace | storeys, at[x,y] | id, footprint?, storeys?}` (the house containing `at`, or with
+  world.json `id`: gone, given a new outline, or given its height as storeys × 3.1 m + 0.45 m parapet).
+  An operation that finds no house is reported.
+* `yards.areas[]`: polygons where yard kinds come from the imagery; `yards.kinds[]`: `{id, at[x,y], kind:
+  Courtyard | Garden | Dirt | Open, confidence, ...}`: the yard containing `at` gets that kind (`Open`: no yard,
+  no wall).
+* `trees[]`: tree canopies read from the imagery, `{id, kind, pos, canopy_radius, confidence}`.
+
+### Needs the owner's help
+
+| Where (local x, y) | Question |
+|---|---|
+| (384, 186) OSM 1474966084, the stub | One storey from its shadow, flat grey roof: is it a finished house, a garage or an unfinished concrete frame? |
+| (395.5, 150.9) ML 9000000001792, opposite the home | A walled yard, or a one-storey house with a grey roof? |
+| (424, 191)–(450, 218), east edge of the NE lot (h-lotNE-east) | A real hedge or tree row, or the houses' shadow (like the two removed hedges)? |
+| (130, 100) OSM 1455108860 | Grey-olive strips: roofs, or open beds? |
+| (491, 351) ML 9000000013184 | Striped green-grey: a shade canopy, solar panels or a house? |
+| (395, 284) quay with two parasols | Is there a small kiosk building? |
+| (422, -48) ML 9000000000336 and (40, 53) ML 9000000001616 | Roof or terrace? (and a 16 m² dark object) |
+| x > 577 | The map ends 182 m east of the home. Extend it east? |
+
