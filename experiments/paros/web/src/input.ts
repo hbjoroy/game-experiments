@@ -16,6 +16,8 @@ export type Input = {
   readonly look: () => Stick;
   readonly zoom: () => number;
   readonly onAction: (handler: (action: Action) => void) => void;
+  /** A number key picked option `index` (from 0) of the choices on screen. */
+  readonly onChoose: (handler: (index: number) => void) => void;
   /** Lets the touch overlay show only the buttons that apply right now. */
   readonly context: (view: View) => void;
 };
@@ -47,6 +49,7 @@ export const createInput = (target: Window, canvas: HTMLElement): Input => {
   const held = new Set<string>();
   const handlers: Array<(action: Action) => void> = [];
   const fire = (action: Action): void => handlers.forEach((h) => h(action));
+  const choosers: Array<(index: number) => void> = [];
   let walkToggle = false;
   let lookX = 0;
   let lookY = 0;
@@ -63,6 +66,8 @@ export const createInput = (target: Window, canvas: HTMLElement): Input => {
     if (e.code === "KeyC") walkToggle = !walkToggle;
     const action = KEY_ACTIONS[e.code];
     if (action) fire(action);
+    const digit = /^(?:Digit|Numpad)([1-9])$/.exec(e.code)?.[1];
+    if (digit) choosers.forEach((h) => h(Number(digit) - 1));
   });
   target.addEventListener("keyup", (e) => held.delete(e.code));
   target.addEventListener("blur", () => held.clear());
@@ -140,6 +145,7 @@ export const createInput = (target: Window, canvas: HTMLElement): Input => {
       return z;
     },
     onAction: (handler) => void handlers.push(handler),
+    onChoose: (handler) => void choosers.push(handler),
     context: touch.context,
   };
 };

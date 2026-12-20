@@ -32,7 +32,7 @@ fn hill(y: f32) -> f32 {
 /// parapet 0.95 m high all round and a rooftop room -46..-40 × -6..-3 standing 2.6 m. A Norfolk
 /// pine stands at (-30, 18). A varka floats at (40, -10) bow east, a 13 m yacht at (40, 10) bow
 /// north, and a caique is hauled out on land at (-30, 46).
-fn test_world() -> World {
+pub(crate) fn test_world() -> World {
     World::from_json(&test_world_json()).expect("test world parses")
 }
 
@@ -105,11 +105,11 @@ fn test_world_json() -> String {
 
 const WORLD_JSON: &str = include_str!("../../../assets/export/world.json");
 
-fn real_world() -> World {
+pub(crate) fn real_world() -> World {
     World::from_json(WORLD_JSON).expect("world.json parses")
 }
 
-fn exploring_at(world: &World, x: f32, y: f32, z: f32) -> State {
+pub(crate) fn exploring_at(world: &World, x: f32, y: f32, z: f32) -> State {
     let (state, _) = update(world, init(1), Event::Start);
     map_explore(state, |e| Explore {
         player: crate::Player {
@@ -120,7 +120,7 @@ fn exploring_at(world: &World, x: f32, y: f32, z: f32) -> State {
     })
 }
 
-fn map_explore(state: State, f: impl FnOnce(Explore) -> Explore) -> State {
+pub(crate) fn map_explore(state: State, f: impl FnOnce(Explore) -> Explore) -> State {
     match state.phase {
         Phase::Exploring(e) => State {
             phase: Phase::Exploring(f(e)),
@@ -130,7 +130,7 @@ fn map_explore(state: State, f: impl FnOnce(Explore) -> Explore) -> State {
     }
 }
 
-fn explore(state: &State) -> &Explore {
+pub(crate) fn explore(state: &State) -> &Explore {
     match &state.phase {
         Phase::Exploring(e) => e,
         Phase::Title => panic!("not exploring"),
@@ -197,7 +197,7 @@ fn vehicle_of(world: &World, kind: VehicleKind) -> crate::Vehicle {
         .expect("test world has one of each vehicle")
 }
 
-fn inside_any_wall(world: &World, p: glam::Vec3) -> bool {
+pub(crate) fn inside_any_wall(world: &World, p: glam::Vec3) -> bool {
     let in_building = world
         .buildings()
         .any(|b| b.top > p.z + STEP_UP && crate::geom::contains(&b.footprint, p.xy()));
@@ -1795,6 +1795,7 @@ fn arb_event() -> impl Strategy<Value = Event> {
         1 => Just(Event::Jump),
         1 => Just(Event::Drop),
         1 => Just(Event::Interact),
+        1 => (0u8..5).prop_map(|index| Event::Choose { index }),
     ]
 }
 
@@ -2164,4 +2165,28 @@ fn parikia_quays_and_piers_are_where_the_lines_are() {
     assert_eq!(at(182.0, 180.0), Ground::Pier, "marina jetty");
     assert_eq!(at(178.0, 180.0), Ground::Sea);
     assert_eq!(at(186.5, 180.0), Ground::Sea);
+}
+
+#[test]
+#[ignore = "debug aid: prints the ground around the home"]
+fn dump_neighbourhood() {
+    let world = real_world();
+    for j in (0..70).rev() {
+        let y = 150.0 + 2.0 * j as f32;
+        let row: String = (0..80)
+            .map(|i| {
+                let p = Vec2::new(290.0 + 2.0 * i as f32, y);
+                let z = world.land_height(p);
+                if inside_any_wall(&world, glam::Vec3::new(p.x, p.y, z)) {
+                    '#'
+                } else {
+                    match world.ground_at(p) {
+                        Ground::Sea => '~',
+                        g => format!("{g:?}").chars().next().unwrap_or('?'),
+                    }
+                }
+            })
+            .collect();
+        println!("{y:5.0} {row}");
+    }
 }

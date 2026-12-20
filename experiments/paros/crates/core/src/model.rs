@@ -3,6 +3,7 @@
 use glam::{Vec2, Vec3};
 use serde::{Deserialize, Serialize};
 
+use crate::day::{Cents, Day, Dish, Fact, Venue, WaterSource};
 use crate::rng::Rng;
 use crate::world::{PersonId, PlaceId};
 
@@ -35,6 +36,8 @@ pub struct Explore {
     pub familiarity: Vec<Familiarity>,
     /// Places discovered, in the order they were found.
     pub journal: Vec<PlaceId>,
+    /// The first day's errands: water, dinner, the terrace.
+    pub day: Day,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
@@ -87,7 +90,14 @@ pub enum Gait {
 #[serde(tag = "kind", rename_all_fields = "camelCase")]
 pub enum Activity {
     Roaming,
-    Talking { person: PersonId, line: usize },
+    Talking {
+        person: PersonId,
+        line: usize,
+    },
+    /// Looking at what a spot or a person has on offer.
+    Choosing {
+        venue: Venue,
+    },
 }
 
 /// How well a local knows you. Grows by one step per finished conversation.
@@ -149,8 +159,12 @@ pub enum Event {
     Jump,
     /// Let go of a wall.
     Drop,
-    /// Talk / continue a conversation.
+    /// Talk / continue a conversation / use the spot you stand at.
     Interact,
+    /// Pick one of the choices on offer, counted from 0.
+    Choose {
+        index: u8,
+    },
     /// Leave the title card.
     Start,
     /// Put the player at a map position (development aid, later fast travel). They drop onto
@@ -181,5 +195,26 @@ pub enum Effect {
     ConversationEnded {
         person: PersonId,
         familiarity: Familiarity,
+    },
+    /// Something for the notebook.
+    Learned {
+        fact: Fact,
+    },
+    Paid {
+        amount: Cents,
+    },
+    CannotAfford,
+    TookBottles,
+    GotWater {
+        source: WaterSource,
+    },
+    /// The water is home: the morning's errand is done.
+    EveningFell,
+    Ate {
+        dish: Dish,
+    },
+    /// The terrace: the day is scored, one to five.
+    DayEnded {
+        stars: u8,
     },
 }

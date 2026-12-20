@@ -51,6 +51,39 @@
       .journal .unknown { opacity: 0.4; }
       .journal .hint { font: 12px system-ui, sans-serif; opacity: 0.5; text-align: right; }
 
+      /* The day: purse and objective, the choices on offer, and the terrace card that scores it. */
+      .errand { position: absolute; left: 20px; top: 20px; max-width: min(380px, 42vw); padding: 10px 16px 12px; background: rgba(14, 22, 30, 0.62);
+                border-left: 4px solid #d9a21b; border-radius: 6px; text-shadow: 0 1px 4px rgba(0,0,0,0.6); }
+      .errand .purse { font: 600 13px system-ui, sans-serif; letter-spacing: 0.06em; color: #f2cf73; margin-bottom: 3px; }
+      .errand .objective { font-size: 16px; line-height: 1.35; }
+      .choices { position: fixed; left: 50%; bottom: 40px; transform: translateX(-50%); width: min(560px, 86vw); padding: 16px 18px 10px; z-index: 30;
+                 background: rgba(14, 22, 30, 0.84); border-left: 4px solid #d9a21b; border-radius: 6px; display: none; pointer-events: auto; }
+      .choices.open { display: block; }
+      .choices .heading { font-size: 18px; font-style: italic; margin: 0 4px 10px; }
+      .choices button { display: flex; align-items: center; gap: 10px; width: 100%; margin: 6px 0; padding: 10px 12px; text-align: left; cursor: pointer;
+                        font: 17px Georgia, serif; color: #f4efe4; background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.22); border-radius: 5px; }
+      .choices button:hover, .choices button:active { background: rgba(217,162,27,0.3); border-color: #d9a21b; }
+      .choices button b { font: 600 13px system-ui, sans-serif; padding: 1px 7px; border-radius: 4px; background: rgba(255,255,255,0.22); }
+      .choices button span { flex: 1; }
+      .choices button em { font: 600 14px system-ui, sans-serif; font-style: normal; color: #f2cf73; }
+      .choices .next { text-align: right; font: 12px system-ui, sans-serif; opacity: 0.6; margin-top: 4px; }
+      .terrace { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); width: min(520px, 86vw); max-height: 86vh; overflow: auto; z-index: 31;
+                 background: rgba(250, 247, 240, 0.97); color: #1c2733; padding: 24px 32px 22px; border-radius: 8px; box-shadow: 0 12px 48px rgba(0,0,0,0.4);
+                 display: none; pointer-events: auto; text-align: center; }
+      .terrace.open { display: block; }
+      .terrace h2 { margin: 0 0 4px; font-weight: normal; color: #1d4f8f; }
+      .stars { font-size: 34px; letter-spacing: 0.12em; color: #d9a21b; }
+      .terrace ul, .journal ul.verdict { list-style: none; margin: 12px 0; padding: 0; text-align: left; line-height: 1.45; }
+      .terrace li { display: flex; gap: 10px; margin: 7px 0; }
+      .terrace li i, .journal li i { font-style: normal; width: 18px; flex: none; text-align: center; color: #d9a21b; }
+      .terrace li.lost, .journal li.lost { opacity: 0.62; }
+      .terrace .spent, .journal .spent { font: 13px system-ui, sans-serif; opacity: 0.7; }
+      .terrace .tomorrow { font-style: italic; margin: 10px 0 16px; }
+      .terrace button { font: 16px Georgia, serif; padding: 8px 26px; border-radius: 22px; border: 1px solid #1d4f8f; background: #1d4f8f; color: #fff; cursor: pointer; }
+      .journal .stars { font-size: 22px; }
+      .journal .notes li { margin-bottom: 6px; }
+      .journal .empty { font-style: italic; opacity: 0.6; margin: 0; }
+
       .minimap { position: absolute; right: 20px; top: 20px; width: 200px; height: 200px; border-radius: 50%; overflow: hidden;
                  border: 3px solid rgba(255,255,255,0.85); box-shadow: 0 4px 18px rgba(0,0,0,0.35); }
       .attribution { position: absolute; right: 8px; bottom: 6px; font: 11px system-ui, sans-serif; opacity: 0.75; text-shadow: 0 1px 3px rgba(0,0,0,0.8); }
@@ -87,6 +120,11 @@
       body.touch .attribution { font-size: 8px; left: 8px; right: auto; bottom: 3px; opacity: 0.6; }
       body.touch .streaming { width: 110px; top: 130px; right: calc(14px + env(safe-area-inset-right)); font-size: 11px; }
       body.touch .toasts { top: 10px; width: min(420px, 55vw); }
+      body.touch .errand { left: calc(10px + env(safe-area-inset-left)); top: 10px; max-width: 30vw; padding: 6px 10px 8px; }
+      body.touch .errand .objective { font-size: 13px; }
+      body.touch .choices { bottom: 12px; width: min(460px, 56vw); padding: 10px 12px 6px; }
+      body.touch .choices button { font-size: 15px; padding: 9px 10px; margin: 4px 0; }
+      body.touch .choices .next { display: none; }
     </style>
   </head>
   <body>

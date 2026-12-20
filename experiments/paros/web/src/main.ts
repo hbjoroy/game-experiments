@@ -4,16 +4,22 @@ import * as THREE from "three";
 import { createCameraRig } from "./camera";
 import { createHud } from "./hud";
 import { createInput } from "./input";
-import { createCharacter, type Character, type Pose } from "./render/character";
+import type { Pose } from "./render/character";
+import { createPerson, type Person } from "./render/people";
+import { choosePlayer, chosenPlayer, type PlayerChoice } from "./player";
+import { mountChooser } from "./chooser";
 import { backdropMesh } from "./render/backdrop";
 import { buildEnvironment } from "./render/environment";
 import { loadModels } from "./render/models";
 import { createPost, qualityFrom } from "./render/post";
+import { waterKiosk } from "./render/kiosk";
 import { buildTown, toThree } from "./render/town";
 import { createStreaming, DEFAULT_OPTIONS, type StreamStats, type StreamingOptions } from "./streaming";
-import type { Effect, Explore, GameEvent, Look, Player, Vec2, View } from "./types";
+import type { BaseData, Effect, Explore, GameEvent, Neighbourhood, Player, Vec2, View } from "./types";
 import init, { Game } from "./wasm/game";
 import { fetchBackdrop, fetchBase, fetchManifest } from "./world";
+// The home's neighbourhood is small and hand-written: it ships with the client, not the world server.
+import neighbourhoodText from "../../assets/source/neighbourhood.json?raw";
 
 declare global {
   interface Window {
@@ -23,8 +29,6 @@ declare global {
     __send?: (event: GameEvent) => readonly Effect[];
   }
 }
-
-const PLAYER_LOOK: Look = { skin: "#e2bfa3", hair: "#6b4a2f", top: "#f1ece0", bottom: "#8a7d68", build: "Lean", height: 1.8 };
 
 const element = (id: string): HTMLElement => {
   const e = document.getElementById(id);
@@ -74,8 +78,12 @@ const main = async (): Promise<void> => {
   const manifest = await fetchManifest();
   const basePromise = fetchBase(manifest);
   const [, base, models] = await Promise.all([init(), basePromise, loadModels(basePromise.then((b) => b.far))]);
-  const world = base.data;
+  const neighbourhood = JSON.parse(neighbourhoodText) as Neighbourhood;
+  // The core appends the neighbours after the town's people, and so does the client: a person's
+  // index is their id on both sides.
+  const world: BaseData = { ...base.data, people: [...base.data.people, ...neighbourhood.people] };
   const game = new Game(base.text, Date.now() >>> 0);
+  game.add_neighbourhood(neighbourhoodText);
   const params = new URLSearchParams(window.location.search);
   const stats = import.meta.env.DEV || params.has("stats");
 
@@ -126,17 +134,30 @@ const main = async (): Promise<void> => {
       .then((heights) => scene.add(backdropMesh(backdropInfo, heights, world.terrain, quality === "Lite")))
       .catch((e: unknown) => console.warn("backdrop:", e));
 
-  const player = createCharacter(PLAYER_LOOK);
-  scene.add(player.object);
+  const chosen = chosenPlayer(params);
+  const become = (choice: PlayerChoice): Person => {
+    const person = createPerson(choice.id, choice.look);
+    person.attend(0);
+    scene.add(person.object);
+    return person;
+  };
+  // Replaced when another character is picked on the title card.
+  let player = become(chosen);
   // Development aid: ?player=0 hides the player, for screenshots of what stands behind them.
   const playerShown = params.get("player") !== "0";
-  const locals: readonly Character[] = world.people.map((p) => {
-    const c = createCharacter(p.look);
+  const locals: readonly Person[] = world.people.map((p) => {
+    const c = createPerson(p.id, p.look);
     c.object.position.copy(toThree(p.pos[0], p.pos[1], town.ground(p.pos[0], p.pos[1])));
     c.object.rotation.y = yawOf(p.facing);
     scene.add(c.object);
     return c;
   });
+
+  const kiosk = waterKiosk();
+  const [kx, ky] = neighbourhood.kiosk.pos;
+  kiosk.position.copy(toThree(kx, ky, town.ground(kx, ky)));
+  kiosk.rotation.y = yawOf(neighbourhood.kiosk.facing);
+  scene.add(kiosk);
 
   const aoBox = new THREE.Box3(
     new THREE.Vector3(world.bounds.min[0] - 50, -30, -(world.bounds.max[1] + 50)),
@@ -177,7 +198,16 @@ const main = async (): Promise<void> => {
   // use every material a tile can).
   await renderer.compileAsync(scene, rig.camera);
   hudRoot.innerHTML = "";
-  const hud = createHud(hudRoot, world, base.map);
+  const hud = createHud(hudRoot, world, base.map, (index) => choose(index));
+  const titleCard = hudRoot.querySelector(".title");
+  if (titleCard) {
+    mountChooser(titleCard, chosen, (choice) => {
+      choosePlayer(choice.id);
+      scene.remove(player.object);
+      player.dispose();
+      player = become(choice);
+    });
+  }
   const input = createInput(window, renderer.domElement);
 
   const send = (event: GameEvent): readonly Effect[] => {
@@ -186,22 +216,31 @@ const main = async (): Promise<void> => {
     return started && teleport ? [...effects, ...(game.send(teleport) as Effect[])] : effects;
   };
   if (stats) window.__send = send;
+  // The light follows the day: gold once the morning's errand is done.
+  const effect = (e: Effect): void => {
+    if (e.kind === "EveningFell") env.light("Evening");
+    hud.effect(e);
+  };
+  const choose = (index: number): void => send({ kind: "Choose", index }).forEach(effect);
+  input.onChoose(choose);
   input.onAction((action) => {
     switch (action) {
       case "Journal":
         hud.toggleJournal();
         return;
       case "Start":
-        send({ kind: "Start" }).forEach(hud.effect);
+        if (!hud.dismiss()) send({ kind: "Start" }).forEach(effect);
+        return;
+      case "Interact":
+        if (!hud.dismiss()) send({ kind: "Interact" }).forEach(effect);
         return;
       case "Jump":
-      case "Interact":
       case "Drop":
-        send({ kind: action }).forEach(hud.effect);
+        send({ kind: action }).forEach(effect);
         return;
     }
   });
-  renderer.domElement.addEventListener("click", () => send({ kind: "Start" }).forEach(hud.effect));
+  renderer.domElement.addEventListener("click", () => send({ kind: "Start" }).forEach(effect));
 
   const townCentre = toThree(TOWN_CENTRE[0], TOWN_CENTRE[1], 0);
   const shown = new THREE.Vector3();
@@ -223,8 +262,8 @@ const main = async (): Promise<void> => {
     const stick = input.move();
     const fx = Math.cos(yaw);
     const fy = Math.sin(yaw);
-    send({ kind: "Move", x: fx * stick.y + fy * stick.x, y: fy * stick.y - fx * stick.x, pace: input.pace() }).forEach(hud.effect);
-    (game.advance(dt) as Effect[]).forEach(hud.effect);
+    send({ kind: "Move", x: fx * stick.y + fy * stick.x, y: fy * stick.y - fx * stick.x, pace: input.pace() }).forEach(effect);
+    (game.advance(dt) as Effect[]).forEach(effect);
 
     const view = game.view() as View;
     const phase = view.phase;
@@ -273,6 +312,7 @@ const main = async (): Promise<void> => {
       if (!person) return;
       const talking = i === talkingTo;
       const [px, py] = explore.player.pos;
+      c.attend(Math.hypot(px - person.pos[0], py - person.pos[1]));
       const want = talking ? Math.atan2(py - person.pos[1], px - person.pos[0]) : person.facing;
       const target = yawOf(want);
       const diff = Math.atan2(Math.sin(target - c.object.rotation.y), Math.cos(target - c.object.rotation.y));
@@ -281,7 +321,7 @@ const main = async (): Promise<void> => {
     });
   };
 
-  if (play) send({ kind: "Start" }).forEach(hud.effect);
+  if (play) send({ kind: "Start" }).forEach(effect);
   // For measuring start-up (what was downloaded before the first frame: resource timings up to it).
   performance.mark("paros:first-frame");
   requestAnimationFrame(frame);

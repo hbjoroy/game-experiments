@@ -101,6 +101,7 @@ ML Building Footprints inside the bbox, cut from the Greece file for quadkey 122
   `backdrop.png/.json` (the land out to about 6 km, every 64 m, with its landmarks)
 - `assets/source/harbours.json` — surveyed quay lines, pier outlines, land/water areas and boat rows of the harbours
 - `assets/source/story.json` — hand-written places, people and their lines, in real lat/lon
+- `assets/source/neighbourhood.json` — the people around the home and the spots the first day uses, hand-placed in local metres (`docs/gameplay.md`)
 - `assets/source/spawn-area.json` — surveyed detail around the start (parking, lanes, lots, trees, corrections; `docs/spawn-area.md`)
 - `assets/source/start-and-seafront.json` — imagery survey of 250 m round the start and the seafront rows: building
   operations (add / remove / replace / storeys), yard kinds, tree canopies (`docs/spawn-area.md` §10)
@@ -118,6 +119,7 @@ ML Building Footprints inside the bbox, cut from the Greece file for quadkey 122
   - `geom.rs` — point-in-polygon and circle push-out against building footprints
   - `movement.rs` — the body: `Grounded{gait} | Airborne | Climbing | Mantling | Swimming`
   - `social.rs` — conversations, familiarity (`Stranger → Acquainted → Friend`), discovering places
+  - `day.rs` — the first day as a home owner: the water errand, dinner out, the terrace score (`docs/gameplay.md`); `script.rs` — its words
   - `rules.rs` — `update(&World, State, Event) -> (State, Vec<Effect>)`; `view.rs` — HUD prompt
 - `crates/server` — `paros_server`, the game's HTTP server (axum): `store.rs` (the stream in memory, hashed and
   precompressed once), `world.rs` (pure: which answer a world request gets: cache policy, ETag/304, encoding,
@@ -133,7 +135,7 @@ ML Building Footprints inside the bbox, cut from the Greece file for quadkey 122
   (storefronts of real businesses), `render/streets.ts` (paving, kerbs, markings,
   stairs), `render/shore.ts` (seafront boulders, quay walls), `render/shoreline.ts` (the quay-line rule shared with core),
   `render/backdrop.ts` (the distant hills, one mesh), `render/shopfronts.ts` (shopfronts, signs, awnings, pergolas), `render/seafront.ts` (promenade bollards and lamps), `render/scans.ts` (photo-scan textures), `render/environment.ts`
-  (sky, sun, sea), `render/character.ts` (procedural people), `render/textures.ts` (procedural
+  (sky, sun, sea), `render/character.ts` (the stand-in people and the animator), `render/people.ts` (the modelled people, `docs/characters.md`), `render/kiosk.ts` (the water machine), `render/textures.ts` (procedural
   textures), `camera.ts`, `input.ts`, `hud.ts`, `main.ts`
 
 ## Decisions
@@ -682,6 +684,46 @@ ML Building Footprints inside the bbox, cut from the Greece file for quadkey 122
   space at ground level, the veranda's heights, the windows' exact sizes (`docs/spawn-area.md` §10). The
   interior (starting in bed in the master bedroom) is next.
 
+- 2026-12-20 — **Modelled people instead of the stand-in figure** (`docs/characters.md`). The gameplay being
+  designed (`docs/gameplay.md`) is about recognising people, which capsule-and-sphere figures cannot carry. People
+  are now built from recipes (`assets/source/people.json`: body, age, skin, hair, clothes) by MakeHuman's Blender
+  add-on MPFB, headless, like the town's other models. Chosen over hand-modelling each person (far more work per
+  character) and over ready-made low-poly packs (stylised, and no control over age and build): one recipe is a
+  few lines, a build takes 3 s, and everything used is CC0. MPFB (GPL-3.0) is a build-time tool that is not on
+  `docs/libraries.md`: nothing of it ships. All models share one skeleton and have **no animation clips**: the
+  stand-in's animator (poses to joint angles) drives the bones directly through a per-bone rest-pose correction
+  (`render/people.ts`), so every existing pose works and no mocap had to be found or retargeted. A model is about
+  500 kB; it loads when the player first comes within 120 m, and the stand-in shows until then.
+- 2026-12-20 — **The player chooses who they are**: four ready-made characters as portraits on the title card
+  (`chooser.ts`, kept in `localStorage`; `?as=player-b` overrides). `web/people.html` is a development gallery of
+  every model in every pose; it is not part of the game build.
+- 2026-12-20 — **The first day is rules in Rust, not a data format** (`day.rs`, `script.rs`; `docs/gameplay.md`).
+  One day inside the circle round the home: no drinking water in the morning (six-pack at the mini-market, or your
+  own bottles at the water machine once somebody tells you), dinner out in the evening (the waiter's
+  recommendation, or what the cook shows you at the counter), and the terrace at night, where the day gets one to
+  five stars with a reason for each. `Day { stage, purse, notebook }` lives in `Explore`; the stage is an enum
+  that only moves forward (`Thirsty → Evening → Night`), choices are a typed `Choice` offered per
+  `Venue` (a spot or a person), and what you learn is a `Fact` in the notebook. Why not a quest/dialogue data
+  format yet: with one day written there is nothing to generalise from, and typed rules get exhaustiveness checks
+  and a property test for free. The words are already apart from the rules (`script.rs`), which is the part that
+  would move to data after about three such days (rule of three). Everything the HUD shows about the day comes
+  from core through `View` (objective, options with prices, notebook, terrace card), so the client holds no
+  rules; the current line of a conversation comes the same way (`view.speech`), because what people say now
+  depends on the day.
+- 2026-12-20 — **The neighbours come from `neighbourhood.json`, not through `story.json`.** Four invented people
+  (Kyria Katerina the neighbour, Giorgos of the mini-market, Vangelis the waiter, Kyra Rena the cook) and the
+  water machine are hand-placed in local metres and added with `World::with_neighbourhood` (wasm:
+  `Game.add_neighbourhood`), after the town's people so nobody's id changes. Why separate: they are gameplay, not
+  map, and this way adding or moving one does not regenerate the world or its tiles. A core test checks that each
+  stands on open ground near home, clear of walls and parked cars and out of talk range of the others.
+  The rule for real places (`docs/gameplay.md`): businesses keep their names, the people are game characters, and
+  nothing unflattering is pinned on a named business, so the frozen swordfish is served at "the new taverna",
+  not at Trata. The mini-market has no shopfront yet and the taverna is the real fronts under the vine canopy;
+  both want modelling when the neighbourhood's interiors are built.
+- 2026-12-20 — **The light follows the day.** `environment.ts` gets `light("Morning" | "Evening")`: when the
+  water is home (`Effect::EveningFell`) the sun drops to the west-north-west and turns gold. A switch, not a
+  clock: time of day is still not an input to core beyond the day's stage.
+
 ## Businesses
 
 Real Parikia businesses the game shows, with where their position comes from (checked 2026-12-07; shops move
@@ -731,11 +773,9 @@ given anyway.
 
 ## Towards photo-real
 
-1. **People**: replace `render/character.ts` with a glTF loader behind the same `Character` interface. Candidates:
-   MakeHuman/MPFB2 (CC0 bodies, Blender add-on), Reallusion Character Creator (commercial, very realistic), or
-   scanned assets. Retarget Mixamo-style clips (`Idle`, `Walk`, `Run`, `Sprint`, `Climb`, `Mantle`, `Jump`,
-   `Swim`, `Talk`) and map them from `Pose`. Add skin subsurface (`MeshPhysicalMaterial` transmission/thickness
-   or a custom SSS pass) and hair cards.
+1. **People**: done as far as MakeHuman/MPFB bodies on a shared skeleton, animated by code (`docs/characters.md`).
+   Still open: motion-captured clips in place of the hand-tuned gait, facial expressions, skin subsurface
+   (`MeshPhysicalMaterial` transmission/thickness or a custom SSS pass) and better hair.
 2. **Buildings**: a Blender (or Houdini) step that turns footprints into detailed Cycladic houses: rounded
    parapets, stair-cases, door frames, balconies, bougainvillea. Bake to `.glb` per town block with KTX2
    textures. Use photographed plaster and stone materials, not procedural ones.
@@ -758,6 +798,9 @@ given anyway.
 - Bougainvillea, cats; boats rocking a little (the core deck would need to follow).
 - Businesses: opening hours from OSM (`opening_hours`) once time is an input; people working in them; more
   shops from OSM `shop=*`/`amenity=*` nodes (there are ~290 in the extract) with the same storefront code.
+- **Gameplay next** (`docs/gameplay.md`): a second and third day (the fuse that blows and Nikos the electrician;
+  the water cut and the angry neighbour), then the skills and the traits; the mini-market's shopfront and the
+  taverna's counter as places you can see; sitting at a table; save the day (`Explore` serialises already).
 - Day/night cycle and time as an input to core: shops open and close, people move between places on schedules.
 - People who remember what you talked about; small favours and errands as the first "quests".
 - Save/load (serialise `Explore`; `World` is regenerated from `world.json`).

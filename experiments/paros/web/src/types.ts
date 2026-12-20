@@ -26,23 +26,83 @@ export type Player = {
 
 export type Activity =
   | { readonly kind: "Roaming" }
-  | { readonly kind: "Talking"; readonly person: number; readonly line: number };
+  | { readonly kind: "Talking"; readonly person: number; readonly line: number }
+  | { readonly kind: "Choosing"; readonly venue: Venue };
 
 export type Explore = {
   readonly player: Player;
   readonly activity: Activity;
   readonly familiarity: readonly Familiarity[];
   readonly journal: readonly number[];
+  readonly day: Day;
 };
+
+// --- the first day (crates/core/src/day.rs) -----------------------------------------------------
+
+/** Money, in euro cents. */
+export type Cents = number;
+export type WaterSource = "Bottled" | "Filtered";
+export type Dish = "Swordfish" | "RedMullet" | "Salad";
+export type Fact = "WaterKiosk" | "FreshCatch" | "Electrician";
+export type Cast = "Katerina" | "Giorgos" | "Vangelis" | "Rena";
+export type Spot = "Home" | "Kiosk";
+
+export type Carrying =
+  | { readonly kind: "Nothing" }
+  | { readonly kind: "EmptyBottles" }
+  | { readonly kind: "Water"; readonly source: WaterSource };
+
+export type Dinner =
+  | { readonly kind: "NotYet" }
+  | { readonly kind: "Eaten"; readonly dish: Dish; readonly cook: "Unthanked" | "Thanked" };
+
+export type Stage =
+  | { readonly kind: "Thirsty"; readonly carrying: Carrying }
+  | { readonly kind: "Evening"; readonly water: WaterSource; readonly dinner: Dinner }
+  | { readonly kind: "Night"; readonly water: WaterSource; readonly dinner: Dinner; readonly met: number };
+
+export type Day = { readonly stage: Stage; readonly purse: Cents; readonly notebook: readonly Fact[] };
+
+export type Venue = { readonly kind: "At"; readonly spot: Spot } | { readonly kind: "With"; readonly cast: Cast };
+
+export type Choice =
+  | { readonly kind: "TakeBottles" | "BuyBottledWater" | "FillBottles" | "StoreWater" | "EndDay" | "NotNow" }
+  | { readonly kind: "Order"; readonly dish: Dish };
 
 export type Phase = { readonly kind: "Title" } | ({ readonly kind: "Exploring" } & Explore);
 
 export type Prompt =
   | { readonly kind: "Nothing" }
   | { readonly kind: "Talk"; readonly person: number }
-  | { readonly kind: "Continue"; readonly person: number };
+  | { readonly kind: "Continue"; readonly person: number }
+  | { readonly kind: "Use"; readonly spot: Spot; readonly name: string }
+  | { readonly kind: "Choose" };
 
-export type View = { readonly phase: Phase; readonly prompt: Prompt };
+// --- view (crates/core/src/view.rs) -------------------------------------------------------------
+
+export type OptionView = { readonly choice: Choice; readonly label: string; readonly cost: Cents };
+export type NoteView = { readonly fact: Fact; readonly title: string; readonly text: string };
+export type SummaryLine = { readonly verdict: string; readonly star: boolean; readonly text: string };
+export type Summary = { readonly stars: number; readonly lines: readonly SummaryLine[]; readonly spent: Cents };
+
+/** The day in words; all of it is written in core (`script.rs`). */
+export type DayView = {
+  readonly objective: string;
+  readonly purse: Cents;
+  readonly heading: string;
+  /** What is on offer while choosing, in the order `Choose { index }` counts them. */
+  readonly options: readonly OptionView[];
+  readonly notebook: readonly NoteView[];
+  readonly summary?: Summary | null;
+};
+
+export type View = {
+  readonly phase: Phase;
+  readonly prompt: Prompt;
+  /** The line being said, while talking. */
+  readonly speech?: string | null;
+  readonly day?: DayView | null;
+};
 
 export type GameEvent =
   | { readonly kind: "Tick"; readonly dt: number }
@@ -50,6 +110,7 @@ export type GameEvent =
   | { readonly kind: "Jump" }
   | { readonly kind: "Drop" }
   | { readonly kind: "Interact" }
+  | { readonly kind: "Choose"; readonly index: number }
   | { readonly kind: "Start" }
   | { readonly kind: "Teleport"; readonly x: number; readonly y: number };
 
@@ -61,7 +122,15 @@ export type Effect =
   | { readonly kind: "Splashed" }
   | { readonly kind: "Discovered"; readonly place: number }
   | { readonly kind: "ConversationStarted"; readonly person: number }
-  | { readonly kind: "ConversationEnded"; readonly person: number; readonly familiarity: Familiarity };
+  | { readonly kind: "ConversationEnded"; readonly person: number; readonly familiarity: Familiarity }
+  | { readonly kind: "Learned"; readonly fact: Fact }
+  | { readonly kind: "Paid"; readonly amount: Cents }
+  | { readonly kind: "CannotAfford" }
+  | { readonly kind: "TookBottles" }
+  | { readonly kind: "GotWater"; readonly source: WaterSource }
+  | { readonly kind: "EveningFell" }
+  | { readonly kind: "Ate"; readonly dish: Dish }
+  | { readonly kind: "DayEnded"; readonly stars: number };
 
 // --- world data (assets/scripts/osm_to_world.py, chunk_world.py) ---------------------------
 
@@ -296,6 +365,12 @@ export type Terrace = {
 export type Landmark = { readonly kind: TreeKind; readonly pos: Vec2; readonly size: number; readonly turn: number };
 
 /** `base.json`: everything about the town that every device holds (docs/streaming.md). */
+/** `neighbourhood.json`: the people around the home and the spots the first day uses. */
+export type Neighbourhood = {
+  readonly kiosk: { readonly pos: Vec2; readonly facing: number };
+  readonly people: readonly Person[];
+};
+
 export type BaseData = {
   readonly attribution: string;
   readonly bounds: { readonly min: Vec2; readonly max: Vec2 };

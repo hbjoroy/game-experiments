@@ -5,6 +5,7 @@
 
 use glam::{Vec2, Vec3};
 
+use crate::day::{self, Day};
 use crate::model::{
     Activity, Effect, Event, Explore, Familiarity, Gait, Intent, Motion, Phase, Player, State,
 };
@@ -40,6 +41,7 @@ pub fn start(world: &World) -> Explore {
         intent: Intent::NONE,
         familiarity: world.people.iter().map(|_| Familiarity::Stranger).collect(),
         journal: Vec::new(),
+        day: Day::default(),
     }
 }
 
@@ -56,6 +58,7 @@ pub fn update(world: &World, state: State, event: Event) -> (State, Vec<Effect>)
                 | Event::Jump
                 | Event::Drop
                 | Event::Interact
+                | Event::Choose { .. }
                 | Event::Start
                 | Event::Teleport { .. } => tick,
             };
@@ -70,6 +73,7 @@ pub fn update(world: &World, state: State, event: Event) -> (State, Vec<Effect>)
             | Event::Jump
             | Event::Drop
             | Event::Interact
+            | Event::Choose { .. }
             | Event::Teleport { .. },
         ) => (phase, vec![], tick),
     };
@@ -106,6 +110,43 @@ fn explore_event(world: &World, explore: Explore, event: Event) -> (Explore, Vec
                 (explore, vec![])
             }
         }
+        (Activity::Choosing { .. }, Event::Move { x, y, pace }) => {
+            let intent = Intent {
+                dir: sanitize_dir(x, y),
+                pace,
+            };
+            // Walking off closes the choices: nothing was chosen.
+            let activity = if intent.dir.length() > 0.5 {
+                Activity::Roaming
+            } else {
+                explore.activity
+            };
+            (
+                Explore {
+                    activity,
+                    intent,
+                    ..explore
+                },
+                vec![],
+            )
+        }
+        (Activity::Choosing { venue }, Event::Choose { index }) => {
+            match day::options(&explore.day, *venue).get(usize::from(index)) {
+                Some(&choice) => {
+                    let met = day::met(&explore.familiarity);
+                    let (day, effects) = day::choose(explore.day, choice, met);
+                    (
+                        Explore {
+                            day,
+                            activity: Activity::Roaming,
+                            ..explore
+                        },
+                        effects,
+                    )
+                }
+                None => (explore, vec![]),
+            }
+        }
         (Activity::Roaming, Event::Move { x, y, pace }) => (
             Explore {
                 intent: Intent {
@@ -130,15 +171,20 @@ fn explore_event(world: &World, explore: Explore, event: Event) -> (Explore, Vec
         (Activity::Roaming | Activity::Talking { .. }, Event::Interact) => {
             social::interact(world, explore)
         }
-        (Activity::Talking { .. }, Event::Jump | Event::Drop)
-        | (Activity::Roaming | Activity::Talking { .. }, Event::Start) => (explore, vec![]),
+        (Activity::Talking { .. } | Activity::Choosing { .. }, Event::Jump | Event::Drop)
+        | (Activity::Choosing { .. }, Event::Interact)
+        | (Activity::Roaming | Activity::Talking { .. }, Event::Choose { .. })
+        | (
+            Activity::Roaming | Activity::Talking { .. } | Activity::Choosing { .. },
+            Event::Start,
+        ) => (explore, vec![]),
     }
 }
 
 fn tick(world: &World, explore: Explore, dt: f32) -> (Explore, Vec<Effect>) {
     let intent = match explore.activity {
         Activity::Roaming => explore.intent,
-        Activity::Talking { .. } => Intent::NONE,
+        Activity::Talking { .. } | Activity::Choosing { .. } => Intent::NONE,
     };
     let (player, moved) = movement::step(world, explore.player, intent, dt);
     let (explore, found) = social::discover(world, Explore { player, ..explore });

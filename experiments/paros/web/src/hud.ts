@@ -1,6 +1,6 @@
 // DOM overlay: title card, interaction prompt, dialogue, discovery toasts, journal and minimap.
 
-import type { BaseData, Effect, Explore, Familiarity, Prompt, View } from "./types";
+import type { BaseData, DayView, Dish, Effect, Explore, Fact, Familiarity, Prompt, Summary, View } from "./types";
 import { CELL, assertNever } from "./types";
 import { heightField } from "./render/terrain";
 import { decodeTerrain } from "./render/town";
@@ -23,6 +23,19 @@ export type Hud = {
   readonly render: (view: View, cameraYaw: number, ready: boolean) => void;
   readonly effect: (effect: Effect) => void;
   readonly toggleJournal: () => void;
+  /** Close the terrace card if it is up; whether there was one to close. */
+  readonly dismiss: () => boolean;
+};
+
+const euros = (cents: number): string => `€${(cents / 100).toFixed(2)}`;
+
+const escapeHtml = (text: string): string =>
+  text.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c] ?? c);
+
+const DISH_TOAST: Readonly<Record<Dish, readonly [string, string]>> = {
+  Swordfish: ["Swordfish", "A thick steak, a wedge of lemon. Fine. A little dry."],
+  RedMullet: ["Barbounia", "Six small red mullet, crisp from the pan, eaten with your fingers."],
+  Salad: ["A Greek salad", "Tomatoes that taste of tomato, and a carafe of cold house wine."],
 };
 
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, className: string, parent: HTMLElement): HTMLElementTagNameMap[K] => {
@@ -36,19 +49,6 @@ const FAMILIARITY_LABEL: Record<Familiarity, string> = {
   Stranger: "a stranger",
   Acquainted: "an acquaintance",
   Friend: "a friend",
-};
-
-const linesFor = (world: BaseData, person: number, f: Familiarity): readonly string[] => {
-  const lines = world.people[person]?.lines;
-  if (!lines) return [];
-  switch (f) {
-    case "Stranger":
-      return lines.stranger;
-    case "Acquainted":
-      return lines.acquainted;
-    case "Friend":
-      return lines.friend;
-  }
 };
 
 const MAP_SCALE = 1; // pixels per metre in the pre-rendered map
@@ -106,8 +106,9 @@ const renderMap = (world: BaseData, buildings: CanvasImageSource): HTMLCanvasEle
   return canvas;
 };
 
-/** `buildings`: the minimap layer from the world server (map.png). */
-export const createHud = (root: HTMLElement, world: BaseData, buildings: CanvasImageSource): Hud => {
+/** `buildings`: the minimap layer from the world server (map.png); `choose`: the player picked
+ * option `index` of the choices on screen. */
+export const createHud = (root: HTMLElement, world: BaseData, buildings: CanvasImageSource, choose: (index: number) => void): Hud => {
   const title = el("div", "title", root);
   title.innerHTML = `
     <h1>Parikia</h1>
@@ -119,8 +120,21 @@ export const createHud = (root: HTMLElement, world: BaseData, buildings: CanvasI
     <div class="controls desk-help">
       <span><b>WASD</b> move</span><span><b>Mouse</b> look</span><span><b>Shift</b> free-run: climb walls, leap roofs</span>
       <span><b>Space</b> jump / kick off wall</span><span><b>E</b> talk</span><span><b>X</b> let go</span>
-      <span><b>C</b> walk / jog</span><span><b>J</b> journal</span>
+      <span><b>C</b> walk / jog</span><span><b>J</b> journal</span><span><b>1–4</b> choose</span>
     </div>`;
+  const errand = el("div", "errand hidden", root);
+  errand.innerHTML = `<div class="purse"></div><div class="objective"></div>`;
+  // Above the touch layer, so that the options can be tapped.
+  const choices = el("div", "choices", document.body);
+  choices.addEventListener("click", (e) => {
+    const button = e.target instanceof Element ? e.target.closest("button[data-index]") : null;
+    const index = Number(button?.getAttribute("data-index"));
+    if (button && Number.isInteger(index)) choose(index);
+  });
+  const terrace = el("div", "terrace", document.body);
+  terrace.addEventListener("click", (e) => {
+    if (e.target instanceof Element && e.target.closest("button")) dismiss();
+  });
   const prompt = el("div", "prompt", root);
   const dialogue = el("div", "dialogue", root);
   const toasts = el("div", "toasts", root);
@@ -137,8 +151,59 @@ export const createHud = (root: HTMLElement, world: BaseData, buildings: CanvasI
   const fullMap = renderMap(world, buildings);
   let journalOpen = false;
   let last: Explore | null = null;
+  let lastDay: DayView | null = null;
   let journalKey = "";
   let dialogueKey = "";
+  let errandKey = "";
+  let choicesKey = "";
+  // The terrace card comes up once when the day ends; after that it lives in the journal.
+  let terraceShown = false;
+  let unannounced: readonly Fact[] = [];
+
+  const dismiss = (): boolean => {
+    const open = terrace.classList.contains("open");
+    terrace.classList.remove("open");
+    return open;
+  };
+
+  const summaryHtml = (s: Summary): string => {
+    const stars = "★".repeat(s.stars) + "☆".repeat(Math.max(0, 5 - s.stars));
+    const lines = s.lines.map((l) => `<li class="${l.star ? "won" : "lost"}"><i>${l.star ? "★" : "·"}</i>${escapeHtml(l.text)}</li>`).join("");
+    return `<div class="stars">${stars}</div><ul>${lines}</ul><p class="spent">The day cost ${euros(s.spent)}.</p>`;
+  };
+
+  const renderDay = (day: DayView): void => {
+    const key = `${day.objective}|${day.purse}`;
+    if (key !== errandKey) {
+      errandKey = key;
+      const [purse, objective] = [".purse", ".objective"].map((s) => errand.querySelector(s));
+      if (purse) purse.textContent = euros(day.purse);
+      if (objective) objective.textContent = day.objective;
+    }
+    const menu = `${day.heading}|${day.options.map((o) => o.label).join("|")}`;
+    if (menu !== choicesKey) {
+      choicesKey = menu;
+      const open = day.options.length > 0;
+      choices.classList.toggle("open", open);
+      if (open) {
+        // The mouse was steering the camera: give it back, so the options can be clicked.
+        document.exitPointerLock?.();
+        const rows = day.options
+          .map((o, i) => `<button type="button" data-index="${i}"><b class="key">${i + 1}</b><span>${escapeHtml(o.label)}</span>${o.cost > 0 ? `<em>${euros(o.cost)}</em>` : ""}</button>`)
+          .join("");
+        choices.innerHTML = `<div class="heading">${escapeHtml(day.heading)}</div>${rows}<div class="next">move to leave</div>`;
+      }
+    }
+    if (unannounced.length > 0) {
+      day.notebook.filter((n) => unannounced.includes(n.fact)).forEach((n) => toast(`In your notebook: ${n.title}`, n.text));
+      unannounced = unannounced.filter((f) => !day.notebook.some((n) => n.fact === f));
+    }
+    if (day.summary && !terraceShown) {
+      terraceShown = true;
+      terrace.innerHTML = `<h2>Evening on the terrace</h2>${summaryHtml(day.summary)}<p class="tomorrow">Tomorrow you will know a little more. The town is still yours to wander tonight.</p><button type="button">Good night</button>`;
+      terrace.classList.add("open");
+    }
+  };
 
   const toast = (heading: string, body: string): void => {
     const t = el("div", "toast", toasts);
@@ -165,6 +230,31 @@ export const createHud = (root: HTMLElement, world: BaseData, buildings: CanvasI
       case "Started":
         title.classList.add("hidden");
         break;
+      case "Learned":
+        // The words are the core's, and arrive with the next view (renderDay).
+        unannounced = [...unannounced, e.fact];
+        break;
+      case "Paid":
+        toast(`Paid ${euros(e.amount)}`, "");
+        break;
+      case "CannotAfford":
+        toast("Not enough money", "You count your coins twice. No.");
+        break;
+      case "TookBottles":
+        toast("Empty bottles", "A crate of six, rattling as you walk.");
+        break;
+      case "GotWater":
+        if (e.source === "Filtered") toast("Six full bottles", "Cold, and it tastes of nothing at all. Fifty cents.");
+        else toast("A six-pack of water", "Nine kilos of plastic, cutting into your fingers.");
+        break;
+      case "EveningFell":
+        toast("Evening", "Water in the kitchen. The afternoon goes by in the shade; now the light turns gold.");
+        break;
+      case "Ate":
+        toast(...DISH_TOAST[e.dish]);
+        break;
+      case "DayEnded":
+        break;
       case "Jumped":
       case "Landed":
       case "StartedClimbing":
@@ -179,11 +269,13 @@ export const createHud = (root: HTMLElement, world: BaseData, buildings: CanvasI
   const promptText = (p: Prompt): string => {
     switch (p.kind) {
       case "Nothing":
+      case "Continue":
+      case "Choose":
         return "";
       case "Talk":
         return `<b class="key">E</b> talk to ${world.people[p.person]?.name ?? "them"}`;
-      case "Continue":
-        return "";
+      case "Use":
+        return `<b class="key">E</b> ${escapeHtml(p.name)}`;
     }
   };
 
@@ -197,7 +289,10 @@ export const createHud = (root: HTMLElement, world: BaseData, buildings: CanvasI
         return `<li><b>${p.name}</b>, ${p.role} <i>— ${FAMILIARITY_LABEL[f]}</i></li>`;
       })
       .join("");
-    journal.innerHTML = `<h2>Journal</h2><h3>Places (${explore.journal.length}/${world.places.length})</h3><ul>${places}</ul><h3>People</h3><ul>${people}</ul><p class="hint">J to close</p>`;
+    const notes = (lastDay?.notebook ?? []).map((n) => `<li><b>${escapeHtml(n.title)}</b> ${escapeHtml(n.text)}</li>`).join("");
+    const notebook = `<h3>Notebook</h3>${notes ? `<ul class="notes">${notes}</ul>` : `<p class="empty">Nothing yet. People tell you things, if you talk to them.</p>`}`;
+    const evening = lastDay?.summary ? `<h3>Last evening</h3>${summaryHtml(lastDay.summary)}` : "";
+    journal.innerHTML = `<h2>Journal</h2>${notebook}${evening}<h3>Places (${explore.journal.length}/${world.places.length})</h3><ul>${places}</ul><h3>People</h3><ul>${people}</ul><p class="hint">J to close</p>`;
   };
 
   const drawMinimap = (explore: Explore, yaw: number): void => {
@@ -254,6 +349,7 @@ export const createHud = (root: HTMLElement, world: BaseData, buildings: CanvasI
         prompt.innerHTML = "";
         dialogue.classList.remove("open");
         mapBox.classList.add("hidden");
+        errand.classList.add("hidden");
         return;
       case "Exploring":
         break;
@@ -263,13 +359,15 @@ export const createHud = (root: HTMLElement, world: BaseData, buildings: CanvasI
     mapBox.classList.remove("hidden");
     title.classList.add("hidden");
     prompt.innerHTML = promptText(view.prompt);
+    errand.classList.remove("hidden");
+    lastDay = view.day ?? null;
+    if (view.day) renderDay(view.day);
     const a = phase.activity;
     switch (a.kind) {
       case "Talking": {
         const person = world.people[a.person];
-        const f = phase.familiarity[a.person] ?? "Stranger";
-        const line = linesFor(world, a.person, f)[a.line] ?? "";
-        const key = `${a.person}:${f}:${a.line}`;
+        const line = view.speech ?? "";
+        const key = `${a.person}:${a.line}:${line}`;
         if (key === dialogueKey) break;
         dialogueKey = key;
         dialogue.innerHTML = `<div class="who"></div><div class="role"></div><div class="line"></div><div class="next"><b class="key">E</b> continue · move to leave</div>`;
@@ -281,13 +379,14 @@ export const createHud = (root: HTMLElement, world: BaseData, buildings: CanvasI
         break;
       }
       case "Roaming":
+      case "Choosing":
         dialogue.classList.remove("open");
         dialogueKey = "";
         break;
       default:
         assertNever(a);
     }
-    const key = `${phase.journal.join(",")}|${phase.familiarity.join(",")}`;
+    const key = `${phase.journal.join(",")}|${phase.familiarity.join(",")}|${view.day?.notebook.length ?? 0}|${view.day?.summary ? 1 : 0}`;
     if (journalOpen && key !== journalKey) {
       journalKey = key;
       renderJournal(phase);
@@ -299,6 +398,7 @@ export const createHud = (root: HTMLElement, world: BaseData, buildings: CanvasI
   return {
     render,
     effect,
+    dismiss,
     toggleJournal: () => {
       journalOpen = !journalOpen;
       journal.classList.toggle("open", journalOpen);
