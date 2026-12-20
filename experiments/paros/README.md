@@ -642,6 +642,27 @@ ML Building Footprints inside the bbox, cut from the Greece file for quadkey 122
   `?near=1`: `g3_pine_far_crop`), and phones (Pixel 7 landscape, lite mode) load the new content with touch
   working; the backdrop costs 2 draw calls (main and reflection) and about 25k triangles a frame there.
   `?view=<yaw°>,<pitch>,<zoom>` (development) aims the camera for repeatable screenshots.
+- 2026-12-20 — **The home's street front, corrected by the owner** (after seeing the game, then on site;
+  replaces the 2026-12-12 reading of the photo and the H297 entry above where they differ). Three balconies
+  evenly spaced over the whole street wall (centres u -9.66, -5.89, -2.11 in the survey frame, 2.7 m wide,
+  margins and gaps 1.08 m), each with its own louvred door; the third (SE, the owner's) keeps the cream awning
+  and has a broken beige roller blind (persienne) hanging askew over its door: the "beige band" in the owner's
+  pictures (which balcony: assumed). Ground floor, left to right from the street: a wide window with an arched
+  top under the first balcony, a smaller plain window, the entrance under the middle balcony and one more
+  window under the third ("another window to the right": position assumed). The entrance is square, not
+  arched, and a real opening: Blender splits the street wall's ring at its edges and leaves that stretch of
+  wall out up to its top (a lintel closes the rest), then models the 1 m passage (plastered sides and ceiling,
+  a marble floor), three marble steps inside it and the door at its back, 0.51 m up (the core's footprint is
+  unchanged, so one cannot walk in yet). No garage door: the garage is next door. The surveyed `carport` (a
+  dark panel on the wall and a flat roof on posts standing out into the street) is gone; the outside space
+  is the footprint's notch at the SE end (the floor plan's 6.30 × 2.50 m notch), now under a light timber
+  pergola: the surveyed rectangle less the house, posts only where it does not rest on a wall, rafters across,
+  nothing beyond the building line. The master bedroom's balcony, drawn before as a dark loggia in the street
+  wall, is on the notch's side wall over the outside space (`on: "Side"`), where the plan has it. The client
+  puts no generic shutters on the walls the detail lists as `plain` (the street wall and the walls round the
+  notch). The roof parasol stays as it was (the owner confirmed it). Open for the owner: what is in the
+  outside space at ground level (`docs/spawn-area.md` §10).
+  `?player=0` (development) hides the player for screenshots of what stands behind them (`g4_*`).
 
 ## Businesses
 
@@ -730,7 +751,7 @@ given anyway.
   imagery and the owner's photos (`docs/photo-reference.md`, the photo-derived reference index, descriptions
   only) before the next. Only after that the rest of Parikia, then Naoussa and Lefkes.
 - Open: the two smaller Norfolk Island pines of the 2015 photos (one perhaps by the post office arcade); the
-  home's exact terrace and structure sizes and its balcony layout (photo H297: one large balcony over the arch?);
+  home's exact terrace and structure sizes; what is in the outside space at the home's SE end, under the pergola;
   the backdrop's scattered white houses (Krios, the lower slopes) and more landmarks (Christou tou Dasous, Panagia
   Thapsana, Longovarda: `docs/photo-reference.md`); a finer backdrop near the map edge (64 m cells show as facets
   on the hill behind the town); the other quays and moles of the bay as the map grows (survey them the same way:
