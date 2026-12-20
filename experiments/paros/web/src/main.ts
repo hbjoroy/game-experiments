@@ -12,11 +12,14 @@ import { backdropMesh } from "./render/backdrop";
 import { buildEnvironment } from "./render/environment";
 import { loadModels } from "./render/models";
 import { createPost, qualityFrom } from "./render/post";
+import { waterKiosk } from "./render/kiosk";
 import { buildTown, toThree } from "./render/town";
 import { createStreaming, DEFAULT_OPTIONS, type StreamStats, type StreamingOptions } from "./streaming";
-import type { Effect, Explore, GameEvent, Player, Vec2, View } from "./types";
+import type { BaseData, Effect, Explore, GameEvent, Neighbourhood, Player, Vec2, View } from "./types";
 import init, { Game } from "./wasm/game";
 import { fetchBackdrop, fetchBase, fetchManifest } from "./world";
+// The home's neighbourhood is small and hand-written: it ships with the client, not the world server.
+import neighbourhoodText from "../../assets/source/neighbourhood.json?raw";
 
 declare global {
   interface Window {
@@ -75,8 +78,12 @@ const main = async (): Promise<void> => {
   const manifest = await fetchManifest();
   const basePromise = fetchBase(manifest);
   const [, base, models] = await Promise.all([init(), basePromise, loadModels(basePromise.then((b) => b.far))]);
-  const world = base.data;
+  const neighbourhood = JSON.parse(neighbourhoodText) as Neighbourhood;
+  // The core appends the neighbours after the town's people, and so does the client: a person's
+  // index is their id on both sides.
+  const world: BaseData = { ...base.data, people: [...base.data.people, ...neighbourhood.people] };
   const game = new Game(base.text, Date.now() >>> 0);
+  game.add_neighbourhood(neighbourhoodText);
   const params = new URLSearchParams(window.location.search);
   const stats = import.meta.env.DEV || params.has("stats");
 
@@ -146,6 +153,12 @@ const main = async (): Promise<void> => {
     return c;
   });
 
+  const kiosk = waterKiosk();
+  const [kx, ky] = neighbourhood.kiosk.pos;
+  kiosk.position.copy(toThree(kx, ky, town.ground(kx, ky)));
+  kiosk.rotation.y = yawOf(neighbourhood.kiosk.facing);
+  scene.add(kiosk);
+
   const aoBox = new THREE.Box3(
     new THREE.Vector3(world.bounds.min[0] - 50, -30, -(world.bounds.max[1] + 50)),
     new THREE.Vector3(world.bounds.max[0] + 50, 400, -(world.bounds.min[1] - 50)),
@@ -185,7 +198,7 @@ const main = async (): Promise<void> => {
   // use every material a tile can).
   await renderer.compileAsync(scene, rig.camera);
   hudRoot.innerHTML = "";
-  const hud = createHud(hudRoot, world, base.map);
+  const hud = createHud(hudRoot, world, base.map, (index) => choose(index));
   const titleCard = hudRoot.querySelector(".title");
   if (titleCard) {
     mountChooser(titleCard, chosen, (choice) => {
@@ -203,22 +216,31 @@ const main = async (): Promise<void> => {
     return started && teleport ? [...effects, ...(game.send(teleport) as Effect[])] : effects;
   };
   if (stats) window.__send = send;
+  // The light follows the day: gold once the morning's errand is done.
+  const effect = (e: Effect): void => {
+    if (e.kind === "EveningFell") env.light("Evening");
+    hud.effect(e);
+  };
+  const choose = (index: number): void => send({ kind: "Choose", index }).forEach(effect);
+  input.onChoose(choose);
   input.onAction((action) => {
     switch (action) {
       case "Journal":
         hud.toggleJournal();
         return;
       case "Start":
-        send({ kind: "Start" }).forEach(hud.effect);
+        if (!hud.dismiss()) send({ kind: "Start" }).forEach(effect);
+        return;
+      case "Interact":
+        if (!hud.dismiss()) send({ kind: "Interact" }).forEach(effect);
         return;
       case "Jump":
-      case "Interact":
       case "Drop":
-        send({ kind: action }).forEach(hud.effect);
+        send({ kind: action }).forEach(effect);
         return;
     }
   });
-  renderer.domElement.addEventListener("click", () => send({ kind: "Start" }).forEach(hud.effect));
+  renderer.domElement.addEventListener("click", () => send({ kind: "Start" }).forEach(effect));
 
   const townCentre = toThree(TOWN_CENTRE[0], TOWN_CENTRE[1], 0);
   const shown = new THREE.Vector3();
@@ -240,8 +262,8 @@ const main = async (): Promise<void> => {
     const stick = input.move();
     const fx = Math.cos(yaw);
     const fy = Math.sin(yaw);
-    send({ kind: "Move", x: fx * stick.y + fy * stick.x, y: fy * stick.y - fx * stick.x, pace: input.pace() }).forEach(hud.effect);
-    (game.advance(dt) as Effect[]).forEach(hud.effect);
+    send({ kind: "Move", x: fx * stick.y + fy * stick.x, y: fy * stick.y - fx * stick.x, pace: input.pace() }).forEach(effect);
+    (game.advance(dt) as Effect[]).forEach(effect);
 
     const view = game.view() as View;
     const phase = view.phase;
@@ -299,7 +321,7 @@ const main = async (): Promise<void> => {
     });
   };
 
-  if (play) send({ kind: "Start" }).forEach(hud.effect);
+  if (play) send({ kind: "Start" }).forEach(effect);
   // For measuring start-up (what was downloaded before the first frame: resource timings up to it).
   performance.mark("paros:first-frame");
   requestAnimationFrame(frame);

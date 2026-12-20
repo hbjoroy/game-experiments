@@ -1,0 +1,94 @@
+{
+  "comment": "The people around the home and the spots the first day uses (docs/gameplay.md). Hand-placed in the world's local metres (x east, y north). All four are invented characters; the taverna they work at is the unnamed new place past Trata, and they stand on the pavement in front of it, clear of the vine canopy and the parked cars.",
+  "kiosk": { "pos": [324.0, 186.0], "facing": 0.785 },
+  "people": [
+    {
+      "id": "katerina",
+      "name": "Kyria Katerina",
+      "role": "your neighbour, two doors up",
+      "pos": [403.0, 169.0],
+      "facing": -2.6,
+      "look": { "skin": "#c89a78", "hair": "#8a8a8a", "top": "#5b6f8a", "bottom": "#23232b", "build": "Stocky", "height": 1.6 },
+      "lines": {
+        "stranger": [
+          "Kalimera. You are the new ones at number five?",
+          "If you need something, knock. Not between three and five; then we sleep."
+        ],
+        "acquainted": [
+          "Kalimera, neighbour. Everything good at the house?",
+          "When the wind is from the north, close the shutters on the sea side. You will learn."
+        ],
+        "friend": [
+          "Ela, come, I made too many gemista again. Take a plate.",
+          "You are not a tourist any more. You are the ones at number five."
+        ]
+      }
+    },
+    {
+      "id": "giorgos",
+      "name": "Giorgos",
+      "role": "runs the mini-market on the corner",
+      "pos": [372.0, 189.5],
+      "facing": -1.6,
+      "look": { "skin": "#b98562", "hair": "#2a2220", "top": "#c9d6c2", "bottom": "#3a4250", "build": "Stocky", "height": 1.74 },
+      "lines": {
+        "stranger": [
+          "Kalimera! Everything you need, I have. Sun cream, water, bread at eight.",
+          "Open every day until eleven. Also Sundays."
+        ],
+        "acquainted": [
+          "My friend! The usual? I keep the good feta in the back, ask me.",
+          "For you I round down. For the cruise ships I round up. Is fair, no?"
+        ],
+        "friend": [
+          "Take it, pay me tomorrow. I know where you live.",
+          "If you need something from Athens, tell me on Monday; the van comes Thursday."
+        ]
+      }
+    },
+    {
+      "id": "vangelis",
+      "name": "Vangelis",
+      "role": "waiter, catching customers outside the new taverna",
+      "pos": [380.5, 236.5],
+      "facing": 2.4,
+      "look": { "skin": "#b8845f", "hair": "#1f1b1a", "top": "#f2f0ea", "bottom": "#1c1c22", "build": "Lean", "height": 1.8 },
+      "lines": {
+        "stranger": [
+          "Kalimera! We open in the evening. Come back at eight, I keep you a table by the sea.",
+          "Best fish in Parikia. Ask anybody. Ask me!"
+        ],
+        "acquainted": [
+          "Ah, my customer! Tonight, same table?",
+          "The boss says: recommend what is in the freezer. I say: I only work here."
+        ],
+        "friend": [
+          "For you I tell the truth: today take the small fish, not the big.",
+          "After the season I go back to Naoussa. In winter this town sleeps."
+        ]
+      }
+    },
+    {
+      "id": "rena",
+      "name": "Kyra Rena",
+      "role": "cook at the new taverna, with the day's fish on ice out front",
+      "pos": [386.5, 241.4],
+      "facing": 2.4,
+      "look": { "skin": "#c4916c", "hair": "#4a3a30", "top": "#e8e4dc", "bottom": "#2a2a30", "build": "Stocky", "height": 1.62 },
+      "lines": {
+        "stranger": [
+          "The kitchen opens in the evening. Now I clean fish.",
+          "Come tonight and look at the counter before you sit. Then you eat well."
+        ],
+        "acquainted": [
+          "Ah, the one who asks first. Tonight there will be octopus, if the boat comes.",
+          "You found Nikos? Good. He comes when he says. Here that is rare."
+        ],
+        "friend": [
+          "Sit in the kitchen, it is quieter. Taste this, tell me if it wants lemon.",
+          "Thirty years I cook for people who read the menu. You, I cook for."
+        ]
+      }
+    }
+  ]
+}

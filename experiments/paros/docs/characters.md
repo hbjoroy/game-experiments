@@ -21,7 +21,7 @@ anyone without a recipe.
 
 ## Adding or changing a person
 
-1. Add a recipe to `people.json`. Its `id` is the person's `id` in `story.json`, or `player-<x>` for a
+1. Add a recipe to `people.json`. Its `id` is the person's `id` in `story.json` or `neighbourhood.json`, or `player-<x>` for a
    player choice (then also add it to `PLAYER_CHOICES` in `web/src/player.ts`).
 2. `assets/scripts/build_people.sh <id>` (no ids: rebuild everyone, about 3 s each).
 3. Look at the result: `cd web && npx vite`, then `http://localhost:5173/people.html?only=<id>`.

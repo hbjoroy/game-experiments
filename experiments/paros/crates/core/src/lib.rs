@@ -2,19 +2,24 @@
 //!
 //! The contract: load a [`World`] once, [`init`] a [`State`], feed it [`Event`]s through
 //! [`update`], and let the shell carry out the returned [`Effect`]s. No I/O, no clock, no
-//! global RNG.
+//! global RNG. The gameplay on top of the stroll (the first day's errands) is in [`day`], its
+//! words in [`script`].
 
 mod clock;
+pub mod day;
 mod geom;
 mod model;
 pub mod movement;
 mod rng;
 mod rules;
+pub mod script;
 mod shore;
 pub mod social;
 mod view;
 mod world;
 
+#[cfg(test)]
+mod day_tests;
 #[cfg(test)]
 mod tests;
 
@@ -25,7 +30,7 @@ pub use model::{
 pub use rng::Rng;
 pub use rules::{init, start, update, update_all};
 pub use shore::{SHORE_SNAP, Shore, Side};
-pub use view::{Prompt, View, view};
+pub use view::{DayView, NoteView, OptionView, Prompt, Summary, SummaryLine, View, view};
 pub use world::{
     BARRIER_PIECE, BarrierKind, BarrierPiece, Berth, Boat, BoatKind, Building, BuildingKind,
     CRADLE, Chunk, ChunkId, Contact, Cover, Ground, HullShape, Lines, Person, PersonId, Place,

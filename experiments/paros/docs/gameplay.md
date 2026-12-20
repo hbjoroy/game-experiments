@@ -171,10 +171,53 @@ playthrough, with the new unnamed place as the natural home for uncertainty.
   neighbourhood.
 - **The post office**: needs connections, paperwork, money and a real friendship, so it uses every skill.
 
-## First slice to build
+## First slice (built)
 
-One day inside the circle: wake at home with no drinking water, find out about the kiosk, and end the
-evening at a taverna with the fish counter, the chef and one piece of gossip. About six characters, both
-loops, and the evening score. The rules live in `crates/core` (troubles, offers, people's hidden traits,
-the ledger, the notebook) as pure functions with a seeded RNG, so they do not collide with the movement
-and rendering work.
+One day inside the circle, playable from start to terrace.
+
+**Morning.** You wake at home with €40 and no drinking water. Two ways to solve it:
+
+- *The tourist way*: Giorgos at the mini-market sells a six-pack for €4.50.
+- *The local way*: Kyria Katerina, the neighbour, tells you about the water machine on the sea road. Take the
+  empty bottles from home, fill them for €0.50, carry them back. (Walking up to the machine teaches you
+  the same thing; and if you come home with a six-pack, Katerina teases you and tells you anyway.)
+
+**Evening.** Putting the water in the kitchen turns the day to evening (the light changes). At the new
+taverna past Trata, Vangelis the waiter recommends the swordfish (€22). Kyra Rena, the cook, shows you the
+counter if you ask her first: the red mullet came in this morning (€16), the swordfish is from the freezer.
+A salad with house wine is €11. Thank the cook after dinner and she gives you the first piece of gossip:
+who to call when something breaks (Nikos the electrician), which is the hook for day two. You may also
+stay in.
+
+**Night.** Home again, you sit down on the terrace and the day is scored, one to five stars, a reason
+for each:
+
+| Star | Earned by |
+|------|-----------|
+| Your own terrace | always |
+| Local water | filling your own bottles at the machine |
+| Fresh fish | ordering what the cook showed you |
+| Knows the cook | thanking her after dinner |
+| Known faces | three people who are no longer strangers |
+
+What you learned stays in the notebook (journal, `J`): the water machine, asking at the counter, Nikos.
+
+Where things are: rules in `crates/core/src/day.rs`, words in `script.rs`, the four people and the
+machine in `assets/source/neighbourhood.json`, tests in `day_tests.rs` (both routes played through,
+invariants, placement on the real map). Controls: `E` talk / use, `1`–`4` choose (or click / tap), move
+to leave a menu.
+
+Not in the slice yet, deliberately: money beyond the purse (no House/Belonging ledger), skills, hidden
+traits and randomness (the day is the same every time: it is the tutorial), romance, more than one day.
+Known rough edges: the mini-market has no shopfront (Giorgos stands at a corner), the taverna pair stand
+on the pavement outside the vine canopy rather than at a counter, nobody sits down to eat, and home's
+door gives no sign until there is something to do there.
+
+## Next slices
+
+1. **Day two: the fuse.** Something electrical fails (all electric, no gas). The big sign on the port road
+   is dear and slow; Nikos is fair if Rena sent you. First hidden trait (fair / padding the bill), first
+   use of the notebook as a key that opens a better option.
+2. **Day three: the water is cut.** A handyman at one neighbour's, another neighbour angry in Greek you
+   do not understand; first use of the Greek skill, and being treated as an intruder.
+3. Then: the ledger (Euros / House / Belonging), skills that grow with use, and the day as data.

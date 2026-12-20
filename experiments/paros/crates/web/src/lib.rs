@@ -40,6 +40,14 @@ impl Game {
         })
     }
 
+    /// Settle the home's neighbourhood in, from the text of `neighbourhood.json`: the people
+    /// around the home and the spots the day uses. Call it before the game starts.
+    pub fn add_neighbourhood(&mut self, json: &str) -> Result<(), JsError> {
+        // On a copy, so that broken text leaves the world as it was. Done once, at start-up.
+        self.world = self.world.clone().with_neighbourhood(json)?;
+        Ok(())
+    }
+
     /// Apply one event (`{ kind: "Move", x, y, pace }`, `{ kind: "Jump" }`, …). Returns effects.
     pub fn send(&mut self, event: JsValue) -> Result<JsValue, JsError> {
         let event: Event = serde_wasm_bindgen::from_value(event)?;

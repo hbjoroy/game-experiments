@@ -624,6 +624,16 @@ pub struct Chunk {
     boat_index: Index,
 }
 
+/// Everybody needs something to say at every familiarity level.
+fn checked_person(p: Person) -> Result<Person, WorldError> {
+    let l = &p.lines;
+    if l.stranger.is_empty() || l.acquainted.is_empty() || l.friend.is_empty() {
+        Err(WorldError::Lines(p.name))
+    } else {
+        Ok(p)
+    }
+}
+
 /// An empty streamed world with no land: only a placeholder for `std::mem::take` in shells.
 impl Default for World {
     fn default() -> World {
@@ -636,6 +646,7 @@ impl Default for World {
                 pos: Vec2::ZERO,
                 facing: 0.0,
             },
+            kiosk: None,
             terrain: Terrain {
                 cell: 1.0,
                 origin: Vec2::ZERO,
@@ -673,6 +684,8 @@ pub struct World {
     pub places: Vec<Place>,
     pub people: Vec<Person>,
     pub spawn: Spawn,
+    /// The filtered-water machine, once the neighbourhood is settled ([`World::with_neighbourhood`]).
+    pub kiosk: Option<Vec2>,
     terrain: Terrain,
     elevation: Elevation,
     /// The surveyed quay lines and pier outlines, finer than the terrain raster near the water.
@@ -702,6 +715,19 @@ struct WorldFile {
     places: Vec<Place>,
     people: Vec<Person>,
     spawn: Spawn,
+}
+
+/// `neighbourhood.json`: the people around the home and the spots the first day uses, in the
+/// world's own coordinates.
+#[derive(Deserialize)]
+struct NeighbourhoodFile {
+    people: Vec<Person>,
+    kiosk: KioskFile,
+}
+
+#[derive(Deserialize)]
+struct KioskFile {
+    pos: Vec2,
 }
 
 /// `c_<i>_<j>.json`; `{}` is an empty chunk.
@@ -807,14 +833,7 @@ impl World {
         let people = file
             .people
             .into_iter()
-            .map(|p| {
-                let l = &p.lines;
-                if l.stranger.is_empty() || l.acquainted.is_empty() || l.friend.is_empty() {
-                    Err(WorldError::Lines(p.name))
-                } else {
-                    Ok(p)
-                }
-            })
+            .map(checked_person)
             .collect::<Result<Vec<_>, _>>()?;
         let elevation = decode_elevation(&file.elevation)?;
         let (extent, chunks) = match (
@@ -850,11 +869,29 @@ impl World {
             places: file.places,
             people,
             spawn: file.spawn,
+            kiosk: None,
             terrain,
             elevation,
             shore: Shore::from_files(file.seawalls, file.piers),
             chunks,
             extent,
+        })
+    }
+
+    /// The world with the home's neighbourhood settled in, from the text of `neighbourhood.json`:
+    /// its people join the town's (after them, so nobody's [`PersonId`] changes) and the water
+    /// machine gets its place. Do this before the game starts.
+    pub fn with_neighbourhood(self, json: &str) -> Result<World, WorldError> {
+        let file: NeighbourhoodFile = serde_json::from_str(json)?;
+        let newcomers = file
+            .people
+            .into_iter()
+            .map(checked_person)
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(World {
+            people: self.people.into_iter().chain(newcomers).collect(),
+            kiosk: Some(file.kiosk.pos),
+            ..self
         })
     }
 

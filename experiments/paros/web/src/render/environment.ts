@@ -11,6 +11,19 @@ export type Environment = {
   /** Keep the shadow camera centred on what the player sees. */
   readonly follow: (focus: THREE.Vector3) => void;
   readonly animate: (time: number) => void;
+  /** The light of the day: the morning the game opens on, or the evening after the errands. */
+  readonly light: (time: "Morning" | "Evening") => void;
+};
+
+/** Evening: the sun low over the bay to the west-north-west, an hour before it sets. */
+const EVENING_ELEVATION = 9;
+const EVENING_AZIMUTH = 288;
+
+/** three's azimuth here: 0 = north (-z), clockwise towards east (+x). */
+const sunDirection = (elevation: number, azimuth: number): THREE.Vector3 => {
+  const phi = THREE.MathUtils.degToRad(90 - elevation);
+  const theta = THREE.MathUtils.degToRad(azimuth);
+  return new THREE.Vector3(Math.sin(phi) * Math.sin(theta), Math.cos(phi), -Math.sin(phi) * Math.cos(theta)).normalize();
 };
 
 /** Sun position: a summer morning, the sun over the hills to the east-south-east. */
@@ -19,14 +32,8 @@ const SUN_AZIMUTH = 112;
 const SHADOW_RADIUS = 45;
 
 export const buildEnvironment = (renderer: THREE.WebGLRenderer, scene: THREE.Scene): Environment => {
-  const phi = THREE.MathUtils.degToRad(90 - SUN_ELEVATION);
-  // three's azimuth here: 0 = north (-z), clockwise towards east (+x).
-  const theta = THREE.MathUtils.degToRad(SUN_AZIMUTH);
-  const sunDir = new THREE.Vector3(
-    Math.sin(phi) * Math.sin(theta),
-    Math.cos(phi),
-    -Math.sin(phi) * Math.cos(theta),
-  ).normalize();
+  // Mutated in place by `light`: the one vector the sun, its shadows and the sky follow.
+  const sunDir = sunDirection(SUN_ELEVATION, SUN_AZIMUTH);
 
   const sky = new Sky();
   sky.scale.setScalar(20000);
@@ -71,7 +78,8 @@ export const buildEnvironment = (renderer: THREE.WebGLRenderer, scene: THREE.Sce
   scene.add(sun, sun.target);
   // Fill: sky from above, and from below the warm light that sunlit whitewash and paving throw
   // back into the shade, which is why shaded walls in the Cyclades read cream-grey, not blue.
-  scene.add(new THREE.HemisphereLight(0xd6e4f5, 0xe6d2b0, 0.85));
+  const fill = new THREE.HemisphereLight(0xd6e4f5, 0xe6d2b0, 0.85);
+  scene.add(fill);
 
   const water = new Water(new THREE.PlaneGeometry(12000, 12000), {
     textureWidth: 1024,
@@ -95,6 +103,23 @@ export const buildEnvironment = (renderer: THREE.WebGLRenderer, scene: THREE.Sce
     animate: (time) => {
       const t = water.material.uniforms["time"];
       if (t) t.value = time * 0.6;
+    },
+    light: (time) => {
+      const evening = time === "Evening";
+      sunDir.copy(evening ? sunDirection(EVENING_ELEVATION, EVENING_AZIMUTH) : sunDirection(SUN_ELEVATION, SUN_AZIMUTH));
+      set("sunPosition", sunDir.clone());
+      set("turbidity", evening ? 6 : 3.5);
+      set("rayleigh", evening ? 2.6 : 1.4);
+      sun.color.set(evening ? 0xffb070 : 0xffedd6);
+      sun.intensity = evening ? 3.0 : 4.2;
+      fill.color.set(evening ? 0xb9c4e6 : 0xd6e4f5);
+      fill.groundColor.set(evening ? 0xe8b98a : 0xe6d2b0);
+      fill.intensity = evening ? 0.6 : 0.85;
+      if (scene.fog) scene.fog.color.set(evening ? 0xe3c2a4 : 0xcfd9e0);
+      const waterSun = water.material.uniforms["sunDirection"];
+      if (waterSun) (waterSun.value as THREE.Vector3).copy(sunDir);
+      const waterSunColour = water.material.uniforms["sunColor"];
+      if (waterSunColour) (waterSunColour.value as THREE.Color).set(evening ? 0xffb070 : 0xfff1d6);
     },
   };
 };
