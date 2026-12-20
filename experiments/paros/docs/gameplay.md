@@ -1,0 +1,157 @@
+# paros: gameplay notes
+
+Design notes from the gameplay discussion with the owner (2026-12-20). Nothing here is built yet. The
+README's Decisions section stays the record of what the game actually does; this file is where the
+gameplay is going. Items marked **open** are waiting for the owner's answer.
+
+## Goal
+
+Emulate what is fun about having a holiday home on a Greek island, from the first arrival to being a
+seasoned home owner: learning where to go, how to get help, how to save money, and who is helping you
+and who is exploiting you. Also the pleasures: going out, eating and drinking at tavernas, getting to
+know the staff, perhaps a romance.
+
+Today the game is a setting without a loop (the town, parkour movement, a few locals with a
+`Familiarity` level, places to discover): interesting to explore, not fun to play.
+
+## Principles
+
+- **Start easy, get tougher.** Forgiving at first so the player gets a grip on the loop. Difficulty
+  comes from the world opening up (overlapping troubles, less honest offers, a fixed budget, reputation
+  that can be lost), not from harsher numbers.
+- **Depth before breadth.** The first version plays inside about 100 m of the home, so those places can
+  be made deep: go inside, know the staff by name. The rest of the town is scenery until it opens up as
+  progression.
+- **People are the content, not tasks.** Few troubles, no punishing timers. The risk to avoid is a chore
+  simulator.
+- **The same need has a tourist way and a local way.** The difference is who you know.
+
+## The two loops
+
+**Troubles (the "must" loop).** Something is wrong at the house. You go out and ask around; who you know
+decides who you can ask and what you are offered. You pick a helper and pay. Price, quality and speed
+vary and are not visible up front.
+
+**Going out (the "want" loop).** An evening out is a short scene: where you sit, what you order, who you
+talk to. Looking at the fresh fish, complimenting the chef and chatting with the waiter are actions with
+outcomes. Regulars get regular treatment (the off-menu dish, the carafe on the house, the honest bill).
+What you overhear here feeds the troubles loop: this is where you learn who fixes pumps.
+
+**The day.** Morning (errands), afternoon (siesta, DIY, later the beach), evening (out, or home). The day
+ends on the roof terrace, and that evening is what gets scored.
+
+## The first errand: drinking water
+
+You arrive, the tap water is not for drinking and the fridge is empty. A newcomer walks to Market Point
+and carries home a six-pack of plastic bottles. A local takes empty bottles 30 m to the filtered water
+kiosk and fills them for cents. Nobody tells you the kiosk exists until you talk to someone.
+
+Early house troubles (**open**: do these match the owner's experience?): a tripped fuse board, the
+hot-water boiler switch nobody explained, a water cut. Stoves in Greece are electric: no gas bottles.
+
+## Helper or exploiter
+
+- Each person has hidden traits: honesty, skill, price tier, reliability ("avrio"). The player only sees
+  outcomes.
+- Gossip is the information system. The neighbour, the café and the baker tell you about others; some
+  are wrong or have their own interests.
+- A notebook records what the player has learned about each person. That is the real progress.
+- Traits are seeded per playthrough (seeded RNG in state), so who is the cowboy plumber changes.
+- Mostly not villains: the same person charges a stranger a tourist price and a known face a fair one.
+  Relationships change the price, they do not only reveal it.
+- Discovering something bad (for example yesterday's fish relabelled) is a choice: stay quiet, tell the
+  owner privately, or warn other guests. Each moves different relationships.
+
+## Scoring
+
+Three numbers that pull against each other:
+
+- **Euros**: the budget for the stay.
+- **House**: condition and comfort.
+- **Belonging**: from *xenos* to "one of ours", shown as a title ladder (Tourist, Summer guest,
+  Neighbour, Regular).
+
+The headline score is the **terrace evening**, rated each day and summed over the stay: how the house
+is, what is on the table, who dropped by, and who you share it with.
+
+## Skills and specialisation
+
+Skills grow by use, and they cannot all be maxed:
+
+- **Greek**: more dialogue options, local prices.
+- **Handiness**: fix small things yourself, once you have found the hardware store.
+- **Connections**: referrals, favours, people who come to you.
+- **Paperwork**: the electricity company, the tax number, permits.
+- **Town knowledge**: shortcuts, opening hours and siesta. This is what gives the parkour a purpose.
+
+## Romance
+
+Not a morality meter; it runs on the same risk-and-information system as everything else.
+
+- The character may start single. Flirting is a way to meet people and opens social circles.
+- Later a steady relationship: the partner is the biggest multiplier on the terrace evening, and shares
+  troubles and budget.
+- Flirting while attached is allowed and tempting: a short-term glow, sometimes a favour. But it is a
+  small town and everyone talks, so the gossip system now works against you.
+- Consequences are social, never a game over: a cold week at home, a neighbour who goes quiet.
+- **Open**: is the player character fixed or chosen at the start? Assumed: chosen, with romance options
+  open regardless of gender.
+
+## Changing objectives
+
+| Stage | Objective | What gets harder |
+|---|---|---|
+| First week | Make the house livable | One trouble at a time, honest people, plenty of money |
+| First summer | Get through the season | Overlapping troubles, a first dishonest offer, August prices |
+| Second year | Improvements you choose (pergola, garden, solar heater) | A fixed budget, people who remember slights, a partner with wishes of their own |
+| Later | Host guests, a winter visit, help a friend open a business | Paperwork, reputation that can be lost; newcomers now ask *you* |
+
+## The neighbourhood
+
+From the owner's memory (2026-12-20), to be improved later. The home is Αλκίμαχου 5. The owner's marks
+are kept as given: `+`, `++`, `+++` and `n` (**open**: read as how much the owner likes the place, `n`
+neutral; if so, use them as how warm and rewarding a place can become, not as honesty).
+
+Down the street from the home:
+
+| Place | Mark | Role in the game |
+|---|---|---|
+| Trata, fish taverna (on the right) | + | The fish counter, the chef, learning what is fresh |
+| Little Green Rocket (on the left) | ++ | The "regular" place: where being recognised pays off first |
+| Water works, a small technical building (across the road from Little Green Rocket) | | Where a water cut comes from, and someone to know |
+| Filtered water kiosk (30 m to the left of the water works) | | The first errand |
+| Iria car rental | n | Closed door at first; later the gate to beaches and the island |
+| The abandoned post office | | Late-game objective: help an acquaintance or friend start a business there |
+| Elaia, restaurant (part of Pepes Souvlaki) | n | The nicer dinner against the cheap one, same owner |
+| Pepes Souvlaki | + | The cheap dinner: a money lesson |
+| Masoutis supermarket (extending the circle) | n | Further and cheaper: the weekly shop once you know better |
+| The pharmacy (extending the circle) | ++ | First-line help for sunburn, stings and stomach; a pharmacist who knows you |
+
+The other direction, past Trata:
+
+| Place | Mark | Role in the game |
+|---|---|---|
+| A new place where Kali Orexi was | | The unknown: nobody can vouch for it yet |
+| Aromas | | Newcomers passing through |
+| A hotel | | A stream of newcomers; later they are the ones asking you |
+| Aeoli | +++ | The top evening out, something you grow into (**open**: what kind of place is it?) |
+| Market Point (on the corner before the beachfront) | ++ | Close and convenient: daily shopping and chat |
+
+**Real places, invented people.** The owner is fine with using the real places. Recommendation, since
+the game is public: staff are invented, and the bad discoveries (a relabelled fish, an inflated bill)
+are not pinned to a named real business. They sit with invented characters or are seeded per
+playthrough, with the new unnamed place as the natural home for uncertainty.
+
+## Later
+
+- **Beaches**: a "going to the beach" sub-game in the afternoon slot, once the map grows beyond the
+  neighbourhood.
+- **The post office**: needs connections, paperwork, money and a real friendship, so it uses every skill.
+
+## First slice to build
+
+One day inside the circle: wake at home with no drinking water, find out about the kiosk, and end the
+evening at a taverna with the fish counter, the chef and one piece of gossip. About six characters, both
+loops, and the evening score. The rules live in `crates/core` (troubles, offers, people's hidden traits,
+the ledger, the notebook) as pure functions with a seeded RNG, so they do not collide with the movement
+and rendering work.
