@@ -6,7 +6,7 @@ use glam::{Vec2, Vec3Swizzles};
 use proptest::prelude::*;
 use serde_json::{Value, json};
 
-use crate::movement::{RADIUS, STEP_UP, SWIM_Z};
+use crate::movement::{RADIUS, STEP_UP, SWIM_Z, WALK_SPEED};
 use crate::{
     Activity, BarrierKind, ChunkId, Contact, Cover, Effect, Event, Explore, Familiarity, Ground,
     Motion, Pace, PersonId, Phase, PlaceId, QUAY_LEVEL, SEA_LEVEL, State, TreeKind, VehicleKind,
@@ -2021,6 +2021,46 @@ fn parikia_has_the_home_with_its_roof_terrace() {
         .map(|r| r.top - home.top)
         .fold(0.0_f32, f32::max);
     assert!((2.5..3.0).contains(&studio), "studio {studio} m");
+}
+
+#[test]
+fn the_home_terrace_reaches_the_roof_over_the_master_bedroom() {
+    // From the terrace in front of the rooftop rooms, past the boiler room, onto the roof over the
+    // master bedroom wing (owner's architect drawings, 2026-12-20: the way through is about 1.3 m
+    // wide between the boiler room and the parapet over the outside space).
+    let world = real_world();
+    let home = world
+        .buildings()
+        .find(|b| b.id == 1_474_966_089)
+        .expect("the home, OSM 1474966089");
+    // the drawing's frame: in from the street wall, and along it towards the SE
+    let inward = Vec2::new(0.7234, 0.6904);
+    let along = Vec2::new(0.6904, -0.7234);
+    let start = Vec2::new(398.21, 169.54);
+    let state = exploring_at(&world, start.x, start.y, home.top);
+    let (state, _) = hold(&world, state, inward, Pace::Walk, 5.0 / WALK_SPEED);
+    let (end, _) = hold(&world, state, along, Pace::Walk, 2.4 / WALK_SPEED);
+    let pos = match &end.phase {
+        Phase::Exploring(e) => e.player.pos,
+        Phase::Title => glam::Vec3::ZERO,
+    };
+    let walked = pos.xy() - start;
+    assert!(
+        walked.dot(inward) > 4.5,
+        "stopped {} m in",
+        walked.dot(inward)
+    );
+    assert!(
+        walked.dot(along) > 2.0,
+        "stopped {} m along",
+        walked.dot(along)
+    );
+    assert!(
+        (pos.z - home.top).abs() < 0.3,
+        "left the terrace: z {} vs {}",
+        pos.z,
+        home.top
+    );
 }
 
 // --- the surveyed shore: quay lines and pier outlines over the raster ----------------------------
