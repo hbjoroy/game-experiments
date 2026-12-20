@@ -37,33 +37,41 @@ const pierPoints = (piers: readonly Pier[]): Vec2[] =>
   piers.flatMap((p) => (p.shape.kind === "Area" ? p.shape.polygon : p.shape.points));
 
 const WALL_FOOT = SEA_LEVEL - 0.6;
-const WALL_ABOVE = 0.4; // the cap stands this far above the promenade
+const WALL_ABOVE = 0.15; // the cap stands this far above the promenade
 const WALL_THICK = 0.6;
+const CAP_OVERHANG = 0.05;
 
-/** Quay walls along polylines: one oriented block per segment, stone below a marble cap. */
+/** Quay walls along polylines (water on the right of each, as the rules read them): one oriented
+ * block per segment, stone below a marble cap, its water face on the line itself, where the ground
+ * mesh ends the paving and the rules end the land. */
 const quayWalls = (walls: readonly (readonly Vec2[])[], height: HeightField): THREE.Object3D[] => {
   const blocks = walls.flatMap((line) =>
     line.slice(1).map((b, i) => {
       const a = line[i] ?? b;
       const mid: Vec2 = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+      const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      // Left of a→b is the land.
+      const left: Vec2 = [-(b[1] - a[1]) / (len || 1), (b[0] - a[0]) / (len || 1)];
       return {
         mid,
-        len: Math.hypot(b[0] - a[0], b[1] - a[1]) + 0.08,
+        left,
+        len: len + 0.08,
         yaw: Math.atan2(b[1] - a[1], b[0] - a[0]),
         top: Math.max(height(mid[0], mid[1]), SEA_LEVEL + 0.5) + WALL_ABOVE,
       };
     }),
   );
   const unit = new THREE.BoxGeometry(1, 1, 1);
-  const place = (material: THREE.Material, size: (k: (typeof blocks)[number]) => [number, number, number, number]): THREE.InstancedMesh => {
+  const place = (material: THREE.Material, size: (k: (typeof blocks)[number]) => [number, number, number, number, number]): THREE.InstancedMesh => {
     const mesh = new THREE.InstancedMesh(unit, material, blocks.length);
     const m = new THREE.Matrix4();
     const q = new THREE.Quaternion();
     const up = new THREE.Vector3(0, 1, 0);
     blocks.forEach((k, i) => {
-      const [len, h, thick, y] = size(k);
+      const [len, h, thick, y, inland] = size(k);
+      const [cx, cy] = [k.mid[0] + k.left[0] * inland, k.mid[1] + k.left[1] * inland];
       // Core yaw (CCW from east) → three rotation about y: the same angle, as z points south.
-      mesh.setMatrixAt(i, m.compose(new THREE.Vector3(k.mid[0], y, -k.mid[1]), q.setFromAxisAngle(up, k.yaw), new THREE.Vector3(len, h, thick)));
+      mesh.setMatrixAt(i, m.compose(new THREE.Vector3(cx, y, -cy), q.setFromAxisAngle(up, k.yaw), new THREE.Vector3(len, h, thick)));
     });
     mesh.castShadow = true;
     mesh.receiveShadow = true;
@@ -73,8 +81,8 @@ const quayWalls = (walls: readonly (readonly Vec2[])[], height: HeightField): TH
   const stone = new THREE.MeshStandardMaterial({ map: masonry().map, color: 0xd2ccc0, roughness: 0.95 });
   const marble = new THREE.MeshStandardMaterial({ color: 0xeeece6, roughness: 0.5 });
   return [
-    place(stone, (k) => [k.len, k.top - 0.1 - WALL_FOOT, WALL_THICK, (k.top - 0.1 + WALL_FOOT) / 2]),
-    place(marble, (k) => [k.len, 0.12, WALL_THICK + 0.1, k.top - 0.04]),
+    place(stone, (k) => [k.len, k.top - 0.1 - WALL_FOOT, WALL_THICK, (k.top - 0.1 + WALL_FOOT) / 2, WALL_THICK / 2]),
+    place(marble, (k) => [k.len, 0.12, WALL_THICK + CAP_OVERHANG, k.top - 0.04, (WALL_THICK - CAP_OVERHANG) / 2]),
   ];
 };
 
@@ -84,8 +92,23 @@ const CLIFF = 3.5;
 export const shore = (t: Terrain, cells: Uint8Array, height: HeightField, piers: readonly Pier[], walls: readonly (readonly Vec2[])[]): THREE.Object3D => {
   const group = new THREE.Group();
   group.add(...quayWalls(walls, height));
-  const wallPoints = walls.flat();
-  const onQuay = (x: number, y: number): boolean => wallPoints.some(([wx, wy]) => Math.hypot(wx - x, wy - y) < 6);
+  // Points every 2 m along the quay walls (a surveyed quay has a vertex only where it turns),
+  // bucketed by 8 m: no boulders within 6 m of a wall.
+  const wallPoints = walls.flatMap((line) =>
+    line.slice(1).flatMap((b, i) => {
+      const a = line[i] ?? b;
+      const n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 2));
+      return Array.from({ length: n + 1 }, (_, k): Vec2 => [a[0] + ((b[0] - a[0]) * k) / n, a[1] + ((b[1] - a[1]) * k) / n]);
+    }),
+  );
+  const wallBuckets = wallPoints.reduce((m, p) => {
+    const key = `${Math.floor(p[0] / 8)},${Math.floor(p[1] / 8)}`;
+    return m.set(key, [...(m.get(key) ?? []), p]);
+  }, new Map<string, Vec2[]>());
+  const onQuay = (x: number, y: number): boolean =>
+    [-1, 0, 1].some((i) =>
+      [-1, 0, 1].some((j) => (wallBuckets.get(`${Math.floor(x / 8) + i},${Math.floor(y / 8) + j}`) ?? []).some(([wx, wy]) => Math.hypot(wx - x, wy - y) < 6)),
+    );
   const at = (c: number, r: number): number =>
     c >= 0 && r >= 0 && c < t.cols && r < t.rows ? (cells[r * t.cols + c] ?? CELL.Sea) : CELL.Sea;
   const quays = pierPoints(piers);

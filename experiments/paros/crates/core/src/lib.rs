@@ -10,6 +10,7 @@ mod model;
 pub mod movement;
 mod rng;
 mod rules;
+mod shore;
 pub mod social;
 mod view;
 mod world;
@@ -23,6 +24,7 @@ pub use model::{
 };
 pub use rng::Rng;
 pub use rules::{init, start, update, update_all};
+pub use shore::{SHORE_SNAP, Shore, Side};
 pub use view::{Prompt, View, view};
 pub use world::{
     BARRIER_PIECE, BarrierKind, BarrierPiece, Berth, Boat, BoatKind, Building, BuildingKind,

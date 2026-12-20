@@ -6,7 +6,9 @@
 
 Downloads the 1° tile N37E025 (about 4.7 MB) into assets/source/dem/.cache/ (not committed) and
 writes copernicus-glo30.png (heights in the Terrarium RGB encoding, so the converter needs no
-GeoTIFF reader) and copernicus-glo30.json (where its pixels are). The crop is a few kB.
+GeoTIFF reader) and copernicus-glo30.json (where its pixels are). The crop is a few kB. It also writes backdrop.png and
+backdrop.json: the land round the map out to about 6 km every 64 m on the game's local grid, with its
+landmarks, for the client's distant backdrop (about 23 kB; build_models.sh copies both into the stream).
 
 Copernicus GLO-30 is a 1 arc-second (about 25 × 31 m here) surface model from the TanDEM-X mission
 (2011-2015), heights in metres above the EGM2008 geoid, the sea flattened to about 0. It replaced
@@ -71,6 +73,65 @@ def main() -> None:
     }
     (OUT / "copernicus-glo30.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(f"{OUT / 'copernicus-glo30.png'}: {crop.shape[1]}x{crop.shape[0]}, {crop.min():.1f}–{crop.max():.1f} m")
+    backdrop(dem)
+
+
+# The distant backdrop (web/src/render/backdrop.ts): the land around the map out to about 6 km,
+# sampled every BACKDROP_CELL metres on the converter's local grid (x east, y north, metres from
+# ORIGIN), so the client needs no projection. Heights rounded to whole metres (the PNG stays small).
+ORIGIN = (37.0855, 25.1505)  # lat, lon — as in osm_to_world.py
+M_PER_DEG_LAT = 110_574.0
+M_PER_DEG_LON = 111_320.0 * math.cos(math.radians(ORIGIN[0]))
+BACKDROP_CENTRE = (-200.0, -166.0)  # the map's middle
+BACKDROP_HALF = 6400.0
+BACKDROP_CELL = 64.0
+# Landmarks the backdrop draws on the land: footprint centre and size (local metres) from OSM.
+LANDMARKS = [
+    {
+        "id": "agioi-anargyroi",
+        "kind": "Monastery",
+        "name": "Μονή Αγίων Αναργύρων",
+        "pos": [1248.5, -633.5],
+        "size": [41.0, 29.0],
+        "source": "OpenStreetMap way 449402219 (amenity=place_of_worship, name:el Μονή Αγίων Αναργύρων), 37.0798 N 25.1646 E",
+        "confidence": "high: the only monastery mapped on the hillside south-east of the town, about 1.4 km from the seafront, where the owner's roof photos show a white monastery on the slope",
+    },
+]
+
+
+def backdrop(dem) -> None:
+    n = int(2 * BACKDROP_HALF / BACKDROP_CELL) + 1
+    x0, y0 = BACKDROP_CENTRE[0] - BACKDROP_HALF, BACKDROP_CENTRE[1] - BACKDROP_HALF
+
+    def height(x: float, y: float) -> float:
+        lat, lon = ORIGIN[0] + y / M_PER_DEG_LAT, ORIGIN[1] + x / M_PER_DEG_LON
+        fr, fc = (NORTH - lat) / STEP, (lon - WEST) / STEP
+        r, c = math.floor(fr), math.floor(fc)
+        tr, tc = fr - r, fc - c
+        q = [[float(dem[r + i, c + j]) for j in (0, 1)] for i in (0, 1)]
+        top = q[0][0] + (q[0][1] - q[0][0]) * tc
+        bottom = q[1][0] + (q[1][1] - q[1][0]) * tc
+        return max(0.0, top + (bottom - top) * tr)
+
+    # row 0 is the southern edge (y0), like the converter's grids
+    heights = [[round(height(x0 + i * BACKDROP_CELL, y0 + j * BACKDROP_CELL)) for i in range(n)] for j in range(n)]
+    img = Image.new("RGB", (n, n))
+    img.putdata([((h + 32768) >> 8, (h + 32768) & 255, 0) for row in heights for h in row])
+    img.save(OUT / "backdrop.png", optimize=True)
+    meta = {
+        "source": URL,
+        "encoding": "terrarium",
+        "origin": [x0, y0],
+        "cell": BACKDROP_CELL,
+        "cols": n,
+        "rows": n,
+        "rows_from": "south",
+        "landmarks": LANDMARKS,
+        "notice": "produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved",
+    }
+    (OUT / "backdrop.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    peak = max(max(row) for row in heights)
+    print(f"{OUT / 'backdrop.png'}: {n}x{n} every {BACKDROP_CELL:g} m, up to {peak} m, {(OUT / 'backdrop.png').stat().st_size} bytes")
 
 
 if __name__ == "__main__":

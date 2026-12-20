@@ -1922,12 +1922,13 @@ fn parikia_moors_its_boats_in_open_water_clear_of_each_other() {
 #[test]
 fn parikia_has_its_fishing_harbour_mole_at_quay_level() {
     let world = real_world();
-    // Along the mole (262,227)→(323,274), a few metres in from the rock bank on the basin side.
-    let along = (Vec2::new(323.0, 274.0) - Vec2::new(262.0, 227.0)).normalize();
-    let inward = -along.perp();
-    let off: Vec<_> = [0.2, 0.4, 0.6, 0.8]
+    // Down the middle of the surveyed deck: its basin edge runs (253.4,219.7)→(324,268.4) and the
+    // deck is 7.6 m wide to the north-west of it (assets/source/harbours.json, FH-mole).
+    let (a, b) = (Vec2::new(253.36, 219.72), Vec2::new(324.0, 268.37));
+    let across = (b - a).normalize().perp();
+    let off: Vec<_> = [0.15, 0.35, 0.55, 0.75, 0.95]
         .iter()
-        .map(|t| Vec2::new(262.0, 227.0).lerp(Vec2::new(323.0, 274.0), *t) + inward * 4.0)
+        .map(|t| a.lerp(b, *t) + across * 3.8)
         .filter(|&p| {
             world.ground_at(p) != Ground::Pier || (world.land_height(p) - QUAY_LEVEL).abs() > 0.15
         })
@@ -2020,4 +2021,107 @@ fn parikia_has_the_home_with_its_roof_terrace() {
         .map(|r| r.top - home.top)
         .fold(0.0_f32, f32::max);
     assert!((2.5..3.0).contains(&studio), "studio {studio} m");
+}
+
+// --- the surveyed shore: quay lines and pier outlines over the raster ----------------------------
+
+/// The test world with a quay line at x = 31 (half a cell into the raster's sea, water east), a
+/// pier 33..45 × -2..1 off it, and an L-shaped quay round the corner (31, 20) → (50, 20).
+fn shore_world() -> World {
+    let json: Value = serde_json::from_str(&test_world_json()).expect("test world json");
+    let mut file = json.as_object().cloned().expect("an object");
+    file.insert("seawalls".into(), json!([[[31, -50], [31, 20], [50, 20]]]));
+    file.insert(
+        "piers".into(),
+        json!([{ "id": 1, "kind": "Pier", "shape": { "kind": "Area", "polygon": [[33, -2], [45, -2], [45, 1], [33, 1]] } }]),
+    );
+    World::from_json(&Value::Object(file).to_string()).expect("shore world parses")
+}
+
+#[test]
+fn a_quay_line_decides_land_and_water_finer_than_the_raster() {
+    let world = shore_world();
+    let at = |x: f32, y: f32| world.ground_at(Vec2::new(x, y));
+    // The raster changes at x = 30; the quay line at 31 decides within its reach.
+    assert_eq!(
+        at(30.5, 0.0),
+        Ground::Land(Cover::Paved),
+        "raster sea on the land side"
+    );
+    assert_eq!(at(30.9, -10.0), Ground::Land(Cover::Paved));
+    assert_eq!(at(31.1, -10.0), Ground::Sea, "just off the quay");
+    assert_eq!(
+        at(29.0, -10.0),
+        Ground::Land(Cover::Paved),
+        "raster land stays land"
+    );
+    // Beyond its reach the raster decides again.
+    assert_eq!(at(36.0, -20.0), Ground::Sea);
+    // Round the corner: north of y = 20 is land, the corner's outside is water.
+    assert_eq!(at(40.0, 20.5), Ground::Land(Cover::Paved));
+    assert_eq!(at(40.0, 19.5), Ground::Sea);
+    assert_eq!(at(31.5, 19.5), Ground::Sea, "inside the water quadrant");
+    assert_eq!(
+        at(30.0, 21.0),
+        Ground::Land(Cover::Paved),
+        "behind the corner"
+    );
+    assert_eq!(at(31.5, 20.5), Ground::Land(Cover::Paved));
+}
+
+#[test]
+fn a_pier_is_its_outline() {
+    let world = shore_world();
+    let at = |x: f32, y: f32| world.ground_at(Vec2::new(x, y));
+    assert_eq!(at(40.0, 0.0), Ground::Pier);
+    assert_eq!(at(44.9, 0.9), Ground::Pier);
+    assert_eq!(at(40.0, 1.2), Ground::Sea, "just off the deck");
+    assert_eq!(at(45.2, 0.0), Ground::Sea);
+}
+
+#[test]
+fn walking_off_the_quay_edge_is_a_splash_at_the_line() {
+    let world = shore_world();
+    let state = exploring_at(&world, 28.0, -20.0, 0.0);
+    let (state, effects) = hold(&world, state, Vec2::X, Pace::Run, 1.6);
+    let p = explore(&state).player;
+    assert!(effects.contains(&Effect::Splashed), "{p:?}");
+    assert!(p.pos.x > 31.0, "fell in at {}", p.pos.x);
+}
+
+#[test]
+fn parikia_quays_and_piers_are_where_the_lines_are() {
+    let world = real_world();
+    let quays = world.shore().quays();
+    assert!(quays.len() >= 6, "{} quay lines", quays.len());
+    let off: Vec<_> = quays
+        .iter()
+        .flat_map(|line| line.windows(2).map(|w| (w[0], w[1])))
+        .flat_map(|(a, b)| {
+            let n = (b - a).length();
+            let along = (b - a) / n;
+            let right = Vec2::new(along.y, -along.x);
+            (1..(n as usize).saturating_sub(1)).map(move |k| (a + along * k as f32, right))
+        })
+        .filter(|&(p, right)| {
+            let water = world.ground_at(p + right * 0.3);
+            let land = world.ground_at(p - right * 0.3);
+            !matches!(water, Ground::Sea | Ground::Pier) || matches!(land, Ground::Sea)
+        })
+        .map(|(p, _)| p)
+        .collect();
+    assert!(off.is_empty(), "quay edge not where its line is at {off:?}");
+    // The fishing harbour: its south quay, its mole's deck, its basin.
+    let at = |x: f32, y: f32| world.ground_at(Vec2::new(x, y));
+    assert_eq!(
+        at(300.0, 210.0),
+        Ground::Land(Cover::Paved),
+        "fishing-harbour quay"
+    );
+    assert_eq!(at(300.0, 216.0), Ground::Sea, "fishing-harbour basin");
+    assert_eq!(at(300.0, 254.0), Ground::Pier, "the mole's deck");
+    // The marina's jetty is 3 m wide; its water either side.
+    assert_eq!(at(182.0, 180.0), Ground::Pier, "marina jetty");
+    assert_eq!(at(178.0, 180.0), Ground::Sea);
+    assert_eq!(at(186.5, 180.0), Ground::Sea);
 }

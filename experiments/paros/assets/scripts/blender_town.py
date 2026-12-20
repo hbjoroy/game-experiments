@@ -66,6 +66,10 @@ MATERIALS = ["Plaster", "PlasterBase", "Roof", "Stone", "Trim", "Marble", "Revea
 # A hand-described house (a building with `detail`, the home): its terrace tiles and screed, rough
 # unpainted render, timber, painted shutters, cream canvas, terracotta pots, glass.
 MATERIALS += ["Tile", "Screed", "Render", "Wood", "Paint", "Fabric", "Terracotta", "Glass", "Leaf"]
+# Painted white metal and concrete that must stay white (balcony slabs and bar railings, roof
+# railings: thin bars would bake nearly black AO), the shaded inside of the arched recess, and the
+# front door's dark red-brown wood.
+MATERIALS += ["Rail", "Shade", "DoorWood"]
 SLOT = {name: i for i, name in enumerate(MATERIALS)}
 SHUTTER_COUNT = 6
 
@@ -269,9 +273,37 @@ def add_body(bm: bmesh.types.BMesh, b: dict, height, hidden) -> tuple:
             box(bm, Matrix.Translation((px, py + 0.95, top + 1.15)), (1.3, 0.42, 0.42), SLOT["Marble"])
             box(bm, Matrix.Translation((px, py + 0.75, top + 0.5)), (1.0, 0.08, 0.95), SLOT["Trim"])
 
+    if b.get("roof_edge") == "Railing":
+        add_roof_railing(bm, fp, roof_z)
     if "detail" in b:
         add_detail(bm, b)
     return (len(quads) - len(culled), len(culled))
+
+
+RAIL_HEIGHT = 1.0
+RAIL_BAR_STEP = 0.12
+
+
+def rail_run(bm: bmesh.types.BMesh, a: tuple, c: tuple, z: float) -> None:
+    """A white bar railing from a to c standing on z: top and bottom rails, round bars."""
+    n = math.dist(a, c)
+    if n < 0.2:
+        return
+    f = Matrix.Translation(((a[0] + c[0]) / 2, (a[1] + c[1]) / 2, z)) @ Matrix.Rotation(math.atan2(c[1] - a[1], c[0] - a[0]), 4, "Z")
+    box(bm, f @ Matrix.Translation((0, 0, RAIL_HEIGHT)), (n, 0.05, 0.05), SLOT["Rail"])
+    box(bm, f @ Matrix.Translation((0, 0, 0.1)), (n, 0.035, 0.035), SLOT["Rail"])
+    bars = max(1, round(n / RAIL_BAR_STEP))
+    for k in range(bars + 1):
+        box(bm, f @ Matrix.Translation((-n / 2 + k * n / bars, 0, RAIL_HEIGHT / 2)), (0.022, 0.022, RAIL_HEIGHT), SLOT["Rail"])
+
+
+def add_roof_railing(bm: bmesh.types.BMesh, fp: list, z: float) -> None:
+    """A white bar railing round a flat roof, just inside its edge (start-and-seafront.json
+    `roof_edge: Railing`: the stub next to the home)."""
+    cx, cy = centroid(fp)
+    inset = [(x + (cx - x) * 0.03, y + (cy - y) * 0.03) for x, y in fp]
+    for a, c in zip(inset, inset[1:] + inset[:1]):
+        rail_run(bm, a, c, z)
 
 
 def prism(bm: bmesh.types.BMesh, ring: list, bottom: float, top: float, side: int, cap: int) -> None:
@@ -350,36 +382,51 @@ def add_detail(bm: bmesh.types.BMesh, b: dict) -> None:
             for k in (-1, 1):
                 box(bm, f @ Matrix.Translation((k * w * 0.27, 0.08, sill + h / 2)), (w * 0.46, 0.04, h - 0.04), slot)
         elif o["kind"] == "Arch":
+            # The arched recess (owner's photo H297: a deep round-headed recess, its inside in
+            # shade, a dark red-brown door at the back, a marble step). The house body is not cut:
+            # the recess is drawn on the wall as its shaded inside, a lit inner jamb on the far side
+            # and the door, standing just proud of the wall so it reads from the street.
             r = w / 2
             spring = h - r
-            box(bm, f @ Matrix.Translation((0, 0.015, spring / 2)), (w, 0.04, spring), SLOT["Reveal"])
-            cylinder(bm, f @ Matrix.Translation((0, 0.015, spring)) @ Matrix.Rotation(math.pi / 2, 4, "X"), r, 0.04, SLOT["Reveal"], 16)
-            box(bm, f @ Matrix.Translation((0, 0.05, 1.1)), (1.15, 0.05, 2.2), SLOT["Wood"])
-            box(bm, f @ Matrix.Translation((0, 0.0, -0.05)), (w + 0.3, 0.6, 0.12), SLOT["Marble"])
+            box(bm, f @ Matrix.Translation((0, 0.02, spring / 2)), (w, 0.04, spring), SLOT["Shade"])
+            cylinder(bm, f @ Matrix.Translation((0, 0.02, spring)) @ Matrix.Rotation(math.pi / 2, 4, "X"), r, 0.04, SLOT["Shade"], 24)
+            # the inner jamb on one side, seen at an angle from down the street, catches the light
+            box(bm, f @ Matrix.Translation((-w / 2 + 0.14, 0.045, spring / 2)), (0.28, 0.02, spring), SLOT["Rail"])
+            # the door at the back of the recess, in its frame
+            dw, dh = w * 0.58, min(2.3, h - 0.45)
+            box(bm, f @ Matrix.Translation((0, 0.065, dh / 2)), (dw, 0.03, dh), SLOT["DoorWood"])
+            for k in (-1, 1):
+                box(bm, f @ Matrix.Translation((k * dw * 0.25, 0.085, dh / 2)), (0.03, 0.02, dh - 0.2), SLOT["Reveal"])
+            box(bm, f @ Matrix.Translation((0, 0.25, -0.05)), (w + 0.2, 0.5, 0.12), SLOT["Marble"])
     for bal in d["balconies"]:
         f = item_frame(bal["pos"], bal["z"], bal["facing"] - math.pi / 2)
         w, dep = bal["width"], bal["depth"]
-        # A recessed balcony sits in a dark loggia cut into the wall; the others are cantilevered.
+        # A recessed balcony sits in a dark loggia cut into the wall; the others are cantilevered
+        # white concrete slabs with a deep edge, a white bar railing and white louvred doors under
+        # a small flat hood (owner's photo H297).
         y0 = -dep if bal["recessed"] else 0.0
         if bal["recessed"]:
             box(bm, f @ Matrix.Translation((0, 0.01, 1.3)), (w, 0.02, 2.6), SLOT["Reveal"])
-        box(bm, f @ Matrix.Translation((0, y0 + dep / 2, -0.075)), (w, dep, 0.15), SLOT["Trim"])
-        box(bm, f @ Matrix.Translation((0, 0.03 + (0.0 if not bal["recessed"] else 0.02), 1.1)), (1.3, 0.06, 2.2), SLOT["Trim"])
-        box(bm, f @ Matrix.Translation((0, 0.04, 1.1)), (0.04, 0.06, 2.2), SLOT["Reveal"])
-        front = y0 + dep - 0.03
-        box(bm, f @ Matrix.Translation((0, front, 1.0)), (w, 0.06, 0.05), SLOT["Trim"])
-        bars = max(2, int(w / 0.14))
-        for k in range(bars + 1):
-            box(bm, f @ Matrix.Translation((-w / 2 + k * w / bars, front, 0.5)), (0.025, 0.025, 1.0), SLOT["Trim"])
+        box(bm, f @ Matrix.Translation((0, y0 + dep / 2, -0.11)), (w, dep, 0.22), SLOT["Rail"])
+        door_y = 0.03 + (0.02 if bal["recessed"] else 0.0)
+        box(bm, f @ Matrix.Translation((0, door_y, 1.1)), (1.3, 0.06, 2.2), SLOT["Rail"])
+        for k in range(-5, 6):
+            box(bm, f @ Matrix.Translation((0, door_y + 0.035, 1.1 + k * 0.17)), (1.2, 0.012, 0.05), SLOT["Trim"])
+        box(bm, f @ Matrix.Translation((0, door_y + 0.04, 1.1)), (0.03, 0.03, 2.2), SLOT["Reveal"])
+        front = y0 + dep - 0.04
+        fx = lambda x, y: (f @ Matrix.Translation((x, y, 0))).to_translation()
+        a, c = fx(-w / 2 + 0.03, front), fx(w / 2 - 0.03, front)
+        rail_run(bm, (a.x, a.y), (c.x, c.y), bal["z"])
         if not bal["recessed"]:
             for sgn in (-1, 1):
-                box(bm, f @ Matrix.Translation((sgn * (w / 2 - 0.03), dep / 2, 1.0)), (0.05, dep, 0.05), SLOT["Trim"])
-                for k in range(1, int(dep / 0.14)):
-                    box(bm, f @ Matrix.Translation((sgn * (w / 2 - 0.03), k * 0.14, 0.5)), (0.025, 0.025, 1.0), SLOT["Trim"])
+                p0, p1 = fx(sgn * (w / 2 - 0.03), 0.04), fx(sgn * (w / 2 - 0.03), front)
+                rail_run(bm, (p0.x, p0.y), (p1.x, p1.y), bal["z"])
         if bal["canopy"]:
-            box(bm, f @ Matrix.Translation((0, 0.3, 2.55)), (1.7, 0.6, 0.1), SLOT["Trim"])
+            box(bm, f @ Matrix.Translation((0, 0.3, 2.55)), (1.7, 0.6, 0.12), SLOT["Rail"])
         if bal["awning"]:
-            box(bm, f @ Matrix.Translation((0, dep / 2 + 0.05, 2.35)) @ Matrix.Rotation(-0.3, 4, "X"), (w, dep + 0.2, 0.03), SLOT["Fabric"])
+            # a cream canvas awning from above the door to past the railing (the owner's balcony)
+            box(bm, f @ Matrix.Translation((0, (dep + 0.2) / 2, 2.4)) @ Matrix.Rotation(-0.32, 4, "X"), (w + 0.1, dep + 0.3, 0.03), SLOT["Fabric"])
+            box(bm, f @ Matrix.Translation((0, dep + 0.17, 2.12)), (w + 0.1, 0.03, 0.22), SLOT["Fabric"])
     cp = d["carport"]
     (ax, ay), (cx, cy) = cp["from"], cp["to"]
     f = item_frame(((ax + cx) / 2, (ay + cy) / 2), cp["z"], cp["facing"] - math.pi / 2)
@@ -412,6 +459,13 @@ def add_detail(bm: bmesh.types.BMesh, b: dict) -> None:
             canopy = bmesh.ops.create_cone(bm, cap_ends=False, segments=4, radius1=2.1, radius2=0.05, depth=0.5, matrix=f @ Matrix.Translation((0, 0, 2.45)) @ Matrix.Rotation(math.pi / 4, 4, "Z"))
             for face_ in {g for v in canopy["verts"] for g in v.link_faces}:
                 face_.material_index = SLOT["Fabric"]
+            # A square market parasol (owner's photos: cream canvas on wooden ribs): the ribs under
+            # the canvas and a short valance round its edge, so seen level from the terrace it reads
+            # as a parasol and not as a thin floating band.
+            half = 2.1 / math.sqrt(2.0)
+            for k in range(4):
+                box(bm, f @ Matrix.Rotation(math.pi / 4 + k * math.pi / 2, 4, "Z") @ Matrix.Translation((1.05, 0, 2.42)) @ Matrix.Rotation(math.atan2(0.5, 2.1), 4, "Y"), (2.1, 0.035, 0.035), SLOT["Wood"])
+                box(bm, f @ Matrix.Rotation(k * math.pi / 2, 4, "Z") @ Matrix.Translation((half, 0, 2.12)), (0.02, 2 * half, 0.16), SLOT["Fabric"])
         elif kind == "Pot":
             cylinder(bm, f @ Matrix.Translation((0, 0, 0.22)), 0.22, 0.44, SLOT["Terracotta"], 10)
             cylinder(bm, f @ Matrix.Translation((0, 0, 0.75)), 0.35, 0.6, SLOT["Leaf"], 8)
