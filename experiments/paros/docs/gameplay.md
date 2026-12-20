@@ -155,7 +155,7 @@ The other direction, past Trata:
 child, a daughter, who manages the kitchen; and a son who is taking over as the formal manager. The
 father cannot let go, so there is a small tension between father and son. For the player this is a
 place where it matters who you talk to: whose word counts on a table, a bill or a favour changes over
-the years as the handover happens, and a regular gets to see it. Proposed game names: Antonis (the father), Marina (the daughter), Ionas "Jonas" (the son).
+the years as the handover happens, and a regular gets to see it. Game names: Antonis (the father), Marina (the daughter), Ioannis (the son; John in English, Johannes in Norwegian).
 
 **Real places, similar-but-different people** (decided by the owner). Businesses keep their real
 names. The people in them are game characters modelled on the real ones, with names that are similar
