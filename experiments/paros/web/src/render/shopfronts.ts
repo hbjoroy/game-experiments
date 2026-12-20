@@ -40,8 +40,10 @@ const VINE = "#3d5a2a";
 /** Waterfront terraces: yellow wooden chairs (owner's photos). */
 const CHAIR = "#d8b13c";
 const PLANTER = "#b0302a";
-const SIGN_ROW = 64;
-const SIGN_W = 512;
+/** Sign atlas: one row per sign, the text drawn in a part as wide as the board's aspect so
+ * letters keep their shape. */
+const SIGN_ROW = 80;
+const SIGN_W = 640;
 
 type Piece = { readonly geometry: THREE.BufferGeometry; readonly colour: string };
 
@@ -89,30 +91,86 @@ const furniture = (s: Shopfront): Piece[] => {
   }).flat();
 };
 
-/** A sloping awning over the front, in stripes, plain colour or cream. */
-const awning = (s: Shopfront, depth: number): Piece[] => {
-  const width = Math.max(1.8, s.width);
-  const stripes = s.awning === "Stripes" ? Math.max(4, Math.round(width / 0.5)) : 1;
-  const drop = 0.45;
-  return Array.from({ length: stripes }, (_, i): Piece => {
-    const w = width / stripes;
-    const colour = s.awning === "Cream" ? CREAM : s.awning === "Stripes" ? (i % 2 === 0 ? s.colour : WHITE) : s.colour;
-    const g = new THREE.PlaneGeometry(Math.hypot(depth, drop), w)
-      .rotateX(-Math.PI / 2)
-      .rotateZ(-Math.atan2(drop, depth))
-      .translate(depth / 2, 2.75 - drop / 2, -width / 2 + w * (i + 0.5));
-    return { geometry: g, colour };
-  }).concat([box(0.02, 0.22, width, depth, 2.75 - drop - 0.11, 0, s.awning === "Cream" ? CREAM : s.colour)]);
+/** Sign board: centre height above the street and its height; the awning hangs below it. */
+const SIGN_Y = 3.05;
+const SIGN_H = 0.62;
+const AWNING_TOP = SIGN_Y - SIGN_H / 2 - 0.04;
+/** Front beam heights of a taverna's pergola: under reeds, and under a striped canvas. */
+const PERGOLA_FRONT = 2.6;
+const CANVAS_FRONT = 2.35;
+
+/** A taverna with room in front has a pergola over its terrace instead of an awning. */
+const covered = (s: Shopfront): boolean => s.kind === "Taverna" && s.terrace >= 2.5;
+
+/** Where the sign board stands in the shop's frame (x out from the wall, y up): over the front,
+ * or, under a pergola (whose roof would hide a sign on the wall from the road), on top of the
+ * pergola's front beam, facing the road. */
+const signAt = (s: Shopfront): { readonly x: number; readonly y: number } =>
+  covered(s)
+    ? { x: s.terrace - 0.02, y: (s.awning === "Stripes" ? CANVAS_FRONT + 0.1 : PERGOLA_FRONT + 0.1) + SIGN_H / 2 + 0.06 }
+    : { x: 0.08, y: SIGN_Y };
+const AWNING_DROP = 0.55;
+const VALANCE = 0.32;
+/** Stripes wide enough to read from across the road (about 1° at 35 m). */
+const STRIPE = 0.6;
+
+/** Colour of stripe `i` of `n` across a front: odd stripe counts keep both ends coloured. */
+const stripeColour = (s: Shopfront, i: number): string =>
+  s.awning === "Cream" ? CREAM : s.awning === "Stripes" ? (i % 2 === 0 ? s.colour : WHITE) : s.colour;
+const stripeCount = (s: Shopfront, width: number): number => {
+  const n = Math.max(5, Math.round(width / STRIPE));
+  return s.awning === "Stripes" ? n + (n % 2 === 0 ? 1 : 0) : 1;
 };
 
-/** A taverna's pergola over its terrace: white posts and beams under reed matting. */
+/** A sloping awning over the front, in stripes, plain colour or cream, with a valance in the same
+ * stripes along its front edge (the part you read from the road). */
+const awning = (s: Shopfront, depth: number): Piece[] => {
+  const width = Math.max(1.8, s.width);
+  const stripes = stripeCount(s, width);
+  const w = width / stripes;
+  return Array.from({ length: stripes }, (_, i): Piece[] => {
+    const z = -width / 2 + w * (i + 0.5);
+    const colour = stripeColour(s, i);
+    const g = new THREE.PlaneGeometry(Math.hypot(depth, AWNING_DROP), w)
+      .rotateX(-Math.PI / 2)
+      .rotateZ(-Math.atan2(AWNING_DROP, depth))
+      .translate(depth / 2, AWNING_TOP - AWNING_DROP / 2, z);
+    return [{ geometry: g, colour }, box(0.02, VALANCE, w, depth, AWNING_TOP - AWNING_DROP - VALANCE / 2, z, colour)];
+  }).flat();
+};
+
+/** A taverna's pergola over its terrace: white posts and beams under reed matting, or under a
+ * striped canvas (with a striped valance) when the taverna's look is stripes (the Trata). */
 const pergola = (s: Shopfront): Piece[] => {
   const width = Math.max(3, s.width);
   const d = s.terrace;
   const rafters = Math.max(2, Math.round(width / 1.2));
+  const frame = (h: number): Piece[] => [
+    ...[-1, 1].map((side) => box(0.12, h, 0.12, d - 0.1, h / 2, side * (width / 2 - 0.1), WHITE)),
+    box(0.14, 0.16, width, d - 0.1, h + 0.02, 0, WHITE),
+  ];
+  if (s.awning === "Stripes") {
+    // canvas from under the sign down to a lower front beam, pitched so it reads from the road,
+    // with a deep striped valance along the front
+    const front = CANVAS_FRONT;
+    const drop = AWNING_TOP - front - 0.1;
+    const stripes = stripeCount(s, width);
+    const w = width / stripes;
+    return [
+      ...frame(front),
+      ...Array.from({ length: stripes }, (_, i): Piece[] => {
+        const z = -width / 2 + w * (i + 0.5);
+        const colour = stripeColour(s, i);
+        const g = new THREE.PlaneGeometry(Math.hypot(d, drop), w)
+          .rotateX(-Math.PI / 2)
+          .rotateZ(-Math.atan2(drop, d))
+          .translate(d / 2, AWNING_TOP - drop / 2, z);
+        return [{ geometry: g, colour }, box(0.03, VALANCE + 0.18, w, d + 0.02, front + 0.1 - (VALANCE + 0.18) / 2, z, colour)];
+      }).flat(),
+    ];
+  }
   return [
-    ...[-1, 1].map((side) => box(0.12, 2.6, 0.12, d - 0.1, 1.3, side * (width / 2 - 0.1), WHITE)),
-    box(0.14, 0.16, width, d - 0.1, 2.62, 0, WHITE),
+    ...frame(PERGOLA_FRONT),
     ...Array.from({ length: rafters }, (_, i) => box(d, 0.1, 0.08, d / 2, 2.72, -width / 2 + (width * (i + 0.5)) / rafters, WHITE)),
     { geometry: new THREE.PlaneGeometry(d, width).rotateX(-Math.PI / 2).translate(d / 2, 2.79, 0), colour: REED },
   ];
@@ -120,10 +178,12 @@ const pergola = (s: Shopfront): Piece[] => {
 
 /** Upper-floor balconies with railings across a hotel's front. */
 const railings = (s: Shopfront): Piece[] => {
-  const floors = Math.max(0, Math.floor((s.height - 3.4) / 3.1));
+  // the first balcony slab sits above the sign board, never across it
+  const first = SIGN_Y + SIGN_H / 2 + 0.25;
+  const floors = Math.max(0, Math.floor((s.height - first - 0.2) / 3.1));
   const width = Math.max(2.4, s.width);
   return Array.from({ length: floors }, (_, f) => {
-    const y = 3.2 + f * 3.1;
+    const y = first + f * 3.1;
     return [
       box(0.9, 0.12, width, 0.45, y, 0, WHITE),
       box(0.05, 0.05, width, 0.88, y + 1.0, 0, WHITE),
@@ -146,7 +206,7 @@ const front = (s: Shopfront): { readonly pieces: Piece[]; readonly glass: THREE.
       ...[-1, 1].map((side) => box(0.1, 2.3, 0.08, 0.05, 1.15, side * door / 2, frame)),
       box(0.06, 2.2, door - 0.1, 0.03, 1.1, 0, new THREE.Color(s.colour).multiplyScalar(0.6).getStyle()),
       ...[-1, 1].map((side) => box(0.1, 0.45, pane, 0.05, 0.22, side * (door / 2 + 0.06 + pane / 2), frame)),
-      box(0.06, 0.74, Math.min(width, 4.2) + 0.12, 0.04, 2.95, 0, "#3a3d40"),
+      box(0.06, SIGN_H + 0.12, signWidth(s) + 0.12, signAt(s).x - 0.04, signAt(s).y, 0, "#3a3d40"),
       ...(s.kind === "Pharmacy"
         ? [box(0.12, 0.7, 0.22, 0.5, 3.0, width / 2 + 0.2, "#2fa84a"), box(0.12, 0.22, 0.7, 0.5, 3.0, width / 2 + 0.2, "#2fa84a")]
         : []),
@@ -155,29 +215,40 @@ const front = (s: Shopfront): { readonly pieces: Piece[]; readonly glass: THREE.
   };
 };
 
-const signAtlas = (signs: readonly { readonly text: string; readonly colour: string }[]): THREE.CanvasTexture => {
+const signWidth = (s: Shopfront): number => Math.min(Math.max(1.8, s.width), 4.2);
+/** Pixels of an atlas row the board of width `w` shows. */
+const signPixels = (w: number): number => Math.min(SIGN_W, Math.round((SIGN_ROW * w) / SIGN_H));
+
+const signAtlas = (signs: readonly { readonly text: string; readonly colour: string; readonly width: number }[]): THREE.CanvasTexture => {
   const canvas = document.createElement("canvas");
   canvas.width = SIGN_W;
   canvas.height = SIGN_ROW * Math.max(1, signs.length);
   const ctx = canvas.getContext("2d");
   if (ctx)
-    signs.forEach(({ text, colour }, i) => {
-      const light = new THREE.Color(colour).getHSL({ h: 0, s: 0, l: 0 }, THREE.SRGBColorSpace).l > 0.62;
+    signs.forEach(({ text, colour, width }, i) => {
+      const light = new THREE.Color(colour).getHSL({ h: 0, s: 0, l: 0 }, THREE.SRGBColorSpace).l > 0.55;
       const y = i * SIGN_ROW;
+      const px = signPixels(width);
       ctx.fillStyle = colour;
-      ctx.fillRect(0, y, SIGN_W, SIGN_ROW);
-      ctx.strokeStyle = light ? "#6b4a2a" : "#f4f1e8";
+      ctx.fillRect(0, y, px, SIGN_ROW);
+      ctx.strokeStyle = light ? "#5a3c20" : "#f4f1e8";
       ctx.lineWidth = 4;
-      ctx.strokeRect(6, y + 6, SIGN_W - 12, SIGN_ROW - 12);
-      ctx.fillStyle = light ? "#3a2a1a" : "#fbf8f0";
+      ctx.strokeRect(5, y + 5, px - 10, SIGN_ROW - 10);
+      ctx.fillStyle = light ? "#2a1d10" : "#ffffff";
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
-      ctx.font = `600 ${Math.min(36, Math.floor(820 / Math.max(8, text.length)))}px Georgia, "Times New Roman", serif`;
-      ctx.fillText(text, SIGN_W / 2, y + SIGN_ROW / 2 + 2, SIGN_W - 30);
+      // as tall as the board allows (caps about 60 % of it), narrower only when the name is long;
+      // sans-serif bold reads best from the road and every system font has the Greek glyphs
+      const family = `"Helvetica Neue", Arial, "Noto Sans", "DejaVu Sans", sans-serif`;
+      const base = 50;
+      ctx.font = `bold ${base}px ${family}`;
+      const fit = Math.min(base, Math.floor((base * (px - 26)) / Math.max(1, ctx.measureText(text).width)));
+      ctx.font = `bold ${Math.max(18, fit)}px ${family}`;
+      ctx.fillText(text, px / 2, y + SIGN_ROW / 2 + 2, px - 26);
     });
   const t = new THREE.CanvasTexture(canvas);
   t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = 4;
+  t.anisotropy = 8;
   return t;
 };
 
@@ -259,10 +330,9 @@ export const shopMeshes = (
   const pieces = shops.flatMap((s) => {
     const f = frameOf(s);
     const seated = SEATED.includes(s.kind) && s.terrace > 0;
-    const covered = s.kind === "Taverna" && s.terrace >= 2.5;
     const own: Piece[] = [
       ...front(s).pieces,
-      ...(covered ? pergola(s) : s.awning === "None" ? [] : awning(s, Math.min(1.5, seated ? s.terrace : 1.2))),
+      ...(covered(s) ? pergola(s) : s.awning === "None" ? [] : awning(s, Math.min(1.5, seated ? s.terrace : 1.2))),
       ...(seated && !lite ? furniture(s) : []),
       ...(s.kind === "Hotel" && !lite ? railings(s) : []),
     ];
@@ -276,18 +346,25 @@ export const shopMeshes = (
   const glassMerged = glass.length > 0 ? mergeGeometries(glass.map((g) => (g.deleteAttribute("uv"), g.toNonIndexed()))) : null;
   if (glassMerged) meshes.push(new THREE.Mesh(glassMerged, materials.glass));
   if (shops.length > 0) {
-    const signs = shops.map((s) => ({ text: s.name ?? GENERIC[s.kind], colour: s.kind === "Pharmacy" ? "#2a8a3e" : s.colour }));
+    const signs = shops.map((s) => ({ text: s.name ?? GENERIC[s.kind], colour: s.kind === "Pharmacy" ? "#2a8a3e" : s.colour, width: signWidth(s) }));
     const atlas = signAtlas(signs);
     const rows = signs.length;
     const boards = shops.map((s, i) => {
-      const w = Math.min(Math.max(1.8, s.width), 4.2);
-      const g = new THREE.PlaneGeometry(w, 0.62).rotateY(Math.PI / 2).translate(0.08, 2.95, 0);
+      const w = signWidth(s);
+      const at = signAt(s);
+      const g = new THREE.PlaneGeometry(w, SIGN_H).rotateY(Math.PI / 2).translate(at.x + 0.04, at.y, 0);
       const uv = g.getAttribute("uv");
-      Array.from({ length: uv.count }, (_, k) => uv.setY(k, 1 - (i + 1 - uv.getY(k)) / rows));
+      const u = signPixels(w) / SIGN_W;
+      Array.from({ length: uv.count }, (_, k) => {
+        uv.setX(k, uv.getX(k) * u);
+        uv.setY(k, 1 - (i + 1 - uv.getY(k)) / rows);
+      });
       return g.applyMatrix4(frameOf(s)).toNonIndexed();
     });
     const signGeometry = mergeGeometries(boards);
-    if (signGeometry) meshes.push(new THREE.Mesh(signGeometry, new THREE.MeshStandardMaterial({ map: atlas, roughness: 0.6 })));
+    // a little self-lit so a sign in the shade of its own awning or the street still reads
+    const signMaterial = new THREE.MeshStandardMaterial({ map: atlas, roughness: 0.6, emissive: 0xffffff, emissiveMap: atlas, emissiveIntensity: 0.35 });
+    if (signGeometry) meshes.push(new THREE.Mesh(signGeometry, signMaterial));
   }
   meshes.forEach((m) => {
     m.castShadow = true;

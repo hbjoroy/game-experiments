@@ -406,31 +406,63 @@ Read by the converter like spawn-area.json (`SURVEYS`); only `high` and `medium`
   "Araucaria"` (spawn-area.json t-lgr, the Norfolk Island pine at (357, 193.5)) takes `height` (21 m) and
   `trunk_radius` (0.35 m) instead and becomes a landmark (README 2026-12-12); no tree is planted within 3 m of it.
 * `details[]` (2026-12-12): a building described by hand, `{ref, building: id, confidence, frame: {origin, u, v},
-  storeys, roof_above_street, street_door[u,v], facade: {arch, windows[], balconies[{at, width, depth,
-  floor, canopy?, awning?, recessed?}], carport, downpipe}, parapet: {height, thickness,
+  storeys, roof_above_street, street_door[u,v], facade: {entrance: {at, width, height, depth, steps, rise},
+  windows[{at, width, height, sill, shutters, arched?}], balconies[{at, width, depth, floor, canopy?, awning?,
+  blind?, on?: "Side"}], pergola: {rect[u0,v0,u1,v1], height}, downpipe}, parapet: {height, thickness,
   tiled_finish, bare_finish}, terrace: {split_u, bare_side, tiles, bare}, rooftop: [{rect[u0,v0,u1,v1], height,
   kind}], openings: [{kind, at[u,v], faces: ±u|±v, width, height}], items: [{kind, at, turn?, on?, height?}]}`,
   all in the local frame (u along the street, v away from it, metres). The converter (`survey_details`) sets the
   building's top to the street height at the door plus `roof_above_street`, adds its `parts` (a parapet wall per
   footprint edge, the rooftop rooms, the chimneys) for the rules and its `detail` for Blender. One entry: the
   home, Αλκίμαχου 5 (OSM 1474966089), from the owner and `docs/photo-reference.md`.
+  The street front's items are projected onto the street wall (a balcony with `on: "Side"` onto the wall
+  nearest it); the entrance is a real opening (Blender leaves that stretch of wall out and models the passage,
+  its steps and the door at its back); the pergola is its rectangle less the house (so it stops at the
+  walls and the building line), with posts only where it does not rest on a wall; `plain` lists the
+  footprint edges that take no generic shutters (the street wall and the walls round the outside space).
+  **Owner's corrections, 2026-12-20** (after seeing the game, then on site): three balconies evenly spaced
+  across the whole street wall (u -9.66, -5.89, -2.11, 2.7 m wide, 1.08 m margins and gaps), the third the
+  owner's, with the cream awning and a broken beige roller blind (persienne) hanging askew over its door
+  (which balcony: assumed); on the ground floor, left to right from the street, a wide window with an
+  arched top (u -9.66, 1.6 m), a smaller plain window (u -7.75, 0.7 m), the entrance (u -5.89: square, 1.5 m
+  wide, 2.7 m high, 1 m deep, three steps up to the door, sill 0.51 m) and another window (u -2.11, 1.0 m;
+  "another window to the right", position assumed). No garage door (the garage is next door). The surveyed
+  `carport` stood out into the street; the outside space is the footprint's notch at the SE end (u 0.3 to
+  2.5, v 1.9 to 8.4), now under a light timber pergola (posts at u 2.45, v 1.9 and 5.1), with the master
+  bedroom's balcony on the notch's side wall above it (the floor plan's 1 x 2 m balcony in the notch).
 
-### `harbours.json` (`schema: "harbours/1"`, 2026-12-12)
+### `harbours.json` (`schema: "harbours/1"`, 2026-12-12, surveyed lines 2026-12-20)
 
-The harbours' boats and decks from the imagery survey and the owner's photos, read by the converter
-(`HARBOURS`; only `high` and `medium` items):
+The harbours' quays, piers, boats and decks from the imagery survey and the owner's photos, read by the converter
+(`HARBOURS`; only `high` and `medium` items). Since 2026-12-20 the quay lines and pier outlines are measured on
+Bing z19 imagery (reference only, never committed): each straight face fitted to the brightness step between
+paving and water along many short profiles (scratch tool, not in the repo), then checked by drawing it back over
+the imagery. OSM was 6-8 m inland of the real quay at the fishing harbour and the square, 8 m seaward at the port
+quay; its piers 3-8 m east of the imagery (the ferry pier 3.4 m, the excursion mole 6-8 m); the marina had no
+OSM piers at all; the earlier inferred finger pier was 10-14 m too far west and the fishing harbour's mole deck
+about 5 m south-east of the real one.
 
-* `moles[]`: `{id, osm, line[[x,y],[x,y]], deck_width, side: right|left, confidence, note}`: a deck `deck_width`
-  wide on that side of the line, painted as pier and laid at quay level. The fishing harbour's mole (OSM 504438261,
-  taken for a revetment before, 8 m) and the marina's finger pier (inferred from its boats, 5 m).
+* `quays[]`: `{id, line[[x,y],...], confidence, note}`: the land on the left of the line, the water on the
+  right (like the OSM coastline). The fishing harbour's quay (from the square round the basin to the mole's
+  root), the marina's south quay and east arm, the port quay to the ferry pier, the quay west of the ferry pier.
+* `piers[]`: `{id, replaces?: OSM id, polygon, confidence, note}`: the deck outline (the fishing harbour's mole
+  7.6 m wide, the marina's breakwater with its head, the marina's jetty about 3 m wide, the excursion mole
+  replacing OSM 491212155, the ferry pier replacing OSM 975058659).
+* `land[]` / `water[]`: `{id, polygon, note}`: areas set to paving or to water outright (the marina's east arm;
+  the two basins, the harbour mouths and the water round the piers, where the raster had stamped land from
+  paths and old outlines).
 * `rows[]`: `{id, harbour, from, to, count, heading: radians | "along", length[min,max], kinds{Kind: weight},
   layout, seen, confidence}`: `count` boats with their sterns spread along from→to (bows along `heading`;
-  `along`: alternately alongside and perpendicular), kind and length hashed from the id.
+  `along`: alternately alongside and perpendicular), kind and length hashed from the id. Re-registered
+  2026-12-20 onto the surveyed faces, 0.3 m into the water.
 * `boats[]`: `{id, kind, berth: Afloat|Ashore, pos, heading, length, seen, confidence}`.
 
-The converter moves each boat out along its heading until it is clear of land, piers and the boats placed before
-it (`moor_boats`) and reports what it left out (15 of 109 on 2026-12-12: the fishing harbour's west quay, the
-marina finger's east side, two single boats on the pier).
+The converter burns the lines into the raster (water 14 m out from a quay, paving 5 m in, then the land and
+water areas, then the pier outlines), keeps the OSM coastline only away from the surveyed lines (12 m), and
+moves each boat out along its heading until it is clear of land, piers and the boats placed before it
+(`moor_boats`), reporting what it left out: 15 of 109 on 2026-12-12; none of 110 on 2026-12-20 (109 moored,
+`hauled-2` is low confidence and not read; two moved more than 3 m to clear the quay: FH-mole-E/1 7.0 m and
+FH-mole-E/2 4.0 m, at the mole's root where its row starts inside the quay corner).
 
 ### `seafront-businesses.json` (`schema: "businesses/1"`, 2026-12-12)
 
@@ -450,4 +482,5 @@ height, confidence, note}`. See the README's Businesses section for licences.
 | (395, 284) quay with two parasols | Is there a small kiosk building? |
 | (422, -48) ML 9000000000336 and (40, 53) ML 9000000001616 | Roof or terrace? (and a 16 m² dark object) |
 | x > 577 | The map ends 182 m east of the home. Extend it east? |
+| (399.5, 168.5) the home's SE end, under the pergola | What is in the outside space at ground level (paving, plants, a door into the house, a wall to the neighbour's yard)? And is the master bedroom's balcony on the side wall over it, as the floor plan suggests? |
 

@@ -3,7 +3,7 @@
 // manifest is always revalidated, and every other file is requested by its content hash, so a new
 // deploy is picked up at once and an unchanged file can come straight from the cache.
 
-import type { BaseData, Manifest } from "./types";
+import type { BackdropInfo, BaseData, Manifest } from "./types";
 
 const ROOT = "world/";
 
@@ -53,4 +53,19 @@ export const fetchChunk = async (
     entry.model === null ? Promise.resolve(null) : hashed(`c_${key}.glb`, entry.model, signal).then((r) => r.arrayBuffer()),
   ]);
   return { json, model };
+};
+
+/** The distant backdrop's heights, metres, row 0 the southern edge (fetched after the first frame:
+ * nothing waits for it). */
+export const fetchBackdrop = async (info: BackdropInfo): Promise<Float32Array> => {
+  const bitmap = await createImageBitmap(await (await hashed("backdrop.png", info.image)).blob(), { colorSpaceConversion: "none", premultiplyAlpha: "none" });
+  const canvas = document.createElement("canvas");
+  canvas.width = bitmap.width;
+  canvas.height = bitmap.height;
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  if (!ctx) throw new Error("backdrop.png: no 2D canvas");
+  ctx.drawImage(bitmap, 0, 0);
+  const px = ctx.getImageData(0, 0, bitmap.width, bitmap.height).data;
+  // Terrarium: height + 32768 = R * 256 + G + B / 256. The image's top row is row 0 (south).
+  return Float32Array.from({ length: info.cols * info.rows }, (_, k) => (px[k * 4] ?? 0) * 256 + (px[k * 4 + 1] ?? 0) + (px[k * 4 + 2] ?? 0) / 256 - 32768);
 };

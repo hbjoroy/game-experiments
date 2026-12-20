@@ -20,7 +20,7 @@ const MIN_PITCH = -0.35;
 const MAX_PITCH = 1.2;
 
 export const createCameraRig = (initialYaw: number): CameraRig => {
-  const camera = new THREE.PerspectiveCamera(55, 1, 0.1, 6000);
+  const camera = new THREE.PerspectiveCamera(55, 1, 0.1, 10000);
   camera.layers.enable(DETAIL_LAYER);
   const raycaster = new THREE.Raycaster();
   // The camera is mutable view state by nature; it lives here and only here.

@@ -48,8 +48,10 @@ appear when they apply · **Journal** under the map. Phones get `?lite` renderin
 Development URL parameters: `?play` skips the title, and `?at=kastro` (any place id from
 `assets/source/story.json`) or `?at=-80,10` (metres east, north of the origin) starts you somewhere else.
 `?stats` publishes what the device holds as `window.__stream` (detailed tiles, GPU geometries and
-textures, triangles held and drawn per frame; always on under `vite dev`), and `?near=7` makes the
-detailed town reach 7 tiles instead of 2 (about the whole town), for comparing memory.
+textures, triangles held and drawn and draw calls per frame; always on under `vite dev`), and `?near=7` makes the
+detailed town reach 7 tiles instead of 2 (about the whole town), for comparing memory. `?view=-45,0.1,2` aims the
+camera (yaw in degrees counter-clockwise from east, pitch in radians down, zoom in wheel steps out) and
+`?backdrop=0` leaves out the distant hills.
 
 The client streams the town (`docs/streaming.md`): `npm run dev` and `npm run build` first copy
 `assets/export/stream/` to `web/public/world/` (ignored by git), which is served at `world/` beside the page.
@@ -95,7 +97,9 @@ ML Building Footprints inside the bbox, cut from the Greece file for quadkey 122
 - `assets/source/parikia.osm.gz` — raw OpenStreetMap extract of central Parikia (bbox in the script)
 - `assets/source/ms-buildings.geojsonl.gz` — Microsoft ML building footprints in the bbox (ODbL)
 - `assets/source/dem/` — Copernicus GLO-30 elevation cropped to the bbox (Terrarium-encoded PNG + georeference JSON)
-- `assets/scripts/crop_dem.py` — Copernicus GLO-30 tile → `assets/source/dem/copernicus-glo30.png/.json`
+- `assets/scripts/crop_dem.py` — Copernicus GLO-30 tile → `assets/source/dem/copernicus-glo30.png/.json` (the map) and
+  `backdrop.png/.json` (the land out to about 6 km, every 64 m, with its landmarks)
+- `assets/source/harbours.json` — surveyed quay lines, pier outlines, land/water areas and boat rows of the harbours
 - `assets/source/story.json` — hand-written places, people and their lines, in real lat/lon
 - `assets/source/spawn-area.json` — surveyed detail around the start (parking, lanes, lots, trees, corrections; `docs/spawn-area.md`)
 - `assets/source/start-and-seafront.json` — imagery survey of 250 m round the start and the seafront rows: building
@@ -109,6 +113,7 @@ ML Building Footprints inside the bbox, cut from the Greece file for quadkey 122
 - `assets/scripts/blender_vehicles.py` — parked hatchback, saloon, van and scooter (`vehicles.glb`)
 - `assets/scripts/osm_to_world.py` — OSM + story → `assets/export/world.json` (local metres, x east / y north)
 - `crates/core` — pure rules, no I/O:
+  - `shore.rs` — quay lines and pier outlines (`seawalls`, `piers`): land or water finer than the raster at the shore
   - `world.rs` — loads `world.json`: terrain raster (sea / pier / land by cover: paved, scrub, grass, sand, wood, rock, dirt, courtyard, garden), elevation grid (`land_height`), buildings, trees, parked vehicles and walls/hedges/kerbs (surveyed ones and yard walls) with spatial indexes; buildings, vehicles, walls and hedges are all `Solid`s to the rules
   - `geom.rs` — point-in-polygon and circle push-out against building footprints
   - `movement.rs` — the body: `Grounded{gait} | Airborne | Climbing | Mantling | Swimming`
@@ -126,7 +131,8 @@ ML Building Footprints inside the bbox, cut from the Greece file for quadkey 122
   (leaf-card textures), `render/vehicles.ts` (parked vehicles per tile), `render/barriers.ts` (walls, hedges and kerbs per tile), `render/ground.ts` (land
   surface with cover blending), `render/vegetation.ts` (bushes, stones, pines, olives, palms, tamarisks), `render/businesses.ts`
   (storefronts of real businesses), `render/streets.ts` (paving, kerbs, markings,
-  stairs), `render/shore.ts` (seafront boulders, quay walls), `render/seafront.ts` (promenade bollards and lamps), `render/scans.ts` (photo-scan textures), `render/environment.ts`
+  stairs), `render/shore.ts` (seafront boulders, quay walls), `render/shoreline.ts` (the quay-line rule shared with core),
+  `render/backdrop.ts` (the distant hills, one mesh), `render/shopfronts.ts` (shopfronts, signs, awnings, pergolas), `render/seafront.ts` (promenade bollards and lamps), `render/scans.ts` (photo-scan textures), `render/environment.ts`
   (sky, sun, sea), `render/character.ts` (the stand-in people and the animator), `render/people.ts` (the modelled people, `docs/characters.md`), `render/textures.ts` (procedural
   textures), `camera.ts`, `input.ts`, `hud.ts`, `main.ts`
 
@@ -584,6 +590,79 @@ ML Building Footprints inside the bbox, cut from the Greece file for quadkey 122
 - 2026-12-12 — **Photo reference index.** `docs/photo-reference.md`: what the owner's photos of Paros (2014–2019)
   show, as text only (no pictures, no people, photos named by date and time): the home, Parikia by area, and
   the places elsewhere on the island, for checking each new chunk of the map.
+- 2026-12-20 — **Quays and piers are lines, not raster steps.** The jagged quay edge at the fishing harbour came
+  from two things: the OSM coastline and the land raster were 6–11 m off the real quay in places (OSM 6–8 m inland
+  at the fishing harbour and the square, 8 m seaward at the port quay; the raster 11 m into the water there), and
+  the 2 m raster draws every diagonal edge as a staircase. The quay faces, piers and moles are now measured on Bing
+  z19 imagery (reference only, not committed) into `assets/source/harbours.json` (`quays`, `piers`, `land`,
+  `water`; `docs/spawn-area.md` §10), and `seawalls`/`piers` in `world.json` decide land and water finer than the
+  raster: within `SHORE_SNAP` (3 m) of a quay line its side decides; a pier is its outline. One rule in three
+  places, kept equal by tests: core (`shore.rs`, `World::ground_at`: walking off the edge splashes at the line),
+  the converter (`ground_at`, used to moor boats) and the client (`shoreline.ts`: the ground mesh's water-side
+  vertices snap onto the line, so the land ends in one straight edge; `shore.ts` puts the quay wall's water face on
+  it). The converter burns the lines into the raster too (water 14 m out, paving 5 m in) and keeps the OSM
+  coastline only away from them. OSM's ferry pier (3.4 m) and excursion mole (6–8 m) were east of the imagery and
+  are replaced; the marina's jetty and breakwater, which OSM lacks, are surveyed; the earlier inferred finger pier
+  (10–14 m too far west) and the fishing harbour's mole deck (about 5 m off) are corrected. All 15 boats left out
+  on 2026-12-12 are moored (109 of the 110 listed; `hauled-2` is low confidence), two moved more than 3 m to clear
+  the quay at the mole's root (FH-mole-E/1 7.0 m, FH-mole-E/2 4.0 m). Boulders keep 6 m off every quay wall
+  (measured along the wall, not just at its corners).
+- 2026-12-20 — **Shopfronts own their stretch of wall.** A building with a shopfront lists it (`shopfronts`:
+  the front's ends, widened 0.4 m, and `clear`, 3.6 m above the street); the client's generic shutters and doors
+  stay off it below that height on every such building (the shutter drawn in Aeoli's neighbour's glazing is gone),
+  and a hotel's first balcony sits above its sign board, not across it. Signs are bigger and read from the road:
+  bold sans-serif (every system font has the Greek glyphs) filling the board's height, drawn into a part of the
+  atlas row as wide as the board's aspect (letters no longer squashed), a little self-lit; a taverna under a
+  pergola has its sign on the pergola's front beam, where the road sees it (on the wall the pergola roof hid
+  it). Stripes are 0.6 m wide (an odd count, coloured at both ends) and repeat on a valance along the awning's
+  front; the Trata's pergola is a striped canvas, pitched from under the sign to a lower front beam, with a deep
+  striped valance: legible at 25 m (screenshot `g3_trata_road`).
+- 2026-12-20 — **A distant backdrop from real elevation.** The land round the map out to about 6 km (the ridge to
+  the S/SE, the hills to the E and behind the town, Krios across the bay, Antiparos and the islets to the W) from
+  the same Copernicus GLO-30 tile as the map, every 64 m (`crop_dem.py` → `backdrop.png`, 23 kB, Terrarium; its
+  place in the manifest). One mesh, one draw call (`render/backdrop.ts`): colour by height and slope (terraced
+  green low down, scrub, grey-brown tops, ochre on steep low shore), fixed hill shading from the sun and the haze
+  of distance baked into vertex colours, so no lights, shadows or scene fog (whose far end, 2.4 km, would have
+  hidden it); not solid; cells under the map's own ground and the sea left out. The monastery of Agioi Anargyroi
+  (OpenStreetMap way 449402219, 1.4 km SE of the seafront; high confidence) is a few white blocks on its slope.
+  Lite mode takes every other row and column (about 11k triangles; 22k in full). Fetched after the first frame.
+  Ambient occlusion (GTAO) is clipped to the map's box: at kilometres the depth buffer is too coarse and it turned
+  the hills black. The camera's far plane went from 6 to 10 km. `?backdrop=0` leaves it out (measuring).
+- 2026-12-20 — **The home's street front, after the owner's photo H297.** The street front's items (arch, windows,
+  balconies, carport, downpipe) are projected onto the street wall: the hand-measured frame put them 0.2–0.4 m
+  inside it, which is why the arch did not show. The arched recess is drawn as its shaded inside, a lit jamb, the
+  dark red-brown door at the back and a marble step; balcony slabs are white and 0.22 m deep-edged with white bar
+  railings, white louvred doors and flat hoods, all in a new `Rail` material without baked AO (thin bars baked
+  nearly black, which read as grey cages); the cream awning over the owner's SE balcony has a front flap. The stub
+  next door has a white bar railing round its roof (`roof_edge: "Railing"` on its survey operation). The parasol
+  has wooden ribs and a valance, so seen level from the terrace it no longer reads as a thin floating band. The
+  footprint and rooftop structure were re-checked on Bing z19 and agree within about a metre (not moved). Open: the
+  balcony layout (H297 suggests one large balcony over the arch; the survey keeps the owner's three plus one).
+- 2026-12-20 — **Checked: the Norfolk pine shows in the far view** (from the marina breakwater, 250 m, with
+  `?near=1`: `g3_pine_far_crop`), and phones (Pixel 7 landscape, lite mode) load the new content with touch
+  working; the backdrop costs 2 draw calls (main and reflection) and about 25k triangles a frame there.
+  `?view=<yaw°>,<pitch>,<zoom>` (development) aims the camera for repeatable screenshots.
+- 2026-12-20 — **The home's street front, corrected by the owner** (after seeing the game, then on site;
+  replaces the 2026-12-12 reading of the photo and the H297 entry above where they differ). Three balconies
+  evenly spaced over the whole street wall (centres u -9.66, -5.89, -2.11 in the survey frame, 2.7 m wide,
+  margins and gaps 1.08 m), each with its own louvred door; the third (SE, the owner's) keeps the cream awning
+  and has a broken beige roller blind (persienne) hanging askew over its door: the "beige band" in the owner's
+  pictures (which balcony: assumed). Ground floor, left to right from the street: a wide window with an arched
+  top under the first balcony, a smaller plain window, the entrance under the middle balcony and one more
+  window under the third ("another window to the right": position assumed). The entrance is square, not
+  arched, and a real opening: Blender splits the street wall's ring at its edges and leaves that stretch of
+  wall out up to its top (a lintel closes the rest), then models the 1 m passage (plastered sides and ceiling,
+  a marble floor), three marble steps inside it and the door at its back, 0.51 m up (the core's footprint is
+  unchanged, so one cannot walk in yet). No garage door: the garage is next door. The surveyed `carport` (a
+  dark panel on the wall and a flat roof on posts standing out into the street) is gone; the outside space
+  is the footprint's notch at the SE end (the floor plan's 6.30 × 2.50 m notch), now under a light timber
+  pergola: the surveyed rectangle less the house, posts only where it does not rest on a wall, rafters across,
+  nothing beyond the building line. The master bedroom's balcony, drawn before as a dark loggia in the street
+  wall, is on the notch's side wall over the outside space (`on: "Side"`), where the plan has it. The client
+  puts no generic shutters on the walls the detail lists as `plain` (the street wall and the walls round the
+  notch). The roof parasol stays as it was (the owner confirmed it). Open for the owner: what is in the
+  outside space at ground level (`docs/spawn-area.md` §10).
+  `?player=0` (development) hides the player for screenshots of what stands behind them (`g4_*`).
 
 - 2026-12-20 — **Modelled people instead of the stand-in figure** (`docs/characters.md`). The gameplay being
   designed (`docs/gameplay.md`) is about recognising people, which capsule-and-sphere figures cannot carry. People
@@ -684,6 +763,8 @@ given anyway.
   imagery and the owner's photos (`docs/photo-reference.md`, the photo-derived reference index, descriptions
   only) before the next. Only after that the rest of Parikia, then Naoussa and Lefkes.
 - Open: the two smaller Norfolk Island pines of the 2015 photos (one perhaps by the post office arcade); the
-  east side of the marina's finger pier and the west quay of the fishing harbour (their boats do not fit the
-  terrain as mapped); the backdrop of the long flat-topped ridge with its monastery to the S/SE and the conical
-  hills to the E (beyond the map, seen from the roof terrace); the home's exact terrace and structure sizes.
+  home's exact terrace and structure sizes; what is in the outside space at the home's SE end, under the pergola;
+  the backdrop's scattered white houses (Krios, the lower slopes) and more landmarks (Christou tou Dasous, Panagia
+  Thapsana, Longovarda: `docs/photo-reference.md`); a finer backdrop near the map edge (64 m cells show as facets
+  on the hill behind the town); the other quays and moles of the bay as the map grows (survey them the same way:
+  `harbours.json` `quays`/`piers`); the Trata's real awning size and stripe width (from a photo, not guessed).

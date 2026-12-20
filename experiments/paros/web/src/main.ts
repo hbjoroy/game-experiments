@@ -8,6 +8,7 @@ import type { Pose } from "./render/character";
 import { createPerson, type Person } from "./render/people";
 import { choosePlayer, chosenPlayer, type PlayerChoice } from "./player";
 import { mountChooser } from "./chooser";
+import { backdropMesh } from "./render/backdrop";
 import { buildEnvironment } from "./render/environment";
 import { loadModels } from "./render/models";
 import { createPost, qualityFrom } from "./render/post";
@@ -15,12 +16,12 @@ import { buildTown, toThree } from "./render/town";
 import { createStreaming, DEFAULT_OPTIONS, type StreamStats, type StreamingOptions } from "./streaming";
 import type { Effect, Explore, GameEvent, Player, Vec2, View } from "./types";
 import init, { Game } from "./wasm/game";
-import { fetchBase, fetchManifest } from "./world";
+import { fetchBackdrop, fetchBase, fetchManifest } from "./world";
 
 declare global {
   interface Window {
     /** Development readout (`?stats`, or always under `vite dev`): what the device holds. */
-    __stream?: StreamStats & { readonly geometries: number; readonly textures: number; readonly drawn: number };
+    __stream?: StreamStats & { readonly geometries: number; readonly textures: number; readonly drawn: number; readonly calls: number };
     /** Development aid with `?stats`: send the core an event, e.g. `{ kind: "Teleport", x, y }`. */
     __send?: (event: GameEvent) => readonly Effect[];
   }
@@ -93,6 +94,13 @@ const main = async (): Promise<void> => {
   renderer.info.autoReset = !stats;
   container.appendChild(renderer.domElement);
   const rig = createCameraRig(world.spawn.facing);
+  // Development aid: ?view=<yaw°>,<pitch>,<zoom> aims the camera (yaw counter-clockwise from east,
+  // pitch in radians down from level, zoom as wheel steps out) for repeatable screenshots.
+  const view = params.get("view")?.split(",").map(Number) ?? [];
+  if (view.length >= 1 && view.every(Number.isFinite)) {
+    rig.look(rig.yaw() - THREE.MathUtils.degToRad(view[0] ?? 0), (view[1] ?? 0.32) - 0.32);
+    rig.zoom((view[2] ?? 0) * 0.12);
+  }
   const resize = (): void => {
     const { clientWidth: w, clientHeight: h } = container;
     renderer.setSize(w, h);
@@ -111,6 +119,13 @@ const main = async (): Promise<void> => {
   const town = buildTown(world, models, quality === "Lite");
   scene.add(town.group);
   const streaming = createStreaming(manifest, town, game, streamingOptions(params));
+  // The distant hills arrive when they arrive: nothing waits for them. (`?backdrop=0`, a development
+  // aid, leaves them out, to measure what they cost.)
+  const backdropInfo = params.get("backdrop") === "0" ? undefined : manifest.backdrop;
+  if (backdropInfo)
+    fetchBackdrop(backdropInfo)
+      .then((heights) => scene.add(backdropMesh(backdropInfo, heights, world.terrain, quality === "Lite")))
+      .catch((e: unknown) => console.warn("backdrop:", e));
 
   const chosen = chosenPlayer(params);
   const become = (choice: PlayerChoice): Person => {
@@ -121,6 +136,8 @@ const main = async (): Promise<void> => {
   };
   // Replaced when another character is picked on the title card.
   let player = become(chosen);
+  // Development aid: ?player=0 hides the player, for screenshots of what stands behind them.
+  const playerShown = params.get("player") !== "0";
   const locals: readonly Person[] = world.people.map((p) => {
     const c = createPerson(p.id, p.look);
     c.object.position.copy(toThree(p.pos[0], p.pos[1], town.ground(p.pos[0], p.pos[1])));
@@ -129,7 +146,11 @@ const main = async (): Promise<void> => {
     return c;
   });
 
-  const post = createPost(renderer, scene, rig.camera, quality);
+  const aoBox = new THREE.Box3(
+    new THREE.Vector3(world.bounds.min[0] - 50, -30, -(world.bounds.max[1] + 50)),
+    new THREE.Vector3(world.bounds.max[0] + 50, 400, -(world.bounds.min[1] - 50)),
+  );
+  const post = createPost(renderer, scene, rig.camera, quality, aoBox);
   const resizeAll = (): void => {
     resize();
     post.resize(container.clientWidth, container.clientHeight);
@@ -232,7 +253,7 @@ const main = async (): Promise<void> => {
         env.follow(townCentre);
         break;
       case "Exploring": {
-        player.object.visible = true;
+        player.object.visible = playerShown;
         const p = phase.player;
         streaming.update([p.pos[0], p.pos[1]], [], now);
         const prev = game.previous();
@@ -258,7 +279,7 @@ const main = async (): Promise<void> => {
     post.render();
     if (stats) {
       const { memory, render } = renderer.info;
-      window.__stream = { ...streaming.stats(), geometries: memory.geometries, textures: memory.textures, drawn: render.triangles };
+      window.__stream = { ...streaming.stats(), geometries: memory.geometries, textures: memory.textures, drawn: render.triangles, calls: render.calls };
     }
     requestAnimationFrame(frame);
   };
