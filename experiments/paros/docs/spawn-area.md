@@ -406,30 +406,74 @@ Read by the converter like spawn-area.json (`SURVEYS`); only `high` and `medium`
   "Araucaria"` (spawn-area.json t-lgr, the Norfolk Island pine at (357, 193.5)) takes `height` (21 m) and
   `trunk_radius` (0.35 m) instead and becomes a landmark (README 2026-12-12); no tree is planted within 3 m of it.
 * `details[]` (2026-12-12): a building described by hand, `{ref, building: id, confidence, frame: {origin, u, v},
-  storeys, roof_above_street, street_door[u,v], facade: {entrance: {at, width, height, depth, steps, rise},
-  windows[{at, width, height, sill, shutters, arched?}], balconies[{at, width, depth, floor, canopy?, awning?,
-  blind?, on?: "Side"}], pergola: {rect[u0,v0,u1,v1], height}, downpipe}, parapet: {height, thickness,
+  storeys, roof_above_street, street_door[u,v], facade: {veranda: {at, width, height, sill, depth, floor,
+  inner[u0,u1], laundry?}, entrance: {at, width, height, depth, steps, rise, landing?}, windows[{at, width,
+  height, sill, shutters?, on?: "Side"}], balconies[{at, width, depth, floor, canopy?, awning?, blind?, door?,
+  on?: "Side"}], lean_to: {rect[u0,v0,u1,v1], low, high}, downpipes[[u,v]...]}, parapet: {height, thickness,
   tiled_finish, bare_finish}, terrace: {split_u, bare_side, tiles, bare}, rooftop: [{rect[u0,v0,u1,v1], height,
-  kind}], openings: [{kind, at[u,v], faces: ±u|±v, width, height}], items: [{kind, at, turn?, on?, height?}]}`,
+  kind: Studio | Stair | Block}], openings: [{kind, at[u,v], faces: ±u|±v, width, height}], items: [{kind, at,
+  turn?, on?, height?, size?}]}`,
   all in the local frame (u along the street, v away from it, metres). The converter (`survey_details`) sets the
   building's top to the street height at the door plus `roof_above_street`, adds its `parts` (a parapet wall per
   footprint edge, the rooftop rooms, the chimneys) for the rules and its `detail` for Blender. One entry: the
   home, Αλκίμαχου 5 (OSM 1474966089), from the owner and `docs/photo-reference.md`.
-  The street front's items are projected onto the street wall (a balcony with `on: "Side"` onto the wall
-  nearest it); the entrance is a real opening (Blender leaves that stretch of wall out and models the passage,
-  its steps and the door at its back); the pergola is its rectangle less the house (so it stops at the
-  walls and the building line), with posts only where it does not rest on a wall; `plain` lists the
-  footprint edges that take no generic shutters (the street wall and the walls round the outside space).
-  **Owner's corrections, 2026-12-20** (after seeing the game, then on site): three balconies evenly spaced
-  across the whole street wall (u -9.66, -5.89, -2.11, 2.7 m wide, 1.08 m margins and gaps), the third the
-  owner's, with the cream awning and a broken beige roller blind (persienne) hanging askew over its door
-  (which balcony: assumed); on the ground floor, left to right from the street, a wide window with an
-  arched top (u -9.66, 1.6 m), a smaller plain window (u -7.75, 0.7 m), the entrance (u -5.89: square, 1.5 m
-  wide, 2.7 m high, 1 m deep, three steps up to the door, sill 0.51 m) and another window (u -2.11, 1.0 m;
-  "another window to the right", position assumed). No garage door (the garage is next door). The surveyed
-  `carport` stood out into the street; the outside space is the footprint's notch at the SE end (u 0.3 to
-  2.5, v 1.9 to 8.4), now under a light timber pergola (posts at u 2.45, v 1.9 and 5.1), with the master
-  bedroom's balcony on the notch's side wall above it (the floor plan's 1 x 2 m balcony in the notch).
+  The street front's items are projected onto the street wall (a window, balcony or downpipe with `on: "Side"`
+  onto the wall nearest it, any footprint edge over 1 m); the entrance and the veranda are real openings
+  (Blender cuts that stretch of wall out and models the passage with its steps, landing and door, or the arched
+  veranda with its floor, low wall, terrace door, shutters and the laundry line behind the wall, `inner` being
+  its extent along the street inside); a balcony's `door` shifts its door along the wall; the lean-to is its
+  rectangle less the house, sloping from `low` at the street to `high` at the back, with posts only where it
+  does not rest on a wall; `plain` lists the footprint edges that take no generic shutters (the street wall
+  and the walls round the outside space).
+  **Owner's corrections, 2026-12-20, first round** (after seeing the game, then on site): three balconies
+  evenly spaced across the whole street wall (u -9.66, -5.89, -2.11, 2.7 m wide, 1.08 m margins and gaps), the
+  third the owner's, with the cream awning and a broken beige roller blind (persienne) hanging askew over its
+  door (which balcony: assumed); no garage door (the garage is next door); the outside space is the
+  footprint's notch at the SE end, inside the building line (the surveyed `carport` stood out into the street).
+  **Second round, 2026-12-20**, with the owner's architect drawings (2026-12-20: first-floor plan of the
+  owner's apartment, roof plan, ground-floor outline; only dimensions are kept):
+  * Outline (`b-home-outline`, replaces OSM's within about 0.5 m), in the drawing frame s along the street wall
+    from its NW corner, d inwards: (0, 0), (12.45, 0), (12.45, 6.30), (14.89, 6.30), (14.89, 10.17),
+    (6.59, 10.17), (6.59, 9.14), (0, 9.14). Street wall 5.54 + 1.29 + 5.62 m; the notch (outside space) 2.44 m
+    along the street x 6.30 m deep; the master bedroom wing 3.87 m deep, its back wall 8.30 m, reaching 2.44 m
+    past the main SE wall.
+  * Ground floor, left to right from the street: an open arch (u -9.66, 1.6 m wide, crown 2.6 m, low wall
+    0.8 m) into a recessed mini-veranda 1 m deep (floor 0.45 m) with a glazed terrace door and shutters at its
+    back and a small laundry space with a clothes line "behind the wall" to the NW; the smaller window (u -7.75,
+    kept); the entrance (u -5.89, square, 1.5 m wide, 2.7 m high, 1.5 m deep: two steps of 0.17 m, then a
+    0.5 m landing at the hall floor (0.51 m) before the door); two shuttered windows, the bigger first
+    (u -3.95, 0.9 x 1.35 m; u -1.6, 0.7 x 1.15 m; which is bigger and the sizes assumed).
+  * First floor: balconies 1 and 2 as before; the owner's living-room window (u -4.0, 0.9 x 1.1 m) close to
+    balcony 2's door; balcony 3 (kitchen) with a small window SE of its door (u -1.3, 0.55 x 0.85 m; side
+    assumed). The master bedroom's balcony (2.0 x 1.15 m, canopy) is on the wing's street-facing wall in the
+    notch (facing SW, set back 6.3 m), its door into the bedroom; the WC's small window (0.5 x 0.5 m, sill
+    5.0 m) high on the notch's side wall, partly over that balcony.
+  * Outside space: a low lean-to (sheet roof 2.35 m at the street end to 2.75 m at the back, dark fascia,
+    timber rafters and posts) instead of the pergola, inside the building line. Downpipes at the SE street
+    corner and in the notch.
+  * Roof (roof plan): the studio smaller, s 6.0-9.29, d 5.1-9.95 (about 3.3 x 4.9 m, with the WC); the stair
+    head s 4.48-6.0, d 5.1-9.14; the boiler room s 9.29-10.93, d 6.65-8.82 (1.6 x 2.2 m, door to the SE);
+    terrace split (tiles SE, screed NW) at s 4.48. Between the boiler room and the notch parapet a walkway about
+    1.3 m wide leads to the terrace over the master bedroom (core test
+    `the_home_terrace_reaches_the_roof_over_the_master_bedroom`).
+  * Furniture on the owner's part: an oval teak table 1.8 x 1.0 x 0.74 m with six chairs turned to it under
+    the parasol (octagonal, 3 m, weighted base), two loungers apart by the SE parapet facing NW, six terracotta
+    pots of different sizes with plants (one small tree on the wing roof).
+
+  **First-floor layout of the owner's apartment** (from the architect's plan; for the interior, where the
+  game is to start in bed in the master bedroom; not modelled yet). Dimensions approximate, s/d as above:
+  | Room | Where | Size (m) |
+  |---|---|---|
+  | Master bedroom | SE: the wing plus the space behind the WC, double doors on the wing's street-facing wall to the notch balcony | about 3.5 (from the back wall) x 3.8 (along the street) |
+  | Second bedroom | NW of the master bedroom, along the back wall | about 3.5 x 3.9 |
+  | Wardrobes | between the two bedrooms | - |
+  | Bedroom wing | both bedrooms along the back wall | 3.70 deep x 8.30 |
+  | WC / bathroom | next to the notch, window SE into the notch about 5.4 m from the street | about 1.6 x 2.6 |
+  | Kitchen | SE street corner, door to balcony 3 and a small window | about 2.3 (along the street) x 4.1 |
+  | Living room | NW of the kitchen, window on the street close to balcony 2 | about 3.5 x 4.3 |
+  | Hall (entrance) | middle, from the stair | - |
+  | Stair | NW end of the apartment, dog-leg with winders | bay about 3 deep |
+  Plan dimension marks: 3.70, 6.30, 2.50, 5.65, 8.30.
 
 ### `harbours.json` (`schema: "harbours/1"`, 2026-12-12, surveyed lines 2026-12-20)
 
@@ -482,5 +526,7 @@ height, confidence, note}`. See the README's Businesses section for licences.
 | (395, 284) quay with two parasols | Is there a small kiosk building? |
 | (422, -48) ML 9000000000336 and (40, 53) ML 9000000001616 | Roof or terrace? (and a 16 m² dark object) |
 | x > 577 | The map ends 182 m east of the home. Extend it east? |
-| (399.5, 168.5) the home's SE end, under the pergola | What is in the outside space at ground level (paving, plants, a door into the house, a wall to the neighbour's yard)? And is the master bedroom's balcony on the side wall over it, as the floor plan suggests? |
+| (399.5, 168.5) the home's SE end, under the lean-to | What is in the outside space at ground level (paving, plants, a door into the house, a wall to the neighbour's yard)? Is the lean-to's height and slope right? |
+| (389.8, 174.2) the home's arched veranda | Its floor and low-wall heights, and how far the laundry space runs behind the wall? |
+| (394.7, 169.4) the home's ground-floor windows right of the door and the kitchen window | Exact sizes, and is the first the bigger? Is the kitchen window SE of the balcony door? |
 

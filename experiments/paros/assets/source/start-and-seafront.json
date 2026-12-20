@@ -73,6 +73,47 @@
    "storeys": 1,
    "confidence": "medium",
    "note": "The block behind the home (OSM 1474966090). The owner's photos from the roof terrace (2015-2019) show the neighbours to the NE about one storey lower than the home's roof, with clothes lines on their flat roofs; one storey here."
+  },
+  {
+   "ref": "b-home-outline",
+   "op": "replace",
+   "id": 1474966089,
+   "footprint": [
+    [
+     388.03,
+     175.86
+    ],
+    [
+     396.63,
+     166.85
+    ],
+    [
+     401.18,
+     171.2
+    ],
+    [
+     402.86,
+     169.43
+    ],
+    [
+     405.67,
+     172.11
+    ],
+    [
+     399.94,
+     178.12
+    ],
+    [
+     399.19,
+     177.41
+    ],
+    [
+     394.64,
+     182.17
+    ]
+   ],
+   "confidence": "medium",
+   "note": "The home (OSM 1474966089) outlined from the owner's architect drawings (2026-12-20; dimensions only): the street wall 5.54 + 1.29 + 5.62 = 12.45 m, kept where OSM has it; at the SE end the outside space 6.33 m in from the street and 2.44 m wide; the master bedroom wing behind it, 3.87 m deep, its SE wall 2.44 m beyond the main SE wall; the back wall 8.30 m from that wing, a 1.03 m step, then 6.69 m to the NW end, which is 9.14 m deep. OSM's outline was within about 0.5 m of it."
   }
  ],
  "yards": {
@@ -10517,7 +10558,7 @@
    "ref": "home-alkimachou-5",
    "building": 1474966089,
    "confidence": "medium",
-   "note": "The owner's home, Αλκίμαχου 5 (OSM 1474966089). Sources, in order of weight: the owner (2026-12-12: two storeys, front door on the street, a roof terrace round a rooftop structure with a studio and the stair exit, two thirds tiled, the seaward third bare); the owner's photos 2014-2019 (photo-reference index, descriptions only: pale cream 40 cm tiles in a straight grid, not terracotta; the bare NW third grey-beige screed with a dark bitumen upturn; a solid 1.0 m x 0.2 m parapet, smooth white by the tiles, rough beige by the screed; the structure along the NE (back) edge, about 6 x 3.2 x 2.7 m with a lower 2 m block at its SE end; no solar heater, no water tank, no pergola; a teak oval table, reclining chairs, a square cream parasol, terracotta pots; an arched door recess and a first-floor balcony on the street front; terrace about 6.5 m above the street); aerial imagery (beige terrace, greyer rear rectangle). The roof is reached in the game by the free-run climb (the stair is inside). Street front (owner's corrections 2026-12-20, after seeing the game and checking on site; they replace the 2026-12-12 reading of the photo): the street wall runs the whole front, from the NW corner to the SE corner (footprint, about u -12.1 to 0.3), with three cantilevered balconies about 2.7 x 1 m evenly spaced across it (equal margins and gaps, about 1.08 m), each with its own louvred door, white bar railing and small flat canopy; the third (SE, right seen from the street) is the owner's, with the cream fabric awning and a broken beige roller blind (persienne) hanging askew over its door (which balcony has the blind is assumed). Ground floor, left to right seen from the street: a fairly wide window with an arched top (under the first balcony), a smaller plain window, the entrance (under the middle balcony: a square opening, not arched, about 1 m deep, three steps up inside it to the door at its back, sill about 0.5 m above the street), and one more window (under the third balcony; the owner said 'another window to the right', its position is assumed). No garage door: the garage is next door. At the SE end the footprint's notch (about 2.3 x 6.5 m, the floor plan's 6.30 x 2.50 m notch) is the outside space; a light timber pergola covers it, inside the building line, nothing in the street; the master bedroom's balcony (the plan's 1 x 2 m) is on the notch's side wall over it. Open: what exactly is in the outside space at ground level. A downpipe at the SE corner. The NW side is a narrow passage with a sheer drop: no stair. The bare third of the terrace has always been bare; the tiles were laid in 2015.",
+   "note": "The owner's home, Αλκίμαχου 5 (OSM 1474966089). Sources, in order of weight: the owner (2026-12-12: two storeys, front door on the street, a roof terrace round a rooftop structure with a studio and the stair exit, two thirds tiled, the seaward third bare); the owner's photos 2014-2019 (photo-reference index, descriptions only: pale cream 40 cm tiles in a straight grid, not terracotta; the bare NW third grey-beige screed with a dark bitumen upturn; a solid 1.0 m x 0.2 m parapet, smooth white by the tiles, rough beige by the screed; the structure along the NE (back) edge, about 6 x 3.2 x 2.7 m with a lower 2 m block at its SE end; no solar heater, no water tank, no pergola; a teak oval table, reclining chairs, a square cream parasol, terracotta pots; an arched door recess and a first-floor balcony on the street front; terrace about 6.5 m above the street); aerial imagery (beige terrace, greyer rear rectangle). The roof is reached in the game by the free-run climb (the stair is inside). Street front and outline (owner's corrections 2026-12-20, two rounds after seeing the game and checking on site, and the owner's architect drawings (2026-12-20): first-floor plan, roof plan, ground-floor outline; they replace the 2026-12-12 reading of the photo). Outline from the drawings (b-home-outline): street wall 12.45 m, depth 9.14 m at the NW end, the SE end's notch 2.44 m along the street x 6.30 m deep is the outside space, behind it the master bedroom wing 3.87 m deep reaching 2.44 m past the main SE wall. First floor: three cantilevered balconies about 2.7 x 1 m evenly spaced across the street wall (u -9.66, -5.89, -2.11), each with louvred door, white bar railing and small flat canopy; the third is the owner's (kitchen; cream awning, broken beige roller blind askew over its door) with a small kitchen window SE of its door; the owner's living-room window on the street between balconies 2 and 3, close to balcony 2's door. Ground floor, left to right from the street: an open arch (1.6 m wide, crown 2.6 m) into a recessed mini-veranda about 1 m deep with a glazed terrace door and shutters at its back and a laundry line running on behind the wall to the NW; a smaller plain window; the entrance (square, 1.5 m wide, 1.5 m deep, two steps then a 0.5 m landing at hall-floor level before the door); two shuttered windows, the first the bigger. No garage door (the garage is next door). The outside space in the notch is under a low lean-to (sheet roof 2.35 m at the street end to 2.75 m at the back, timber posts and rafters, inside the building line). The master bedroom's balcony (2.0 x 1.15 m) is on the wing's street-facing wall in the notch, its door into the bedroom; the WC's small high window is on the notch's side wall, partly over that balcony. Roof: the studio is smaller (about 3.3 x 4.7 m), the stair head beside it, the boiler room (1.6 x 2.2 m, door to the SE) at the studio's SE end, leaving a walkway about 1.3 m wide to the terrace over the master bedroom. Furniture on the owner's (SE) part: an oval teak table with six chairs under the parasol, two loungers apart facing NW, terracotta pots with plants. Assumed: veranda floor 0.45 m and its low wall 0.8 m; which right-hand window is bigger; the window sizes; the WC window's height. Open: what exactly is in the outside space at ground level. Downpipes at the SE street corner and in the notch. The NW side is a narrow passage with a sheer drop: no stair. The bare third of the terrace has always been bare; the tiles were laid in 2015.",
    "frame": {
     "origin": [
      395.18,
@@ -10540,6 +10581,22 @@
     2.0
    ],
    "facade": {
+    "veranda": {
+     "at": [
+      -9.66,
+      2.2
+     ],
+     "width": 1.6,
+     "height": 2.6,
+     "sill": 0.8,
+     "depth": 1.0,
+     "floor": 0.45,
+     "inner": [
+      -11.6,
+      -8.7
+     ],
+     "laundry": true
+    },
     "entrance": {
      "at": [
       -5.89,
@@ -10547,23 +10604,13 @@
      ],
      "width": 1.5,
      "height": 2.7,
-     "depth": 1.0,
-     "steps": 3,
+     "depth": 1.5,
+     "steps": 2,
      "rise": 0.17,
+     "landing": 0.5,
      "door": "DarkWood"
     },
     "windows": [
-     {
-      "at": [
-       -9.66,
-       2.2
-      ],
-      "width": 1.6,
-      "height": 1.7,
-      "sill": 0.9,
-      "arched": true,
-      "shutters": "Blue"
-     },
      {
       "at": [
        -7.75,
@@ -10576,13 +10623,53 @@
      },
      {
       "at": [
-       -2.11,
+       -3.95,
        2.2
       ],
-      "width": 1.0,
-      "height": 1.2,
-      "sill": 1.0,
+      "width": 0.9,
+      "height": 1.35,
+      "sill": 0.8,
       "shutters": "Blue"
+     },
+     {
+      "at": [
+       -1.6,
+       2.2
+      ],
+      "width": 0.7,
+      "height": 1.15,
+      "sill": 0.9,
+      "shutters": "Blue"
+     },
+     {
+      "at": [
+       -4.0,
+       2.2
+      ],
+      "width": 0.9,
+      "height": 1.1,
+      "sill": 4.2,
+      "shutters": "Blue"
+     },
+     {
+      "at": [
+       -1.3,
+       2.2
+      ],
+      "width": 0.55,
+      "height": 0.85,
+      "sill": 4.35,
+      "shutters": "Blue"
+     },
+     {
+      "at": [
+       0.57,
+       7.16
+      ],
+      "on": "Side",
+      "width": 0.5,
+      "height": 0.5,
+      "sill": 5.0
      }
     ],
     "balconies": [
@@ -10616,31 +10703,41 @@
       "floor": 3.2,
       "canopy": true,
       "awning": "Cream",
-      "blind": "Broken"
+      "blind": "Broken",
+      "door": -0.4
      },
      {
       "at": [
-       0.5,
-       5.1
+       1.65,
+       7.97
       ],
       "on": "Side",
       "width": 2.0,
-      "depth": 1.0,
-      "floor": 3.2
+      "depth": 1.15,
+      "floor": 3.2,
+      "canopy": true,
+      "door": -0.35
      }
     ],
-    "pergola": {
+    "lean_to": {
      "rect": [
       -1.0,
-      1.9,
-      2.45,
-      9.5
+      1.85,
+      2.87,
+      9.0
      ],
-     "height": 2.5
+     "low": 2.35,
+     "high": 2.75
     },
-    "downpipe": [
-     0.25,
-     2.2
+    "downpipes": [
+     [
+      0.25,
+      2.2
+     ],
+     [
+      0.54,
+      6.51
+     ]
     ]
    },
    "parapet": {
@@ -10650,7 +10747,7 @@
     "bare_finish": "Render"
    },
    "terrace": {
-    "split_u": -8.3,
+    "split_u": -7.41,
     "bare_side": "-u",
     "tiles": "PaleTile",
     "bare": "Screed"
@@ -10658,22 +10755,32 @@
    "rooftop": [
     {
      "rect": [
-      -8.3,
-      8.2,
-      -2.3,
-      11.4
+      -5.89,
+      7.07,
+      -2.41,
+      11.79
      ],
      "height": 2.7,
      "kind": "Studio"
     },
     {
      "rect": [
-      -2.3,
-      8.6,
-      0.2,
-      12.2
+      -7.41,
+      7.14,
+      -5.73,
+      10.92
      ],
-     "height": 2.0,
+     "height": 2.7,
+     "kind": "Stair"
+    },
+    {
+     "rect": [
+      -2.54,
+      8.49,
+      -0.81,
+      10.59
+     ],
+     "height": 2.1,
      "kind": "Block"
     }
    ],
@@ -10681,8 +10788,18 @@
     {
      "kind": "Door",
      "at": [
-      -7.6,
-      8.2
+      -6.64,
+      7.1
+     ],
+     "faces": "-v",
+     "width": 0.8,
+     "height": 2.1
+    },
+    {
+     "kind": "Door",
+     "at": [
+      -3.34,
+      6.97
      ],
      "faces": "-v",
      "width": 0.8,
@@ -10691,21 +10808,31 @@
     {
      "kind": "Window",
      "at": [
-      -4.3,
-      8.2
+      -4.79,
+      7.03
      ],
      "faces": "-v",
      "width": 1.0,
      "height": 1.1,
      "shutters": "Blue"
+    },
+    {
+     "kind": "Door",
+     "at": [
+      -0.86,
+      9.52
+     ],
+     "faces": "+u",
+     "width": 0.7,
+     "height": 1.8
     }
    ],
    "items": [
     {
      "kind": "Chimney",
      "at": [
-      -2.7,
-      10.6
+      -3.13,
+      10.97
      ],
      "on": "Studio",
      "height": 1.4
@@ -10722,8 +10849,8 @@
     {
      "kind": "Antenna",
      "at": [
-      -6.6,
-      10.4
+      -4.74,
+      10.83
      ],
      "on": "Studio",
      "height": 2.5
@@ -10731,8 +10858,8 @@
     {
      "kind": "Antenna",
      "at": [
-      -4.6,
-      9.4
+      -3.94,
+      8.3
      ],
      "on": "Studio",
      "height": 2.0
@@ -10740,98 +10867,160 @@
     {
      "kind": "AirCon",
      "at": [
-      -8.75,
-      9.8
+      -7.86,
+      10.26
      ],
      "turn": 0.0
     },
     {
      "kind": "Lamp",
      "at": [
-      -7.9,
-      8.15
+      -5.94,
+      7.03
      ],
      "z": 2.3
     },
     {
      "kind": "Lamp",
      "at": [
-      -2.7,
-      8.15
+      -4.04,
+      6.95
      ],
      "z": 2.3
     },
     {
      "kind": "Table",
      "at": [
-      -4.6,
-      5.2
+      -3.08,
+      4.86
      ],
-     "turn": 0.0
+     "turn": 0.04
+    },
+    {
+     "kind": "Parasol",
+     "at": [
+      -3.08,
+      4.86
+     ],
+     "turn": 0.3
+    },
+    {
+     "kind": "Chair",
+     "at": [
+      -3.53,
+      4.01
+     ],
+     "turn": 1.62
+    },
+    {
+     "kind": "Chair",
+     "at": [
+      -2.58,
+      4.06
+     ],
+     "turn": 1.5
+    },
+    {
+     "kind": "Chair",
+     "at": [
+      -3.63,
+      5.76
+     ],
+     "turn": -1.55
+    },
+    {
+     "kind": "Chair",
+     "at": [
+      -2.53,
+      5.68
+     ],
+     "turn": -1.7
+    },
+    {
+     "kind": "Chair",
+     "at": [
+      -4.33,
+      4.91
+     ],
+     "turn": 0.08
+    },
+    {
+     "kind": "Chair",
+     "at": [
+      -1.78,
+      5.16
+     ],
+     "turn": 2.75
     },
     {
      "kind": "Lounger",
      "at": [
-      -6.2,
-      5.2
-     ],
-     "turn": 0.0
-    },
-    {
-     "kind": "Lounger",
-     "at": [
-      -3.0,
-      5.2
+      -0.7,
+      2.91
      ],
      "turn": 3.1416
     },
     {
      "kind": "Lounger",
      "at": [
-      -4.6,
-      4.0
+      -0.74,
+      4.51
      ],
-     "turn": 1.5708
-    },
-    {
-     "kind": "Lounger",
-     "at": [
-      -4.6,
-      6.4
-     ],
-     "turn": -1.5708
-    },
-    {
-     "kind": "Parasol",
-     "at": [
-      -1.2,
-      5.0
-     ],
-     "turn": 0.0
+     "turn": 3.06
     },
     {
      "kind": "Pot",
      "at": [
-      -1.6,
-      7.9
+      -2.43,
+      7.18
      ],
-     "turn": 0.0
+     "turn": 0.0,
+     "size": 1.0
     },
     {
      "kind": "Pot",
      "at": [
-      -0.8,
-      7.6
+      -2.31,
+      7.83
      ],
-     "turn": 0.0
+     "turn": 0.7,
+     "size": 0.7
     },
     {
      "kind": "Pot",
      "at": [
-      0.0,
-      8.0
+      2.84,
+      11.43
      ],
-     "turn": 0.0
+     "turn": 0.2,
+     "size": 1.15
+    },
+    {
+     "kind": "Pot",
+     "at": [
+      2.77,
+      8.33
+     ],
+     "turn": 1.1,
+     "size": 0.85
+    },
+    {
+     "kind": "Pot",
+     "at": [
+      0.02,
+      2.13
+     ],
+     "turn": 0.4,
+     "size": 0.9
+    },
+    {
+     "kind": "Pot",
+     "at": [
+      -4.78,
+      2.33
+     ],
+     "turn": 2.0,
+     "size": 0.75
     }
    ]
   }

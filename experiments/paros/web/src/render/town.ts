@@ -364,6 +364,9 @@ export const buildTown = (world: BaseData, models: Models, lite: boolean): Town 
     // The home's broken beige roller blind, hanging askew over the owner's balcony door.
     // (no baked AO: it sits between the door, the hood and the awning, which baked it nearly brown)
     Blind: new THREE.MeshStandardMaterial({ color: 0xd9c49b, roughness: 0.85, side: THREE.DoubleSide }),
+    // The lean-to's corrugated sheet roof over the outside space at the home's SE end (no baked AO:
+    // a big face with its few vertices against the walls baked nearly black).
+    Sheet: new THREE.MeshStandardMaterial({ color: 0x8d8780, roughness: 0.6, metalness: 0.35 }),
   };
   const propMaterials: Readonly<Record<string, THREE.Material>> = {
     Trim: new THREE.MeshStandardMaterial({ color: 0xf3f1ea, roughness: 0.85 }),

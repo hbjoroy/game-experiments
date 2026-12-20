@@ -73,6 +73,8 @@ MATERIALS += ["Tile", "Screed", "Render", "Wood", "Paint", "Fabric", "Terracotta
 MATERIALS += ["Rail", "Shade", "DoorWood"]
 # The home's broken roller blind (a beige exterior persienne hanging askew over a balcony door).
 MATERIALS += ["Blind"]
+# The corrugated sheet roof of the lean-to over the outside space at the home's SE end.
+MATERIALS += ["Sheet"]
 SLOT = {name: i for i, name in enumerate(MATERIALS)}
 SHUTTER_COUNT = 6
 
@@ -212,22 +214,34 @@ def occlusion(buildings: list, height):
 # --- houses ----------------------------------------------------------------------------------
 
 
-def entrance_of(b: dict):
-    """The home's entrance opening (survey `detail`), or None."""
-    return next((o for o in b.get("detail", {}).get("openings", []) if o["kind"] == "Entrance"), None)
+CUT_KINDS = ("Entrance", "Veranda")
 
 
-def with_entrance(fp: list, o) -> tuple:
-    """The footprint with the entrance's two edges inserted on its wall (the outline is unchanged),
-    so the opening is one wall segment of its own; and those two points (or None)."""
-    if o is None:
-        return fp, None
+def cuts_of(b: dict) -> list:
+    """The home's openings that go through its street wall (survey `detail`): the entrance and the
+    arched opening onto the ground-floor veranda."""
+    return [o for o in b.get("detail", {}).get("openings", []) if o["kind"] in CUT_KINDS]
+
+
+def opening_ends(o: dict) -> tuple:
     ox, oy = math.cos(o["facing"]), math.sin(o["facing"])
     ux, uy = -oy, ox  # along the wall, in the CCW footprint's direction
     (px, py), r = o["pos"], o["width"] / 2
-    ends = ((px - ux * r, py - uy * r), (px + ux * r, py + uy * r))
-    edge = min(range(len(fp)), key=lambda i: point_segment(o["pos"], fp[i], fp[(i + 1) % len(fp)]))
-    return fp[: edge + 1] + list(ends) + fp[edge + 1 :], ends
+    return ((px - ux * r, py - uy * r), (px + ux * r, py + uy * r))
+
+
+def with_cuts(fp: list, cuts: list) -> list:
+    """The footprint with each opening's two edges inserted on its wall (the outline is unchanged),
+    so every opening is one wall segment of its own."""
+    def edge_of(o) -> int:
+        return min(range(len(fp)), key=lambda i: point_segment(o["pos"], fp[i], fp[(i + 1) % len(fp)]))
+
+    def along(i: int, q) -> float:
+        a, c = fp[i], fp[(i + 1) % len(fp)]
+        return (q[0] - a[0]) * (c[0] - a[0]) + (q[1] - a[1]) * (c[1] - a[1])
+
+    inserts = {i: sorted((q for o in cuts if edge_of(o) == i for q in opening_ends(o)), key=lambda q: along(i, q)) for i in range(len(fp))}
+    return [q for i, a in enumerate(fp) for q in [a] + inserts[i]]
 
 
 def point_segment(q, a, c) -> float:
@@ -238,8 +252,8 @@ def point_segment(q, a, c) -> float:
 
 def add_body(bm: bmesh.types.BMesh, b: dict, height, hidden) -> tuple:
     """Adds one house body; returns (wall quads kept, wall quads culled as hidden)."""
-    entrance = entrance_of(b)
-    fp, ends = with_entrance([tuple(p) for p in b["footprint"]], entrance)
+    cuts = cuts_of(b)
+    fp = with_cuts([tuple(p) for p in b["footprint"]], cuts)
     ring = densify(fp)
     base, top = b["base"], b["top"]
     stone = b["kind"] == "Castle"
@@ -260,15 +274,18 @@ def add_body(bm: bmesh.types.BMesh, b: dict, height, hidden) -> tuple:
         for i, j, k in quads
         if hidden(b, ring[i][0], ring[j][0], min(columns[i][k].co.z, columns[j][k].co.z), max(columns[i][k + 1].co.z, columns[j][k + 1].co.z), True)
     }
-    # The entrance: no wall where its opening is, a lintel from its top up to the next level; its
-    # inside is drawn by add_detail.
-    door_seg = next((i for i in range(n) if ends and math.dist(ring[i][0], ends[0]) < 0.01 and math.dist(ring[(i + 1) % n][0], ends[1]) < 0.01), None)
-    opening_top = entrance["z"] + entrance["height"] if entrance else 0.0
-    cut = {(i, j, k) for i, j, k in quads if i == door_seg and min(columns[i][k].co.z, columns[j][k].co.z) < opening_top - EPS}
-    if door_seg is not None:
-        i, j = door_seg, (door_seg + 1) % n
-        k = max(k for _, _, k in cut) + 1
-        lo = [bm.verts.new((*ring[q][0], opening_top)) for q in (i, j)]
+    # The openings through the street wall: no wall there up to each one's top, a lintel from its
+    # top up to the next level; their insides are drawn by add_detail.
+    def segment_of(o) -> int:
+        e0, e1 = opening_ends(o)
+        return next(i for i in range(n) if math.dist(ring[i][0], e0) < 0.01 and math.dist(ring[(i + 1) % n][0], e1) < 0.01)
+
+    tops = {segment_of(o): o["z"] + o["height"] for o in cuts}
+    cut = {(i, j, k) for i, j, k in quads if i in tops and min(columns[i][k].co.z, columns[j][k].co.z) < tops[i] - EPS}
+    for i, top in tops.items():
+        j = (i + 1) % n
+        k = max(kk for ii, _, kk in cut if ii == i) + 1
+        lo = [bm.verts.new((*ring[q][0], top)) for q in (i, j)]
         bm.faces.new((lo[0], lo[1], columns[j][k], columns[i][k])).material_index = SLOT["Plaster"]
     for i, j, k in quads:
         if (i, j, k) in culled or (i, j, k) in cut:
@@ -381,7 +398,8 @@ def oriented_face(bm: bmesh.types.BMesh, f: Matrix, pts: list, toward: tuple, sl
 def add_entrance(bm: bmesh.types.BMesh, f: Matrix, o: dict, bottom: float) -> None:
     """The home's entrance (owner, on site 2026-12-20): a square opening in the street wall (add_body
     leaves the hole), a passage `depth` deep with plastered sides and ceiling, `steps` marble steps
-    up to the dark red-brown door at its back. Frame f: x along the wall, y out, z up from the street."""
+    and then a landing `landing` deep at the hallway's floor in front of the dark red-brown door at
+    its back. Frame f: x along the wall, y out, z up from the street."""
     w, h, d = o["width"], o["height"], o["depth"]
     x0, x1 = -w / 2, w / 2
     plaster = SLOT["Plaster"]
@@ -392,16 +410,17 @@ def add_entrance(bm: bmesh.types.BMesh, f: Matrix, o: dict, bottom: float) -> No
     # the passage floor at street level, and its front down to the wall's foot
     oriented_face(bm, f, [(x0, 0, 0.02), (x1, 0, 0.02), (x1, -d, 0.02), (x0, -d, 0.02)], (0, 0, 1), SLOT["Marble"])
     oriented_face(bm, f, [(x0, 0, bottom), (x1, 0, bottom), (x1, 0, 0.02), (x0, 0, 0.02)], (0, 1, 0), SLOT["PlasterBase"])
-    # the steps: the first riser a hand's width in, a landing in front of the door
-    n, rise = o["steps"], o["rise"]
-    tread = (d - 0.1 - 0.3) / max(1, n - 1)
-    for k in range(n):
-        # a rendered riser under a marble tread with a small nosing
-        y_front = -0.1 - k * tread
+    # the steps (the first riser a little way in), then the landing: each a rendered riser under a
+    # marble tread with a small nosing, reaching to the back
+    n, rise, landing = o["steps"], o["rise"], o["landing"]
+    lead = 0.15
+    tread = (d - lead - landing) / max(1, n)
+    for k in range(n + 1):
+        y_front = -lead - k * tread
         top = (k + 1) * rise
         box(bm, f @ Matrix.Translation((0, (y_front - d) / 2, (top - 0.04) / 2)), (w - 0.002, -d - y_front, top - 0.04), SLOT["PlasterBase"])
         box(bm, f @ Matrix.Translation((0, (y_front + 0.03 - d) / 2, top - 0.02)), (w - 0.004, -d - y_front + 0.03, 0.04), SLOT["Marble"])
-    sill = n * rise
+    sill = (n + 1) * rise
     dw, dh = min(1.0, w - 0.3), min(2.15, h - sill - 0.08)
     box(bm, f @ Matrix.Translation((0, -d + 0.02, sill + dh / 2)), (dw + 0.12, 0.04, dh + 0.06), SLOT["Reveal"])
     box(bm, f @ Matrix.Translation((0, -d + 0.04, sill + dh / 2)), (dw, 0.04, dh), SLOT["DoorWood"])
@@ -411,37 +430,209 @@ def add_entrance(bm: bmesh.types.BMesh, f: Matrix, o: dict, bottom: float) -> No
     box(bm, f @ Matrix.Translation((0, -d / 2, h - 0.06)), (0.16, 0.16, 0.1), SLOT["Trim"])
 
 
-def add_pergola(bm: bmesh.types.BMesh, pg: dict) -> None:
-    """A light timber pergola over the outside space at the home's SE end (owner, 2026-12-20):
-    beams round it (resting on the house walls where it meets them), posts where it does not,
-    rafters across. Inside the building line: nothing stands in the street."""
-    z = pg["z"] + pg["height"]
-    ring = [tuple(q) for q in pg["ring"]]
-    cx, cy = centroid(ring)
+WALL_THICKNESS = 0.25
 
-    def beam(a, c, zc: float, size: tuple) -> None:
-        n = math.dist(a, c)
-        m = Matrix.Translation(((a[0] + c[0]) / 2, (a[1] + c[1]) / 2, zc)) @ Matrix.Rotation(math.atan2(c[1] - a[1], c[0] - a[0]), 4, "Z")
-        box(bm, m, (n + size[0], size[1], size[2]), SLOT["Wood"])
 
-    def pull(q, k: float) -> tuple:
-        return (q[0] + (cx - q[0]) * k, q[1] + (cy - q[1]) * k)
+def arc(r: float, spring: float, a0: float, a1: float, n: int) -> list:
+    """Points (x, z) on a round arch of radius r springing at `spring`, from angle a0 to a1."""
+    return [(r * math.cos(a0 + (a1 - a0) * k / n), spring + r * math.sin(a0 + (a1 - a0) * k / n)) for k in range(n + 1)]
 
-    inset = [pull(q, 0.04) for q in ring]
-    for a, c in zip(inset, inset[1:] + inset[:1]):
-        beam(a, c, z - 0.08, (0.1, 0.12, 0.16))
-    for q in pg["posts"]:
-        px, py = pull(q, 0.04)
-        box(bm, Matrix.Translation((px, py, pg["z"] + (pg["height"] - 0.28) / 2)), (0.12, 0.12, pg["height"] + 0.12), SLOT["Wood"])
-    for a, c in pg["rafters"]:
-        beam(a, c, z + 0.04, (-0.05, 0.06, 0.08))
+
+def add_veranda(bm: bmesh.types.BMesh, f: Matrix, o: dict, bottom: float) -> None:
+    """The arched opening onto the ground-floor veranda (owner, 2026-12-20): an open round-headed
+    arch over a low wall, the veranda `depth` deep behind the street wall with its floor raised, a
+    glazed terrace door at its back, and a part hidden behind the wall to one side, where the
+    washing hangs. add_body leaves the hole up to the arch's crown. Frame f: x along the wall (-u),
+    y out, z up from the street."""
+    w, h, d, sill, fl = o["width"], o["height"], o["depth"], o["sill"], o["floor"]
+    r = w / 2
+    spring = h - r
+    t = WALL_THICKNESS
+    ceil = h + 0.25
+    xi0, xi1 = -o["inner"][1], -o["inner"][0]  # the frame's x runs along -u
+    plaster = SLOT["Plaster"]
+    for y, toward in ((0.0, 1), (-t, -1)):
+        # the spandrels each side of the arch, in both faces of the wall
+        for sgn in (-1, 1):
+            pts = arc(r, spring, 0.0, math.pi / 2, 8) if sgn > 0 else arc(r, spring, math.pi / 2, math.pi, 8)
+            corner = [(sgn * r, h)]
+            oriented_face(bm, f, [(x, y, z) for x, z in pts + corner], (0, toward, 0), plaster)
+    # the wall's inside face round the opening, seen from the veranda
+    oriented_face(bm, f, [(xi0, -t, fl), (-r, -t, fl), (-r, -t, ceil), (xi0, -t, ceil)], (0, -1, 0), plaster)
+    oriented_face(bm, f, [(r, -t, fl), (xi1, -t, fl), (xi1, -t, ceil), (r, -t, ceil)], (0, -1, 0), plaster)
+    oriented_face(bm, f, [(-r, -t, h), (r, -t, h), (r, -t, ceil), (-r, -t, ceil)], (0, -1, 0), plaster)
+    # the low wall under the opening and its marble coping
+    oriented_face(bm, f, [(-r, 0, bottom), (r, 0, bottom), (r, 0, sill), (-r, 0, sill)], (0, 1, 0), plaster)
+    oriented_face(bm, f, [(-r, -t, fl), (r, -t, fl), (r, -t, sill), (-r, -t, sill)], (0, -1, 0), plaster)
+    box(bm, f @ Matrix.Translation((0, -t / 2 + 0.02, sill + 0.025)), (w, t + 0.04, 0.05), SLOT["Marble"])
+    # the opening's reveals: jambs to the springing, the soffit round the arch
+    for sgn in (-1, 1):
+        oriented_face(bm, f, [(sgn * r, 0, sill), (sgn * r, -t, sill), (sgn * r, -t, spring), (sgn * r, 0, spring)], (-sgn, 0, 0), plaster)
+    pts = arc(r, spring, 0.0, math.pi, 16)
+    for (xa, za), (xb, zb) in zip(pts, pts[1:]):
+        mx, mz = (xa + xb) / 2, (za + zb) / 2
+        oriented_face(bm, f, [(xa, 0, za), (xb, 0, zb), (xb, -t, zb), (xa, -t, za)], (-mx, 0, spring - mz), plaster)
+    # the veranda: tiled floor, plastered sides, back and ceiling
+    oriented_face(bm, f, [(xi0, -t, fl), (xi1, -t, fl), (xi1, -d, fl), (xi0, -d, fl)], (0, 0, 1), SLOT["Tile"])
+    oriented_face(bm, f, [(xi0, -t, ceil), (xi1, -t, ceil), (xi1, -d, ceil), (xi0, -d, ceil)], (0, 0, -1), plaster)
+    oriented_face(bm, f, [(xi0, -t, fl), (xi0, -d, fl), (xi0, -d, ceil), (xi0, -t, ceil)], (1, 0, 0), plaster)
+    oriented_face(bm, f, [(xi1, -t, fl), (xi1, -d, fl), (xi1, -d, ceil), (xi1, -t, ceil)], (-1, 0, 0), plaster)
+    oriented_face(bm, f, [(xi0, -d, fl), (xi1, -d, fl), (xi1, -d, ceil), (xi0, -d, ceil)], (0, 1, 0), plaster)
+    # the glazed terrace door at the back, behind the arch, its blue shutters folded back
+    dw, dh = 0.9, 2.1
+    box(bm, f @ Matrix.Translation((0, -d + 0.02, fl + dh / 2)), (dw + 0.1, 0.04, dh + 0.05), SLOT["Trim"])
+    box(bm, f @ Matrix.Translation((0, -d + 0.035, fl + dh / 2)), (dw - 0.08, 0.03, dh - 0.08), SLOT["Glass"])
+    box(bm, f @ Matrix.Translation((0, -d + 0.055, fl + dh / 2)), (0.04, 0.02, dh - 0.08), SLOT["Trim"])
+    for sgn in (-1, 1):
+        box(bm, f @ Matrix.Translation((sgn * (dw / 2 + 0.3), -d + 0.04, fl + dh / 2)), (0.4, 0.03, dh - 0.05), SLOT["Paint"])
+    if o["laundry"]:
+        # a clothes line across the veranda, the washing mostly in its hidden part
+        zl = fl + 1.65
+        box(bm, f @ Matrix.Translation(((xi0 + xi1) / 2, -0.62, zl)), (xi1 - xi0 - 0.05, 0.012, 0.012), SLOT["Trim"])
+        cloths = ((1.05, 0.4, 0.55, "Fabric"), (1.42, 0.3, 0.4, "Paint"), (1.72, 0.3, 0.62, "Rail"))
+        for x, cw, ch, slot in cloths:
+            if xi0 + cw / 2 < x < xi1 - cw / 2:
+                box(bm, f @ Matrix.Translation((x, -0.62, zl - ch / 2)) @ Matrix.Rotation(0.05 * x, 4, "Z"), (cw, 0.012, ch), SLOT[slot])
+
+
+def add_lean_to(bm: bmesh.types.BMesh, lt: dict) -> None:
+    """The lean-to over the outside space at the home's SE end (the owner's photo from the street:
+    a low roof with a dark corrugated edge): a corrugated sheet falling towards the street, on
+    rafters that rest on the house walls, a dark fascia along its free edges, posts where it does
+    not meet a wall. Inside the building line: nothing stands in the street."""
+    ring = [tuple(q) for q in lt["ring"]]
+    cx = sum(q[0] for q in ring) / len(ring)
+    cy = sum(q[1] for q in ring) / len(ring)
+    sheet = [(x + (cx - x) * 0.01, y + (cy - y) * 0.01, z + 0.06) for x, y, z in ring]
+    # the sheet as a thin sloping slab: top, underside and edges, normals made consistent outward
+    high = [bm.verts.new(q) for q in sheet]
+    low = [bm.verts.new((x, y, z - 0.035)) for x, y, z in sheet]
+    n = len(sheet)
+    faces = [bm.faces.new(high), bm.faces.new(low[::-1])] + [bm.faces.new((low[i], low[(i + 1) % n], high[(i + 1) % n], high[i])) for i in range(n)]
+    bmesh.ops.recalc_face_normals(bm, faces=faces)
+    for face_ in faces:
+        face_.material_index = SLOT["Sheet"]
+
+    def beam(a, c, size: tuple, slot: int) -> None:
+        n = math.dist(a[:2], c[:2])
+        pitch = math.atan2(c[2] - a[2], n)
+        m = Matrix.Translation(((a[0] + c[0]) / 2, (a[1] + c[1]) / 2, (a[2] + c[2]) / 2)) @ Matrix.Rotation(math.atan2(c[1] - a[1], c[0] - a[0]), 4, "Z") @ Matrix.Rotation(-pitch, 4, "Y")
+        box(bm, m, (math.hypot(n, c[2] - a[2]) + size[0], size[1], size[2]), slot)
+
+    posts = [tuple(q) for q in lt["posts"]]
+
+    def free(a, c) -> bool:
+        return any(math.dist(a[:2], q[:2]) < 0.05 for q in posts) or any(math.dist(c[:2], q[:2]) < 0.05 for q in posts)
+
+    for a, c in zip(sheet, sheet[1:] + sheet[:1]):
+        if free(a, c):
+            beam((a[0], a[1], a[2] - 0.02), (c[0], c[1], c[2] - 0.02), (0.04, 0.05, 0.16), SLOT["DoorWood"])
+    for a, c in lt["rafters"]:
+        beam((a[0], a[1], a[2] - 0.04), (c[0], c[1], c[2] - 0.04), (0.0, 0.06, 0.1), SLOT["Wood"])
+    for x, y, z in posts:
+        px, py = x + (cx - x) * 0.04, y + (cy - y) * 0.04
+        box(bm, Matrix.Translation((px, py, (lt["z"] - 0.2 + z) / 2)), (0.1, 0.1, z - lt["z"] + 0.2), SLOT["Wood"])
+
+
+FURNITURE_TEAK = "Wood"
+
+
+def add_table(bm: bmesh.types.BMesh, f: Matrix) -> None:
+    """An oval teak garden table, 1.8 x 1.0 m and 0.74 m high: a slatted top on an apron, four
+    square legs set in from the ends, a hole for the parasol's pole."""
+    cylinder(bm, f @ Matrix.Translation((0, 0, 0.72)), 0.5, 0.035, SLOT[FURNITURE_TEAK], 24, (1.8, 1.0))
+    for k in range(-4, 5):
+        box(bm, f @ Matrix.Translation((k * 0.19, 0, 0.7395)), (0.008, 0.92 * math.sqrt(max(0.0, 1 - (k * 0.19 / 0.9) ** 2)), 0.002), SLOT["Reveal"])
+    box(bm, f @ Matrix.Translation((0, 0, 0.66)), (1.2, 0.62, 0.08), SLOT[FURNITURE_TEAK])
+    for sx in (-1, 1):
+        for sy in (-1, 1):
+            box(bm, f @ Matrix.Translation((sx * 0.55, sy * 0.28, 0.33)), (0.055, 0.055, 0.66), SLOT[FURNITURE_TEAK])
+    for sx in (-1, 1):
+        box(bm, f @ Matrix.Translation((sx * 0.55, 0, 0.12)), (0.04, 0.56, 0.04), SLOT[FURNITURE_TEAK])
+
+
+def add_chair(bm: bmesh.types.BMesh, f: Matrix) -> None:
+    """A teak garden armchair facing +x: seat 0.45 m up with a cream cushion, a raked slatted back
+    with its cushion, arms, four legs."""
+    teak = SLOT[FURNITURE_TEAK]
+    for sx in (-1, 1):
+        for sy in (-1, 1):
+            box(bm, f @ Matrix.Translation((sx * 0.22, sy * 0.24, 0.21)), (0.04, 0.04, 0.42), teak)
+    box(bm, f @ Matrix.Translation((0, 0, 0.42)), (0.5, 0.52, 0.03), teak)
+    box(bm, f @ Matrix.Translation((0.02, 0, 0.465)), (0.44, 0.46, 0.06), SLOT["Fabric"])
+    for sy in (-1, 1):
+        box(bm, f @ Matrix.Translation((0, sy * 0.26, 0.64)), (0.52, 0.05, 0.03), teak)
+        box(bm, f @ Matrix.Translation((0.2, sy * 0.26, 0.53)), (0.035, 0.035, 0.2), teak)
+    back = f @ Matrix.Translation((-0.25, 0, 0.44)) @ Matrix.Rotation(-0.28, 4, "Y")
+    for sy in (-1, 1):
+        box(bm, back @ Matrix.Translation((0, sy * 0.24, 0.26)), (0.04, 0.04, 0.52), teak)
+    for k in range(3):
+        box(bm, back @ Matrix.Translation((0, 0, 0.2 + k * 0.13)), (0.02, 0.46, 0.07), teak)
+    box(bm, back @ Matrix.Translation((0.05, 0, 0.3)), (0.06, 0.42, 0.42), SLOT["Fabric"])
+
+
+def add_lounger(bm: bmesh.types.BMesh, f: Matrix) -> None:
+    """A teak sun lounger, 1.95 x 0.65 m, feet towards +x: a slatted bed 0.32 m up on four legs (two
+    small wheels at the head), the back raised at -x, a thin cream cushion."""
+    teak = SLOT[FURNITURE_TEAK]
+    for sy in (-1, 1):
+        box(bm, f @ Matrix.Translation((0.1, sy * 0.3, 0.29)), (1.75, 0.04, 0.08), teak)
+        for x in (-0.7, 0.9):
+            box(bm, f @ Matrix.Translation((x, sy * 0.28, 0.13)), (0.05, 0.05, 0.26), teak)
+        cylinder(bm, f @ Matrix.Translation((-0.78, sy * 0.33, 0.08)) @ Matrix.Rotation(math.pi / 2, 4, "X"), 0.08, 0.03, SLOT["Reveal"], 10)
+    for k in range(9):
+        box(bm, f @ Matrix.Translation((0.05 + k * 0.11, 0, 0.32)), (0.07, 0.6, 0.02), teak)
+    box(bm, f @ Matrix.Translation((0.45, 0, 0.35)), (1.15, 0.58, 0.04), SLOT["Fabric"])
+    back = f @ Matrix.Translation((-0.15, 0, 0.33)) @ Matrix.Rotation(0.75, 4, "Y")
+    box(bm, back @ Matrix.Translation((-0.36, 0, 0)), (0.72, 0.6, 0.03), teak)
+    box(bm, back @ Matrix.Translation((-0.36, 0, 0.035)), (0.7, 0.58, 0.04), SLOT["Fabric"])
+    box(bm, f @ Matrix.Translation((-0.42, 0, 0.42)) @ Matrix.Rotation(-0.6, 4, "Y"), (0.03, 0.5, 0.3), teak)
+
+
+def add_parasol(bm: bmesh.types.BMesh, f: Matrix) -> None:
+    """A centre-pole market parasol through the table: a square weighted base on the tiles, a teak
+    pole, eight ribs and a 3 m octagonal cream canopy with a short valance and a finial."""
+    box(bm, f @ Matrix.Translation((0, 0, 0.04)), (0.48, 0.48, 0.08), SLOT["Render"])
+    cylinder(bm, f @ Matrix.Translation((0, 0, 1.25)), 0.024, 2.5, SLOT[FURNITURE_TEAK], 10)
+    z0, rad, rise = 2.25, 1.55, 0.5
+    canopy = bmesh.ops.create_cone(bm, cap_ends=False, segments=8, radius1=rad, radius2=0.05, depth=rise, matrix=f @ Matrix.Translation((0, 0, z0 + rise / 2)) @ Matrix.Rotation(math.pi / 8, 4, "Z"))
+    for face_ in {g for v in canopy["verts"] for g in v.link_faces}:
+        face_.material_index = SLOT["Fabric"]
+    for k in range(8):
+        a = math.pi / 8 + k * math.pi / 4
+        box(bm, f @ Matrix.Rotation(a, 4, "Z") @ Matrix.Translation((rad / 2, 0, z0 + rise / 2 - 0.03)) @ Matrix.Rotation(math.atan2(rise, rad), 4, "Y"), (math.hypot(rad, rise), 0.02, 0.02), SLOT[FURNITURE_TEAK])
+        # the stretchers from the runner up to each rib
+        box(bm, f @ Matrix.Rotation(a, 4, "Z") @ Matrix.Translation((0.3, 0, z0 + 0.05)) @ Matrix.Rotation(-0.75, 4, "Y"), (0.7, 0.015, 0.015), SLOT[FURNITURE_TEAK])
+        edge = 2 * rad * math.sin(math.pi / 8)
+        box(bm, f @ Matrix.Rotation(k * math.pi / 4, 4, "Z") @ Matrix.Translation((rad * math.cos(math.pi / 8) - 0.005, 0, z0 - 0.06)), (0.01, edge, 0.12), SLOT["Fabric"])
+    cylinder(bm, f @ Matrix.Translation((0, 0, z0 + rise + 0.06)), 0.04, 0.12, SLOT[FURNITURE_TEAK], 8)
+
+
+def add_pot(bm: bmesh.types.BMesh, f: Matrix, size: float, seed: float) -> None:
+    """A terracotta pot (wider at the rim, with a lip) with a leafy plant of a few clumps; the
+    biggest pots hold a small tree."""
+    h, r_top, r_bot = 0.42 * size, 0.22 * size, 0.15 * size
+    geom = bmesh.ops.create_cone(bm, cap_ends=True, segments=14, radius1=r_bot, radius2=r_top, depth=h, matrix=f @ Matrix.Translation((0, 0, h / 2)))
+    for face_ in {g for v in geom["verts"] for g in v.link_faces}:
+        face_.material_index = SLOT["Terracotta"]
+    cylinder(bm, f @ Matrix.Translation((0, 0, h - 0.02)), r_top + 0.02, 0.05, SLOT["Terracotta"], 14)
+    if size >= 1.1:
+        cylinder(bm, f @ Matrix.Translation((0, 0, h + 0.5)), 0.03, 1.0, SLOT[FURNITURE_TEAK], 6)
+        clumps = [(0.0, 0.0, h + 1.15, 0.42), (0.2, 0.1, h + 1.0, 0.3), (-0.18, -0.12, h + 1.3, 0.3)]
+    else:
+        clumps = [(0.0, 0.0, h + 0.18 * size, 0.26 * size), (0.12 * size, 0.08 * size, h + 0.3 * size, 0.18 * size), (-0.1 * size, -0.1 * size, h + 0.34 * size, 0.17 * size)]
+    for k, (x, y, z, r) in enumerate(clumps):
+        g = bmesh.ops.create_icosphere(bm, subdivisions=1, radius=r, matrix=f @ Matrix.Translation((x, y, z)) @ Matrix.Rotation(seed + k, 4, "Z") @ Matrix.Diagonal((1.0, 0.9, 0.8, 1.0)))
+        for face_ in {q for v in g["verts"] for q in v.link_faces}:
+            face_.material_index = SLOT["Leaf"]
 
 
 def add_detail(bm: bmesh.types.BMesh, b: dict) -> None:
     """The home (osm_to_world.py survey_details, docs/spawn-area.md): its own parapet (smooth white
     by the tiles, rough render by the screed), the terrace finishes, the rooftop studio and block,
-    chimneys and antennas, the street front (entrance passage, windows, balconies, the broken blind),
-    the pergola over the outside space at the SE end, and the terrace furniture."""
+    chimneys and antennas, the street front (the veranda behind its arch, the entrance passage,
+    windows, balconies, the broken blind), the lean-to over the outside space at the SE end, the
+    bedroom wing's balcony, and the terrace furniture."""
     d = b["detail"]
     roof = d["roof"]
     (sx0, sy0), (sx1, sy1) = d["parapet"]["split"]
@@ -480,27 +671,22 @@ def add_detail(bm: bmesh.types.BMesh, b: dict) -> None:
             box(bm, f @ Matrix.Translation((0, 0.02, h / 2)), (w + 0.12, 0.05, h + 0.06), SLOT["Marble"])
             box(bm, f @ Matrix.Translation((0, 0.04, h / 2)), (w, 0.05, h), SLOT["Reveal"])
             box(bm, f @ Matrix.Translation((0, 0.06, h / 2)), (w - 0.12, 0.04, h - 0.1), SLOT["Glass"])
-        elif o["kind"] == "Window" and o.get("arched"):
-            # A wide window with a round head (owner, on site 2026-12-20): blue shutters over its
-            # square part, a fanlight with glazing bars in the arch, a marble sill.
-            r = w / 2
-            spring = h - r
-            box(bm, f @ Matrix.Translation((0, 0.03, spring / 2)), (w, 0.05, spring), SLOT["Reveal"])
-            cylinder(bm, f @ Matrix.Translation((0, 0.03, spring)) @ Matrix.Rotation(math.pi / 2, 4, "X"), r, 0.05, SLOT["Reveal"], 24)
-            box(bm, f @ Matrix.Translation((0, 0.06, spring)), (w, 0.03, 0.05), SLOT["Trim"])
-            for k in range(1, 4):
-                t = math.pi * k / 4
-                box(bm, f @ Matrix.Translation((math.cos(t) * r / 2, 0.06, spring + math.sin(t) * r / 2)) @ Matrix.Rotation(math.pi / 2 - t, 4, "Y"), (0.03, 0.02, r), SLOT["Trim"])
-            box(bm, f @ Matrix.Translation((0, 0.09, -0.04)), (w + 0.2, 0.18, 0.05), SLOT["Marble"])
-            for k in (-1, 1):
-                box(bm, f @ Matrix.Translation((k * w * 0.25, 0.08, spring / 2)), (w * 0.48, 0.04, spring - 0.04), SLOT["Paint"])
         elif o["kind"] == "Window":
             sill = 0.9 if o["z"] >= roof - 0.01 else 0.0
             box(bm, f @ Matrix.Translation((0, 0.03, sill + h / 2)), (w, 0.05, h), SLOT["Reveal"])
             box(bm, f @ Matrix.Translation((0, 0.09, sill - 0.04)), (w + 0.2, 0.18, 0.05), SLOT["Marble"])
-            slot = SLOT["Paint" if o.get("shutters") == "Blue" else "Wood"]
-            for k in (-1, 1):
-                box(bm, f @ Matrix.Translation((k * w * 0.27, 0.08, sill + h / 2)), (w * 0.46, 0.04, h - 0.04), slot)
+            if "shutters" in o:
+                slot = SLOT["Paint" if o["shutters"] == "Blue" else "Wood"]
+                for k in (-1, 1):
+                    box(bm, f @ Matrix.Translation((k * w * 0.27, 0.08, sill + h / 2)), (w * 0.46, 0.04, h - 0.04), slot)
+            else:
+                # a small glazed window in a white frame (the bathroom's)
+                box(bm, f @ Matrix.Translation((0, 0.05, sill + h / 2)), (w - 0.1, 0.02, h - 0.1), SLOT["Glass"])
+                for k in (-1, 1):
+                    box(bm, f @ Matrix.Translation((k * (w / 2 - 0.025), 0.06, sill + h / 2)), (0.05, 0.03, h), SLOT["Trim"])
+                    box(bm, f @ Matrix.Translation((0, 0.06, sill + h / 2 + k * (h / 2 - 0.025))), (w, 0.03, 0.05), SLOT["Trim"])
+        elif o["kind"] == "Veranda":
+            add_veranda(bm, f, o, b["base"] - BURY - o["z"])
         elif o["kind"] == "Entrance":
             add_entrance(bm, f, o, b["base"] - BURY - o["z"])
     for bal in d["balconies"]:
@@ -510,10 +696,11 @@ def add_detail(bm: bmesh.types.BMesh, b: dict) -> None:
         # doors under a small flat hood (owner's photo H297).
         box(bm, f @ Matrix.Translation((0, dep / 2, -0.11)), (w, dep, 0.22), SLOT["Rail"])
         door_y = 0.03
-        box(bm, f @ Matrix.Translation((0, door_y, 1.1)), (1.3, 0.06, 2.2), SLOT["Rail"])
+        dx = bal.get("door", 0.0)
+        box(bm, f @ Matrix.Translation((dx, door_y, 1.1)), (1.3, 0.06, 2.2), SLOT["Rail"])
         for k in range(-5, 6):
-            box(bm, f @ Matrix.Translation((0, door_y + 0.035, 1.1 + k * 0.17)), (1.2, 0.012, 0.05), SLOT["Trim"])
-        box(bm, f @ Matrix.Translation((0, door_y + 0.04, 1.1)), (0.03, 0.03, 2.2), SLOT["Reveal"])
+            box(bm, f @ Matrix.Translation((dx, door_y + 0.035, 1.1 + k * 0.17)), (1.2, 0.012, 0.05), SLOT["Trim"])
+        box(bm, f @ Matrix.Translation((dx, door_y + 0.04, 1.1)), (0.03, 0.03, 2.2), SLOT["Reveal"])
         front = dep - 0.04
         fx = lambda x, y: (f @ Matrix.Translation((x, y, 0))).to_translation()
         a, c = fx(-w / 2 + 0.03, front), fx(w / 2 - 0.03, front)
@@ -522,57 +709,44 @@ def add_detail(bm: bmesh.types.BMesh, b: dict) -> None:
             p0, p1 = fx(sgn * (w / 2 - 0.03), 0.04), fx(sgn * (w / 2 - 0.03), front)
             rail_run(bm, (p0.x, p0.y), (p1.x, p1.y), bal["z"])
         if bal["canopy"]:
-            box(bm, f @ Matrix.Translation((0, 0.3, 2.55)), (1.7, 0.6, 0.12), SLOT["Rail"])
+            box(bm, f @ Matrix.Translation((dx, 0.3, 2.55)), (1.7, 0.6, 0.12), SLOT["Rail"])
         if bal["awning"]:
             # a cream canvas awning from above the door to past the railing (the owner's balcony)
             box(bm, f @ Matrix.Translation((0, (dep + 0.2) / 2, 2.4)) @ Matrix.Rotation(-0.32, 4, "X"), (w + 0.1, dep + 0.3, 0.03), SLOT["Fabric"])
             box(bm, f @ Matrix.Translation((0, dep + 0.17, 2.12)), (w + 0.1, 0.03, 0.22), SLOT["Fabric"])
+            # its front flap ends in scallops (the owner's photo from the street)
+            count = round((w + 0.1) / 0.2)
+            for k in range(count):
+                x = -(w + 0.1) / 2 + (k + 0.5) * (w + 0.1) / count
+                cylinder(bm, f @ Matrix.Translation((x, dep + 0.17, 2.01)) @ Matrix.Rotation(math.pi / 2, 4, "X"), 0.09, 0.03, SLOT["Fabric"], 10)
         if bal["blind"] == "Broken":
             # A beige exterior roller blind (persienne) over the door, broken: its box above the
             # door, the slatted curtain hanging part way down and askew, one end lower, bellied out.
-            box(bm, f @ Matrix.Translation((0, 0.12, 2.3)), (1.5, 0.18, 0.18), SLOT["Blind"])
-            hang = f @ Matrix.Translation((0, 0.16, 2.22)) @ Matrix.Rotation(0.16, 4, "Y") @ Matrix.Rotation(-0.08, 4, "X")
+            box(bm, f @ Matrix.Translation((dx, 0.12, 2.3)), (1.5, 0.18, 0.18), SLOT["Blind"])
+            hang = f @ Matrix.Translation((dx, 0.16, 2.22)) @ Matrix.Rotation(0.16, 4, "Y") @ Matrix.Rotation(-0.08, 4, "X")
             box(bm, hang @ Matrix.Translation((0, 0, -0.55)), (1.42, 0.02, 1.1), SLOT["Blind"])
             for k in range(1, 6):
                 box(bm, hang @ Matrix.Translation((0, 0.012, -0.2 * k + 0.05)), (1.42, 0.006, 0.01), SLOT["Wood"])
             box(bm, hang @ Matrix.Translation((0, 0, -1.12)), (1.44, 0.04, 0.04), SLOT["Blind"])
-    add_pergola(bm, d["pergola"])
+    add_lean_to(bm, d["lean_to"])
     cz = d["street"]
-    px, py = d["downpipe"]
-    front_facing = next(o["facing"] for o in d["openings"] if o["kind"] == "Entrance")
-    box(bm, Matrix.Translation((px, py, (cz + d["roof"]) / 2)) @ Matrix.Rotation(front_facing, 4, "Z") @ Matrix.Translation((0.06, 0, 0)), (0.1, 0.1, d["roof"] - cz), SLOT["Trim"])
+    for pipe in d["downpipes"]:
+        px, py = pipe["pos"]
+        box(bm, Matrix.Translation((px, py, (cz + d["roof"]) / 2)) @ Matrix.Rotation(pipe["facing"], 4, "Z") @ Matrix.Translation((0.06, 0, 0)), (0.1, 0.1, d["roof"] - cz), SLOT["Trim"])
 
     for it in d["items"]:
         f = item_frame(it["pos"], it["z"], it.get("turn", 0.0))
         kind = it["kind"]
         if kind == "Table":
-            cylinder(bm, f @ Matrix.Translation((0, 0, 0.74)), 0.55, 0.04, SLOT["Wood"], 16, (1.6, 1.0))
-            for k in (-1, 1):
-                box(bm, f @ Matrix.Translation((0.6 * k, 0, 0.36)), (0.06, 0.6, 0.72), SLOT["Wood"])
+            add_table(bm, f)
+        elif kind == "Chair":
+            add_chair(bm, f)
         elif kind == "Lounger":
-            box(bm, f @ Matrix.Translation((0.05, 0, 0.22)), (0.6, 0.6, 0.06), SLOT["Wood"])
-            box(bm, f @ Matrix.Translation((0.05, 0, 0.28)), (0.55, 0.55, 0.07), SLOT["Fabric"])
-            box(bm, f @ Matrix.Translation((0.36, 0, 0.6)) @ Matrix.Rotation(-0.35, 4, "Y"), (0.06, 0.58, 0.8), SLOT["Wood"])
-            box(bm, f @ Matrix.Translation((0.31, 0, 0.62)) @ Matrix.Rotation(-0.35, 4, "Y"), (0.07, 0.53, 0.7), SLOT["Fabric"])
-            for k in (-1, 1):
-                box(bm, f @ Matrix.Translation((0.05, 0.28 * k, 0.33)), (0.5, 0.04, 0.04), SLOT["Wood"])
-                box(bm, f @ Matrix.Translation((0.05, 0.28 * k, 0.1)), (0.5, 0.04, 0.2), SLOT["Wood"])
+            add_lounger(bm, f)
         elif kind == "Parasol":
-            box(bm, f @ Matrix.Translation((0, 0, 0.06)), (0.5, 0.5, 0.12), SLOT["Trim"])
-            box(bm, f @ Matrix.Translation((0, 0, 1.25)), (0.05, 0.05, 2.4), SLOT["Wood"])
-            canopy = bmesh.ops.create_cone(bm, cap_ends=False, segments=4, radius1=2.1, radius2=0.05, depth=0.5, matrix=f @ Matrix.Translation((0, 0, 2.45)) @ Matrix.Rotation(math.pi / 4, 4, "Z"))
-            for face_ in {g for v in canopy["verts"] for g in v.link_faces}:
-                face_.material_index = SLOT["Fabric"]
-            # A square market parasol (owner's photos: cream canvas on wooden ribs): the ribs under
-            # the canvas and a short valance round its edge, so seen level from the terrace it reads
-            # as a parasol and not as a thin floating band.
-            half = 2.1 / math.sqrt(2.0)
-            for k in range(4):
-                box(bm, f @ Matrix.Rotation(math.pi / 4 + k * math.pi / 2, 4, "Z") @ Matrix.Translation((1.05, 0, 2.42)) @ Matrix.Rotation(math.atan2(0.5, 2.1), 4, "Y"), (2.1, 0.035, 0.035), SLOT["Wood"])
-                box(bm, f @ Matrix.Rotation(k * math.pi / 2, 4, "Z") @ Matrix.Translation((half, 0, 2.12)), (0.02, 2 * half, 0.16), SLOT["Fabric"])
+            add_parasol(bm, f)
         elif kind == "Pot":
-            cylinder(bm, f @ Matrix.Translation((0, 0, 0.22)), 0.22, 0.44, SLOT["Terracotta"], 10)
-            cylinder(bm, f @ Matrix.Translation((0, 0, 0.75)), 0.35, 0.6, SLOT["Leaf"], 8)
+            add_pot(bm, f, it.get("size", 1.0), it.get("turn", 0.0))
         elif kind == "AirCon":
             box(bm, f @ Matrix.Translation((-0.25, 0, 0.3)), (0.32, 0.8, 0.6), SLOT["Trim"])
         elif kind == "Lamp":

@@ -2751,21 +2751,36 @@ def survey_details(surveys: list, buildings: list, elev: dict) -> list:
 
         out = outward(front)
 
-        def balcony_wall(bl: dict):
-            # "on": "Side" puts a balcony on the wall nearest its point (the master bedroom's, on
-            # the side wall over the outside space at the SE end); the rest are on the street wall.
-            p = xy(*bl["at"])
-            return min(edges, key=lambda e: point_segment_distance(p, e[0], e[1])) if bl.get("on") == "Side" else front
+        walls = [(a, c) for a, c in zip(fp, fp[1:] + fp[:1]) if math.dist(a, c) > 1.0]
 
-        # The pergola over the outside space at the SE end (the footprint's notch): the surveyed
+        def wall_of(item: dict):
+            # "on": "Side" puts an item on the wall nearest its point (round the outside space at the
+            # SE end: the master bedroom wing's balcony, the bathroom window); the rest are on the
+            # street wall.
+            p = xy(*item["at"])
+            return min(walls, key=lambda e: point_segment_distance(p, e[0], e[1])) if item.get("on") == "Side" else front
+
+        def on_wall(item: dict) -> dict:
+            wall = wall_of(item)
+            return {"pos": project(wall, xy(*item["at"])), "facing": outward(wall)}
+
+        # The lean-to over the outside space at the SE end (the footprint's notch): the surveyed
         # rectangle less the house, so it stops at the house's walls and the building line; posts
-        # only where it does not rest on a wall, rafters across it along v.
-        pg = f["pergola"]
-        u0, v0, u1, v1 = pg["rect"]
+        # only where it does not rest on a wall, rafters along v; its corrugated roof falls from
+        # `high` at the back (v1) to `low` at the street (v0).
+        lt = f["lean_to"]
+        u0, v0, u1, v1 = lt["rect"]
         region = Polygon([xy(u0, v0), xy(u1, v0), xy(u1, v1), xy(u0, v1)]).difference(poly)
         region = max(parts(region, 0.5), key=lambda q: q.area) if region.geom_type != "Polygon" else region
         pring = [[round(x, 2), round(y, 2)] for x, y in ccw(list(region.exterior.coords)[:-1])]
         house_edge = poly.exterior
+        ox, oy = fr["origin"]
+
+        def lean_z(p) -> float:
+            v = (p[0] - ox) * vx + (p[1] - oy) * vy
+            return round(street + lt["low"] + (lt["high"] - lt["low"]) * min(1.0, max(0.0, (v - v0) / (max(vv for _, vv in local) - v0))), 2)
+
+        local = [((x - ox) * ux + (y - oy) * uy, (x - ox) * vx + (y - oy) * vy) for x, y in pring]
 
         def free(p) -> bool:
             return Point(p).distance(house_edge) > 0.25
@@ -2781,11 +2796,11 @@ def survey_details(surveys: list, buildings: list, elev: dict) -> list:
             for q in posts_on(a, c)
             if free(q)
         }
-        steps = max(1, math.ceil((v1 - v0) / 0.4))
+        count = max(1, math.ceil((u1 - u0) / 0.6))
         rafters = [
             [[round(x, 2), round(y, 2)] for x, y in g.coords]
-            for k in range(1, steps)
-            for g in parts_of_line(LineString([xy(u0 - 1.0, v0 + (v1 - v0) * k / steps), xy(u1 + 1.0, v0 + (v1 - v0) * k / steps)]).intersection(region))
+            for k in range(1, count)
+            for g in parts_of_line(LineString([xy(u0 + (u1 - u0) * k / count, v0 - 1.0), xy(u0 + (u1 - u0) * k / count, v1 + 1.0)]).intersection(region))
         ]
         # Walls with nothing generic on them: the street wall and the walls round the outside space.
         near_region = region.buffer(0.3)
@@ -2794,6 +2809,17 @@ def survey_details(surveys: list, buildings: list, elev: dict) -> list:
             for a, c in zip(fp, fp[1:] + fp[:1])
             if (a, c) == front or LineString([a, c]).intersection(near_region).length > 0.5
         ]
+        veranda = f["veranda"]
+
+        def door_offset(bl: dict) -> float:
+            # a balcony's door `door` m along u from its middle, as an offset along the balcony's own
+            # x (Blender's frame: x = (sin facing, -cos facing))
+            if "door" not in bl:
+                return 0.0
+            wall = wall_of(bl)
+            mid, door = project(wall, xy(*bl["at"])), project(wall, xy(bl["at"][0] + bl["door"], bl["at"][1]))
+            fa = outward(wall)
+            return round((door[0] - mid[0]) * math.sin(fa) - (door[1] - mid[1]) * math.cos(fa), 2)
 
         detail = {
             "roof": roof,
@@ -2809,31 +2835,52 @@ def survey_details(surveys: list, buildings: list, elev: dict) -> list:
                 for o in d["openings"]
             ]
             + [
-                # the entrance: a square opening `depth` deep with `steps` steps up to the door at its back
-                {"kind": "Entrance", "pos": fxy(*entrance["at"]), "z": round(street, 2), "facing": out, "width": entrance["width"], "height": entrance["height"], "depth": entrance["depth"], "steps": entrance["steps"], "rise": entrance["rise"]},
+                # the entrance: a square opening `depth` deep, `steps` steps and a landing at the
+                # hallway's floor in front of the door at its back
+                {"kind": "Entrance", "pos": fxy(*entrance["at"]), "z": round(street, 2), "facing": out, "width": entrance["width"], "height": entrance["height"], "depth": entrance["depth"], "steps": entrance["steps"], "rise": entrance["rise"], "landing": entrance["landing"]},
+                # the arched opening onto the ground-floor veranda: a low wall to `sill`, the veranda
+                # `depth` deep behind it, reaching along the wall from inner[0] to inner[1] (u)
+                {
+                    "kind": "Veranda",
+                    "pos": fxy(*veranda["at"]),
+                    "z": round(street, 2),
+                    "facing": out,
+                    "width": veranda["width"],
+                    "height": veranda["height"],
+                    "sill": veranda["sill"],
+                    "depth": veranda["depth"],
+                    "floor": veranda["floor"],
+                    "inner": [round(veranda["inner"][0] - veranda["at"][0], 2), round(veranda["inner"][1] - veranda["at"][0], 2)],
+                    "laundry": veranda.get("laundry", False),
+                },
             ]
             + [
-                {"kind": "Window", "pos": fxy(*w["at"]), "z": round(street + w["sill"], 2), "facing": out, "width": w["width"], "height": w["height"], "shutters": w["shutters"], "arched": w.get("arched", False)}
+                {"kind": "Window", **on_wall(w), "z": round(street + w["sill"], 2), "width": w["width"], "height": w["height"], **({"shutters": w["shutters"]} if "shutters" in w else {})}
                 for w in f["windows"]
             ],
             "balconies": [
                 {
-                    "pos": project(balcony_wall(bl), xy(*bl["at"])),
+                    **on_wall(bl),
                     "z": round(street + bl["floor"], 2),
-                    "facing": outward(balcony_wall(bl)),
                     "width": bl["width"],
                     "depth": bl["depth"],
                     "canopy": bl.get("canopy", False),
                     "awning": bl.get("awning"),
                     "blind": bl.get("blind"),
+                    "door": door_offset(bl),
                 }
                 for bl in f["balconies"]
             ],
-            "pergola": {"ring": pring, "z": round(street, 2), "height": pg["height"], "posts": sorted([list(q) for q in posts]), "rafters": rafters},
+            "lean_to": {
+                "ring": [[x, y, lean_z((x, y))] for x, y in pring],
+                "z": round(street, 2),
+                "posts": [[x, y, lean_z((x, y))] for x, y in sorted(posts)],
+                "rafters": [[[*a, lean_z(a)], [*c, lean_z(c)]] for a, c in rafters],
+            },
             "plain": plain,
-            "downpipe": fxy(*f["downpipe"]),
+            "downpipes": [on_wall({"at": q, "on": "Side"}) for q in f["downpipes"]],
             "items": [
-                {"kind": it["kind"], "pos": xy(*it["at"]), "z": item_z(it), "turn": round(face("+u") + it.get("turn", 0.0), 4), **({"height": it["height"]} if "height" in it else {})}
+                {"kind": it["kind"], "pos": xy(*it["at"]), "z": item_z(it), "turn": round(face("+u") + it.get("turn", 0.0), 4), **({"height": it["height"]} if "height" in it else {}), **({"size": it["size"]} if "size" in it else {})}
                 for it in d["items"]
             ],
             "door": xy(*d["street_door"]),

@@ -663,6 +663,24 @@ ML Building Footprints inside the bbox, cut from the Greece file for quadkey 122
   notch). The roof parasol stays as it was (the owner confirmed it). Open for the owner: what is in the
   outside space at ground level (`docs/spawn-area.md` §10).
   `?player=0` (development) hides the player for screenshots of what stands behind them (`g4_*`).
+- 2026-12-20 — **The home, second owner correction, with the architect's drawings** (the owner's architect
+  drawings (2026-12-20): first-floor plan, roof plan, ground-floor outline; only dimensions are kept, see
+  `docs/spawn-area.md` §10, which also records the first-floor room layout for the interior to come). The
+  outline is replaced from the drawings (`b-home-outline`: street wall 12.45 m, the notch 2.44 × 6.30 m, the
+  master bedroom wing 3.87 m deep reaching 2.44 m past the main SE wall). The arched window is an open arch
+  into a recessed mini-veranda 1 m deep (terrace door and shutters at its back, a clothes line in the laundry
+  space behind the wall): a second real opening (`veranda`), cut like the entrance. The entrance is 1.5 m deep:
+  two steps, then a 0.5 m landing at the hall floor. Two windows right of the door, the first bigger. First
+  floor: the living-room window close to balcony 2's door, a small kitchen window by balcony 3's door. The
+  master bedroom's balcony is on the wing's street-facing wall, its door into the bedroom; the WC's small high
+  window is on the notch's side wall, partly over it. A low sloping lean-to (sheet roof, `Sheet` material)
+  replaces the pergola over the outside space. Windows and balconies with `on: "Side"` go to the nearest wall
+  over 1 m; balconies take a `door` offset. Roof: a smaller studio, the stair head beside it, the boiler room at
+  its SE end, and a 1.3 m walkway to the terrace over the master bedroom (core test). The furniture is
+  rebuilt to real sizes: an oval teak table with six chairs turned to it, an octagonal parasol on a weighted
+  base, two loungers apart facing NW, pots of different sizes with plants. Open for the owner: the outside
+  space at ground level, the veranda's heights, the windows' exact sizes (`docs/spawn-area.md` §10). The
+  interior (starting in bed in the master bedroom) is next.
 
 ## Businesses
 
