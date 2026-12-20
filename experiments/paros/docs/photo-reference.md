@@ -112,6 +112,13 @@ plus the recessed one; to be settled with the owner. The footprint and the rooft
 on Bing z19 imagery: they agree within about a metre, so they were not moved. The stub next door has a white
 bar railing round its roof.
 
+**Owner's correction, 2026-12-20 (on site).** The arch is the head of the wide ground-floor window on the
+left, not the door: left to right from the street, the arched window, a smaller window, the entrance (a
+square opening about 1 m deep, three steps up inside to the door) and another window. Three balconies evenly
+spaced across the front; the beige band in the pictures is a broken roller blind (persienne) hanging over a
+balcony door. No garage door (the garage is next door); the outside space at the SE end has a pergola over it.
+The descriptions above are left as they were read from the photos.
+
 ## Parikia round the home and the seafront (surroundings_and_town)
 
 **Backdrop (2026-12-20).** The views from the roof (H322, H399, H542, H553 N/NW; H41, H340, H292, H415 S/SE/E)

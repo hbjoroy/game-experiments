@@ -285,6 +285,11 @@ def parts(geom, min_area: float) -> list:
     return sorted(polys, key=lambda g: (-round(g.area, 3), g.bounds))
 
 
+def parts_of_line(geom) -> list:
+    """The line strings of a geometry (an intersection with a polygon can be empty, a line or several)."""
+    return [g for g in getattr(geom, "geoms", [geom]) if g.geom_type == "LineString" and g.length > 0.05]
+
+
 def ring_of(g) -> list:
     """Outer ring of a polygon as a footprint: courtyards are filled in, corners within 0.25 m merged."""
     ring = g.simplify(0.25).exterior.coords[:-1]
@@ -2724,24 +2729,71 @@ def survey_details(surveys: list, buildings: list, elev: dict) -> list:
         f = d["facade"]
         # The street front's items stand on the street wall itself: the frame's v is a hand-measured
         # offset, and the wall is not quite parallel to u (0.5 m off over its length), so each item
-        # is projected onto the footprint edge nearest the arch.
-        arch_at = xy(*f["arch"]["at"])
-        front = min(
-            ((a, c) for a, c in zip(fp, fp[1:] + fp[:1]) if math.dist(a, c) > 2.0),
-            key=lambda e: point_segment_distance(arch_at, e[0], e[1]),
-        )
+        # is projected onto the footprint edge nearest the entrance.
+        edges = [(a, c) for a, c in zip(fp, fp[1:] + fp[:1]) if math.dist(a, c) > 2.0]
+        entrance = f["entrance"]
+        door_at = xy(*entrance["at"])
+        front = min(edges, key=lambda e: point_segment_distance(door_at, e[0], e[1]))
 
-        def on_front(p) -> list:
-            (ax, ay), (cx, cy) = front
+        def project(edge, p) -> list:
+            (ax, ay), (cx, cy) = edge
             n2 = (cx - ax) ** 2 + (cy - ay) ** 2
             t = ((p[0] - ax) * (cx - ax) + (p[1] - ay) * (cy - ay)) / n2
             return [round(ax + (cx - ax) * t, 2), round(ay + (cy - ay) * t, 2)]
 
-        def fxy(u, v) -> list:
-            return on_front(xy(u, v))
+        def outward(edge) -> float:
+            # CCW footprint: outward is to the right of a -> c
+            (ax, ay), (cx, cy) = edge
+            return round(math.atan2(-(cx - ax), cy - ay), 4)
 
-        # outward from the street wall (CCW footprint: outward is to the right of a -> c)
-        out = round(math.atan2(-(front[1][0] - front[0][0]), front[1][1] - front[0][1]), 4)
+        def fxy(u, v) -> list:
+            return project(front, xy(u, v))
+
+        out = outward(front)
+
+        def balcony_wall(bl: dict):
+            # "on": "Side" puts a balcony on the wall nearest its point (the master bedroom's, on
+            # the side wall over the outside space at the SE end); the rest are on the street wall.
+            p = xy(*bl["at"])
+            return min(edges, key=lambda e: point_segment_distance(p, e[0], e[1])) if bl.get("on") == "Side" else front
+
+        # The pergola over the outside space at the SE end (the footprint's notch): the surveyed
+        # rectangle less the house, so it stops at the house's walls and the building line; posts
+        # only where it does not rest on a wall, rafters across it along v.
+        pg = f["pergola"]
+        u0, v0, u1, v1 = pg["rect"]
+        region = Polygon([xy(u0, v0), xy(u1, v0), xy(u1, v1), xy(u0, v1)]).difference(poly)
+        region = max(parts(region, 0.5), key=lambda q: q.area) if region.geom_type != "Polygon" else region
+        pring = [[round(x, 2), round(y, 2)] for x, y in ccw(list(region.exterior.coords)[:-1])]
+        house_edge = poly.exterior
+
+        def free(p) -> bool:
+            return Point(p).distance(house_edge) > 0.25
+
+        def posts_on(a, c) -> list:
+            n = max(1, math.ceil(math.dist(a, c) / 3.3))
+            return [[round(a[0] + (c[0] - a[0]) * k / n, 2), round(a[1] + (c[1] - a[1]) * k / n, 2)] for k in range(n + 1)]
+
+        posts = {
+            tuple(q)
+            for a, c in zip(pring, pring[1:] + pring[:1])
+            if free([(a[0] + c[0]) / 2, (a[1] + c[1]) / 2])
+            for q in posts_on(a, c)
+            if free(q)
+        }
+        steps = max(1, math.ceil((v1 - v0) / 0.4))
+        rafters = [
+            [[round(x, 2), round(y, 2)] for x, y in g.coords]
+            for k in range(1, steps)
+            for g in parts_of_line(LineString([xy(u0 - 1.0, v0 + (v1 - v0) * k / steps), xy(u1 + 1.0, v0 + (v1 - v0) * k / steps)]).intersection(region))
+        ]
+        # Walls with nothing generic on them: the street wall and the walls round the outside space.
+        near_region = region.buffer(0.3)
+        plain = [
+            [[round(a[0], 2), round(a[1], 2)], [round(c[0], 2), round(c[1], 2)]]
+            for a, c in zip(fp, fp[1:] + fp[:1])
+            if (a, c) == front or LineString([a, c]).intersection(near_region).length > 0.5
+        ]
 
         detail = {
             "roof": roof,
@@ -2757,33 +2809,28 @@ def survey_details(surveys: list, buildings: list, elev: dict) -> list:
                 for o in d["openings"]
             ]
             + [
-                {"kind": "Arch", "pos": fxy(*f["arch"]["at"]), "z": round(street, 2), "facing": out, "width": f["arch"]["width"], "height": f["arch"]["height"], "depth": f["arch"]["depth"]},
+                # the entrance: a square opening `depth` deep with `steps` steps up to the door at its back
+                {"kind": "Entrance", "pos": fxy(*entrance["at"]), "z": round(street, 2), "facing": out, "width": entrance["width"], "height": entrance["height"], "depth": entrance["depth"], "steps": entrance["steps"], "rise": entrance["rise"]},
             ]
             + [
-                {"kind": "Window", "pos": fxy(*w["at"]), "z": round(street + 1.0, 2), "facing": out, "width": w["width"], "height": w["height"], "shutters": w["shutters"]}
+                {"kind": "Window", "pos": fxy(*w["at"]), "z": round(street + w["sill"], 2), "facing": out, "width": w["width"], "height": w["height"], "shutters": w["shutters"], "arched": w.get("arched", False)}
                 for w in f["windows"]
             ],
             "balconies": [
                 {
-                    "pos": fxy(*bl["at"]),
+                    "pos": project(balcony_wall(bl), xy(*bl["at"])),
                     "z": round(street + bl["floor"], 2),
-                    "facing": out,
+                    "facing": outward(balcony_wall(bl)),
                     "width": bl["width"],
                     "depth": bl["depth"],
                     "canopy": bl.get("canopy", False),
                     "awning": bl.get("awning"),
-                    "recessed": bl.get("recessed", False),
+                    "blind": bl.get("blind"),
                 }
                 for bl in f["balconies"]
             ],
-            "carport": {
-                "from": fxy(f["carport"]["from_u"], f["arch"]["at"][1]),
-                "to": fxy(f["carport"]["to_u"], f["arch"]["at"][1]),
-                "z": round(street, 2),
-                "facing": out,
-                "depth": f["carport"]["depth"],
-                "height": f["carport"]["height"],
-            },
+            "pergola": {"ring": pring, "z": round(street, 2), "height": pg["height"], "posts": sorted([list(q) for q in posts]), "rafters": rafters},
+            "plain": plain,
             "downpipe": fxy(*f["downpipe"]),
             "items": [
                 {"kind": it["kind"], "pos": xy(*it["at"]), "z": item_z(it), "turn": round(face("+u") + it.get("turn", 0.0), 4), **({"height": it["height"]} if "height" in it else {})}

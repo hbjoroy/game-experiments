@@ -111,8 +111,11 @@ const openings = (b: Building, height: HeightField): { readonly windows: readonl
     });
   });
   // A hand-described house (the home) has its street front modelled in Blender: no generic door,
-  // nor windows on the wall nearest its street door.
+  // nor windows on the wall nearest its street door or on the walls it lists as plain (round the
+  // outside space at its SE end).
   const door = b.detail?.door;
+  const near = (p: Vec2, q: Vec2): boolean => Math.hypot(p[0] - q[0], p[1] - q[1]) < 0.05;
+  const plain = (a: Vec2, c: Vec2): boolean => (b.detail?.plain ?? []).some(([pa, pc]) => near(a, pa) && near(c, pc));
   const streetEdge = door
     ? edges.reduce(
         (best, [a, c], i) => {
@@ -145,7 +148,7 @@ const openings = (b: Building, height: HeightField): { readonly windows: readonl
     const floors = Math.max(1, Math.round((b.top - s.ground - 0.45) / LEVEL));
     return Array.from({ length: floors }, (_, f) => f).flatMap((f) => {
       const z = s.ground + f * LEVEL + 1.65;
-      const skip = (f === 0 && si === doorSlot) || s.e === streetEdge || covered(s, z) || hash(b.id * 31 + si * 7 + f) < 0.25;
+      const skip = (f === 0 && si === doorSlot) || s.e === streetEdge || plain(s.a, s.c) || covered(s, z) || hash(b.id * 31 + si * 7 + f) < 0.25;
       return skip ? [] : [{ matrix: place(s.a, s.c, s.t, z), colour }];
     });
   });
@@ -358,6 +361,9 @@ export const buildTown = (world: BaseData, models: Models, lite: boolean): Town 
     Rail: new THREE.MeshStandardMaterial({ color: 0xf4f2ec, roughness: 0.7 }),
     Shade: new THREE.MeshStandardMaterial({ color: 0x8e8b85, roughness: 0.95 }),
     DoorWood: new THREE.MeshStandardMaterial({ color: 0x4a2216, roughness: 0.7 }),
+    // The home's broken beige roller blind, hanging askew over the owner's balcony door.
+    // (no baked AO: it sits between the door, the hood and the awning, which baked it nearly brown)
+    Blind: new THREE.MeshStandardMaterial({ color: 0xd9c49b, roughness: 0.85, side: THREE.DoubleSide }),
   };
   const propMaterials: Readonly<Record<string, THREE.Material>> = {
     Trim: new THREE.MeshStandardMaterial({ color: 0xf3f1ea, roughness: 0.85 }),

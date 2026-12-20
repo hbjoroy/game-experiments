@@ -128,6 +128,8 @@ const main = async (): Promise<void> => {
 
   const player = createCharacter(PLAYER_LOOK);
   scene.add(player.object);
+  // Development aid: ?player=0 hides the player, for screenshots of what stands behind them.
+  const playerShown = params.get("player") !== "0";
   const locals: readonly Character[] = world.people.map((p) => {
     const c = createCharacter(p.look);
     c.object.position.copy(toThree(p.pos[0], p.pos[1], town.ground(p.pos[0], p.pos[1])));
@@ -234,7 +236,7 @@ const main = async (): Promise<void> => {
         env.follow(townCentre);
         break;
       case "Exploring": {
-        player.object.visible = true;
+        player.object.visible = playerShown;
         const p = phase.player;
         streaming.update([p.pos[0], p.pos[1]], [], now);
         const prev = game.previous();

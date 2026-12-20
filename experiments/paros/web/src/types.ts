@@ -76,8 +76,9 @@ export type Building = {
   readonly footprint: readonly Vec2[];
   readonly name?: string;
   /** A hand-described house (the home, docs/spawn-area.md): Blender models its roof terrace,
-   * rooftop rooms and street front; the client only needs where its street door is. */
-  readonly detail?: { readonly door: Vec2 };
+   * rooftop rooms and street front; the client only needs where its street door is and which of
+   * its footprint edges (as [a, c] vertex pairs) take no generic windows. */
+  readonly detail?: { readonly door: Vec2; readonly plain?: readonly (readonly [Vec2, Vec2])[] };
   /** Where this building's shopfronts are (each front's ends on its wall, widened a little) and
    * how high above the street their sign and awning reach: no generic shutter, door or balcony
    * goes there. */
