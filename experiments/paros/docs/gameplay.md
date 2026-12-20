@@ -46,8 +46,14 @@ You arrive, the tap water is not for drinking and the fridge is empty. A newcome
 and carries home a six-pack of plastic bottles. A local takes empty bottles 30 m to the filtered water
 kiosk and fills them for cents. Nobody tells you the kiosk exists until you talk to someone.
 
-Early house troubles (**open**: do these match the owner's experience?): a tripped fuse board, the
-hot-water boiler switch nobody explained, a water cut. Stoves in Greece are electric: no gas bottles.
+Early house troubles (confirmed by the owner): a tripped fuse board, the hot-water boiler switch nobody
+explained, a water cut. Stoves in Greece are electric: no gas bottles.
+
+From the owner's own experience, a trouble that is about people more than plumbing: the water is shut
+off without warning because a handyman is fixing something at a neighbour's. Another neighbour is
+clearly unhappy about it but only explains in Greek, so you understand nothing. And you are treated
+somewhat like an intruder. This is the starting point of the Greek skill and of Belonging: the same
+scene replayed later, when you understand the words and they know your face, plays out differently.
 
 ## Helper or exploiter
 
@@ -94,8 +100,14 @@ Not a morality meter; it runs on the same risk-and-information system as everyth
 - Flirting while attached is allowed and tempting: a short-term glow, sometimes a favour. But it is a
   small town and everyone talks, so the gossip system now works against you.
 - Consequences are social, never a game over: a cold week at home, a neighbour who goes quiet.
-- **Open**: is the player character fixed or chosen at the start? Assumed: chosen, with romance options
-  open regardless of gender.
+- The player character is chosen at the start (decided by the owner), with romance options open
+  regardless of gender.
+
+## Characters
+
+The player and the locals are stick figures today. The gameplay above depends on recognising people and
+caring about them, so they need to be better: a chosen player character, and locals who can be told
+apart at a glance (age, build, clothes, how they stand and move) and recognised from across the street.
 
 ## Changing objectives
 
@@ -109,8 +121,8 @@ Not a morality meter; it runs on the same risk-and-information system as everyth
 ## The neighbourhood
 
 From the owner's memory (2026-12-20), to be improved later. The home is Αλκίμαχου 5. The owner's marks
-are kept as given: `+`, `++`, `+++` and `n` (**open**: read as how much the owner likes the place, `n`
-neutral; if so, use them as how warm and rewarding a place can become, not as honesty).
+are kept as given: `+`, `++`, `+++` are how much the owner likes the place and `n` is neutral
+(confirmed). Use them as how warm and rewarding a place can become, not as honesty.
 
 Down the street from the home:
 
@@ -134,8 +146,15 @@ The other direction, past Trata:
 | A new place where Kali Orexi was | | The unknown: nobody can vouch for it yet |
 | Aromas | | Newcomers passing through |
 | A hotel | | A stream of newcomers; later they are the ones asking you |
-| Aeoli | +++ | The top evening out, something you grow into (**open**: what kind of place is it?) |
+| Aeoli | +++ | A larger taverna with fairly high capacity, family-run; see below |
 | Market Point (on the corner before the beachfront) | ++ | Close and convenient: daily shopping and chat |
+
+**Aeoli: a family, not just a place.** Three people run it: the father, the patriarch; the eldest
+child, a daughter, who manages the kitchen; and a son who is taking over as the formal manager. The
+father cannot let go, so there is a small tension between father and son. For the player this is a
+place where it matters who you talk to: whose word counts on a table, a bill or a favour changes over
+the years as the handover happens, and a regular gets to see it. (**Open**: the names the owner gave are
+not written here until it is settled whether they are real people; see the next paragraph.)
 
 **Real places, invented people.** The owner is fine with using the real places. Recommendation, since
 the game is public: staff are invented, and the bad discoveries (a relabelled fish, an inflated bill)
