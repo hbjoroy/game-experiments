@@ -153,12 +153,14 @@ The other direction, past Trata:
 child, a daughter, who manages the kitchen; and a son who is taking over as the formal manager. The
 father cannot let go, so there is a small tension between father and son. For the player this is a
 place where it matters who you talk to: whose word counts on a table, a bill or a favour changes over
-the years as the handover happens, and a regular gets to see it. (**Open**: the names the owner gave are
-not written here until it is settled whether they are real people; see the next paragraph.)
+the years as the handover happens, and a regular gets to see it. Proposed game names: Antonis (the father), Marina (the daughter), Ionas "Jonas" (the son).
 
-**Real places, invented people.** The owner is fine with using the real places. Recommendation, since
-the game is public: staff are invented, and the bad discoveries (a relabelled fish, an inflated bill)
-are not pinned to a named real business. They sit with invented characters or are seeded per
+**Real places, similar-but-different people** (decided by the owner). Businesses keep their real
+names. The people in them are game characters modelled on the real ones, with names that are similar
+but not the same, so there is familiarity without portraying anyone by name. A changed name alone does
+not hide who a character is when the business is real, so two rules go with it: characters based on
+real people are portrayed warmly, and the bad discoveries (a relabelled fish, an inflated bill) are
+never pinned to a real business. Those sit with wholly invented characters or are seeded per
 playthrough, with the new unnamed place as the natural home for uncertainty.
 
 ## Later
