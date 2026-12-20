@@ -11,6 +11,7 @@ import { groundMesh } from "./ground";
 import { businesses } from "./businesses";
 import { seafront } from "./seafront";
 import { shore } from "./shore";
+import { shoreline } from "./shoreline";
 import { streets } from "./streets";
 import { planter, scenery } from "./vegetation";
 import { garage } from "./vehicles";
@@ -121,14 +122,31 @@ const openings = (b: Building, height: HeightField): { readonly windows: readonl
         { i: -1, d: Infinity },
       ).i
     : -1;
-  const doorSlot = door ? -1 : slots.findIndex((s) => s.e === longest);
+  // Shopfronts: their sign and awning keep generic shutters and doors off that stretch of wall
+  // up to `clear` above the street (a rule for every building with a shopfront).
+  const shops = b.shopfronts ?? [];
+  const covered = (s: (typeof slots)[number], z: number): boolean => {
+    const x = s.a[0] + (s.c[0] - s.a[0]) * s.t;
+    const y = s.a[1] + (s.c[1] - s.a[1]) * s.t;
+    return shops.some((span) => {
+      const dx = span.b[0] - span.a[0];
+      const dy = span.b[1] - span.a[1];
+      const len2 = dx * dx + dy * dy || 1;
+      const u = ((x - span.a[0]) * dx + (y - span.a[1]) * dy) / len2;
+      const off = Math.abs((x - span.a[0]) * dy - (y - span.a[1]) * dx) / Math.sqrt(len2);
+      // a window is 1.3 m tall around z: its bottom must clear the sign and awning
+      return u >= 0 && u <= 1 && off < 1.0 && z - 0.75 < s.ground + span.clear;
+    });
+  };
+  const doorSlot = door ? -1 : slots.findIndex((s) => s.e === longest && !covered(s, s.ground + 1.65));
   // The door model's origin is its threshold, the window's the middle of the opening.
   const doors = doorSlot >= 0 ? [slots[doorSlot]].flatMap((s) => (s ? [{ matrix: place(s.a, s.c, s.t, s.ground), colour }] : [])) : [];
   const windows = slots.flatMap((s, si) => {
     const floors = Math.max(1, Math.round((b.top - s.ground - 0.45) / LEVEL));
     return Array.from({ length: floors }, (_, f) => f).flatMap((f) => {
-      const skip = (f === 0 && si === doorSlot) || s.e === streetEdge || hash(b.id * 31 + si * 7 + f) < 0.25;
-      return skip ? [] : [{ matrix: place(s.a, s.c, s.t, s.ground + f * LEVEL + 1.65), colour }];
+      const z = s.ground + f * LEVEL + 1.65;
+      const skip = (f === 0 && si === doorSlot) || s.e === streetEdge || covered(s, z) || hash(b.id * 31 + si * 7 + f) < 0.25;
+      return skip ? [] : [{ matrix: place(s.a, s.c, s.t, z), colour }];
     });
   });
   return { windows, doors };
@@ -335,6 +353,11 @@ export const buildTown = (world: BaseData, models: Models, lite: boolean): Town 
     Terracotta: new THREE.MeshStandardMaterial({ ...ao, color: 0xa8532e, roughness: 0.9 }),
     Glass: new THREE.MeshStandardMaterial({ color: 0x22303a, roughness: 0.1, metalness: 0.4 }),
     Leaf: new THREE.MeshStandardMaterial({ ...ao, color: 0x4a6a30, roughness: 0.95 }),
+    // White painted metal and concrete without baked AO (thin bars would bake almost black), the
+    // shaded inside of the home's arched recess, its dark red-brown door.
+    Rail: new THREE.MeshStandardMaterial({ color: 0xf4f2ec, roughness: 0.7 }),
+    Shade: new THREE.MeshStandardMaterial({ color: 0x8e8b85, roughness: 0.95 }),
+    DoorWood: new THREE.MeshStandardMaterial({ color: 0x4a2216, roughness: 0.7 }),
   };
   const propMaterials: Readonly<Record<string, THREE.Material>> = {
     Trim: new THREE.MeshStandardMaterial({ color: 0xf3f1ea, roughness: 0.85 }),
@@ -385,7 +408,7 @@ export const buildTown = (world: BaseData, models: Models, lite: boolean): Town 
   });
 
   group.add(
-    groundMesh(world.terrain, cells, height),
+    groundMesh(world.terrain, cells, height, shoreline(world.seawalls)),
     scenery(world.terrain, cells, height),
     streets(world.paths, height),
     shore(world.terrain, cells, height, world.piers, world.seawalls),

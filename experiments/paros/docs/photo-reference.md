@@ -103,7 +103,23 @@ README's decisions; this is the full description it was taken from.
 
 Best pictures for the home: H67, H276, H41, H555, H24, H297, H439, H23.
 
+**Checked 2026-12-20 (third iteration).** The game's street front now follows H297 for the look: balcony slabs
+white and deep-edged (about 0.22 m), white vertical-bar railings, white louvred doors under small flat hoods,
+the arched recess in shade with the dark red-brown door at its back and a marble step, the cream awning over the
+SE balcony. Open conflict, left as the owner described it (2026-12-12): H297 shows one large balcony (about
+3.5 m) above the arch and smaller ones further SE, while the survey has three 2.7 m balconies at even spacing
+plus the recessed one; to be settled with the owner. The footprint and the rooftop structure were re-checked
+on Bing z19 imagery: they agree within about a metre, so they were not moved. The stub next door has a white
+bar railing round its roof.
+
 ## Parikia round the home and the seafront (surroundings_and_town)
+
+**Backdrop (2026-12-20).** The views from the roof (H322, H399, H542, H553 N/NW; H41, H340, H292, H415 S/SE/E)
+are what the distant backdrop is checked against: the ridge to the S/SE with the monastery of Agioi Anargyroi
+on its slope (OpenStreetMap way 449402219, about 1.4 km SE of the seafront: high confidence), the hills to the
+E, Krios across the bay, the islets at the bay mouth. Further monasteries mapped in OSM, for when the map grows
+or the backdrop gets more landmarks: Christou tou Dasous and Agios Arsenios (about 4 km S, on the hill above
+the road south), Panagia Thapsana (about 3.5 km SE), Longovarda (about 5 km NE, above the Naoussa road).
 
 - **pine**: Norfolk Island pine next to the Little Green Rocket terrace, WNW of the house (bearing ~290°, ~50-55 m). Single straight trunk, tiered horizontal branches, conical crown; ~18-22 m tall, i.e. its top is roughly as far above the house roof as the roof is above the street. March sunsets fall left (S) of it, July sunsets right of/behind it. (H2, H17, H86, H302, H555, N11, N177, N191)
 - **neighbours**: NW: the stub = low open rough-stone/concrete-frame one-storey structure (H24); then the Trata corner building with blue-white striped awnings and flat roof with solar heater (H70, H302, H553, N61). SE: taller two-storey (+) neighbour with a recessed doorway, awnings and balconies; its roof wall rises 1-2 m above ours (H41, H297). NE/E: lower flat roofs with clothes lines (H139/140), then a gravel parking lot with cars, hedges and low block walls (H292, H346, H510). Across the street (SW): two-storey white houses with arched ground-floor loggias, blue shutters and balconies (H340, H546).

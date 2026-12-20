@@ -1827,7 +1827,7 @@ def survey_edited(ops: list, buildings: list) -> list:
         changed = {
             "replace": lambda b: {**b, "footprint": ccw([tuple(q) for q in op["footprint"]])}
             | ({"height": surveyed_height(op["storeys"])} if "storeys" in op else {}),
-            "storeys": lambda b: {**b, "height": surveyed_height(op["storeys"])},
+            "storeys": lambda b: {**b, "height": surveyed_height(op["storeys"])} | ({"roof_edge": op["roof_edge"]} if "roof_edge" in op else {}),
         }[op["op"]]
         return [changed(b) if b in hit else b for b in buildings]
 
@@ -2140,19 +2140,170 @@ HARBOURS = ASSETS / "source" / "harbours.json"
 MOLE_ID_BASE = 6_000_000_000_000
 
 
-def survey_moles(harbours: dict) -> list:
-    def deck(k: int, m: dict) -> dict:
-        (ax, ay), (bx, by) = m["line"]
-        n = math.hypot(bx - ax, by - ay)
-        side = 1.0 if m.get("side", "right") == "right" else -1.0
-        rx, ry = side * (by - ay) / n * m["deck_width"], side * -(bx - ax) / n * m["deck_width"]
-        return {
-            "id": MOLE_ID_BASE + k,
-            "kind": "Pier",
-            "shape": {"kind": "Area", "polygon": ccw([(ax, ay), (bx, by), (bx + rx, by + ry), (ax + rx, ay + ry)])},
-        }
+# Surveyed shore (harbours.json, 2026-12-20). The terrain raster is 2 m, so on its own it draws a
+# straight quay as a staircase, and where it was grown from the seafront road and the OSM coastline it
+# missed the real quay by up to 11 m. The survey gives the quay edges as lines (`quays`: land on the
+# left, water on the right, like the OSM coastline) and the piers and moles as outlines (`piers`), read
+# off the imagery; they are authoritative: the raster is made to agree with them (`burn_shore`), and
+# within SHORE_SNAP of a quay line the line itself decides land or water, in the rules
+# (`World::ground_at`) and in the client's ground mesh, which ends exactly on it.
+SHORE_SNAP = 3.0  # = core's SHORE_SNAP and the client's: the reach of a quay line over the raster
+WATER_BURN = 14.0  # cells this far out on the water side of a quay line are water
+LAND_BURN = 5.0  # and this far in on its land side are land
+OSM_WALL_CLEAR = 12.0  # OSM-derived quay walls this close to a surveyed quay or pier give way to it
+BEACH_CLEAR = 4.0  # no quay wall along a beach
 
-    return [deck(k, m) for k, m in enumerate(harbours.get("moles", [])) if m.get("confidence") in TRUSTED]
+
+def survey_piers(harbours: dict) -> tuple:
+    """(pier records, OSM ids they replace) for every trusted surveyed pier or mole."""
+    items = [p for p in harbours.get("piers", []) if p.get("confidence") in TRUSTED]
+    piers = [
+        {"id": MOLE_ID_BASE + k, "kind": "Pier", "shape": {"kind": "Area", "polygon": ccw([tuple(q) for q in p["polygon"]])}}
+        for k, p in enumerate(items)
+    ]
+    return piers, {i for p in items for i in p.get("replaces", [])}
+
+
+def survey_quays(harbours: dict) -> list:
+    return [[tuple(q) for q in w["points"]] for w in harbours.get("quays", []) if w.get("confidence") in TRUSTED]
+
+
+def survey_land(harbours: dict, key: str = "land") -> list:
+    """The trusted `land` (or `water`) polygons of the harbour survey: ground the raster had wrong."""
+    return [[tuple(q) for q in a["polygon"]] for a in harbours.get(key, []) if a.get("confidence") in TRUSTED]
+
+
+def shore_side(p, walls: list, reach: float):
+    """(distance, "water" | "land") of p from the nearest quay line within reach, or None (none
+    within reach, or the nearest point is the open end of a line). Water lies right of each line.
+    At a corner between two segments the side is read against the mean of their normals, so a
+    point off a convex corner is water and one inside a concave corner land. Mirrors
+    `world::shore_side` in core and `shoreSide` in the client."""
+    best = None
+    for line in walls:
+        n = len(line)
+        for k in range(n - 1):
+            (ax, ay), (bx, by) = line[k], line[k + 1]
+            dx, dy = bx - ax, by - ay
+            ll = dx * dx + dy * dy
+            if ll < 1e-9:
+                continue
+            t = max(0.0, min(1.0, ((p[0] - ax) * dx + (p[1] - ay) * dy) / ll))
+            cx, cy = ax + dx * t, ay + dy * t
+            d = math.hypot(p[0] - cx, p[1] - cy)
+            if d > reach or (best is not None and d >= best[0] - 1e-9):
+                continue
+            if 0.0 < t < 1.0:
+                side = "water" if dx * (p[1] - ay) - dy * (p[0] - ax) < 0 else "land"
+            else:
+                v = k if t == 0.0 else k + 1
+                if v == 0 or v == n - 1:
+                    best = (d, None)
+                    continue
+                (px, py), (qx, qy), (rx, ry) = line[v - 1], line[v], line[v + 1]
+                n1 = math.hypot(qx - px, qy - py) or 1.0
+                n2 = math.hypot(rx - qx, ry - qy) or 1.0
+                # right normals (dy, -dx) of both segments, summed
+                nx, ny = (qy - py) / n1 + (ry - qy) / n2, -(qx - px) / n1 - (rx - qx) / n2
+                side = "water" if (p[0] - qx) * nx + (p[1] - qy) * ny > 0 else "land"
+            best = (d, side)
+    return None if best is None or best[1] is None else best
+
+
+def clip_osm_walls(osm: list, surveyed: list, piers: list, terrain: dict) -> list:
+    """The OSM-derived quay walls that the survey does not replace: points within OSM_WALL_CLEAR of a
+    surveyed quay or pier, or within BEACH_CLEAR of beach sand, are dropped and the rest split into runs."""
+    near = unary_union([LineString(w) for w in surveyed] + [Polygon(p["shape"]["polygon"]) for p in piers]).buffer(OSM_WALL_CLEAR)
+    grid, cell, (ox, oy) = terrain["_grid"], terrain["cell"], terrain["origin"]
+    rows, cols = len(grid), len(grid[0])
+    reach = int(math.ceil(BEACH_CLEAR / cell))
+
+    def beach(x, y) -> bool:
+        c, r = int((x - ox) / cell), int((y - oy) / cell)
+        return any(0 <= rr < rows and 0 <= cc < cols and grid[rr][cc] == SAND for rr in range(r - reach, r + reach + 1) for cc in range(c - reach, c + reach + 1))
+
+    runs = []
+    for w in osm:
+        current = []
+        for pt in w:
+            if near.contains(Point(pt)) or beach(*pt):
+                if len(current) >= 3:
+                    runs.append(current)
+                current = []
+            else:
+                current.append(pt)
+        if len(current) >= 3:
+            runs.append(current)
+    return runs
+
+
+def burn_shore(terrain: dict, rect, walls: list, piers: list, land: list, water: list, buildings: list) -> dict:
+    """Make the raster agree with the quay lines: water side cells (centres) within WATER_BURN of
+    their nearest line become sea, land side ones within LAND_BURN that were sea become paved; surveyed
+    land is paved and surveyed water is sea; then every pier outline is filled with pier again (a
+    pier stands in the water)."""
+    grid = [row[:] for row in terrain["_grid"]]
+    rows, cols = len(grid), len(grid[0])
+    housed = [[False] * cols for _ in range(rows)]
+    for b in buildings:
+        fill_polygon(housed, b["footprint"], rect, True, cols, rows)
+    for poly in land:
+        fill_polygon(grid, poly, rect, PAVED, cols, rows)
+    candidates: dict = {}
+    for w in walls:
+        x0, y0 = min(x for x, _ in w) - WATER_BURN, min(y for _, y in w) - WATER_BURN
+        x1, y1 = max(x for x, _ in w) + WATER_BURN, max(y for _, y in w) + WATER_BURN
+        for r in range(max(0, int((y0 - rect[1]) / CELL)), min(rows, int((y1 - rect[1]) / CELL) + 1)):
+            for c in range(max(0, int((x0 - rect[0]) / CELL)), min(cols, int((x1 - rect[0]) / CELL) + 1)):
+                candidates[(r, c)] = True
+    to_sea = to_land = 0
+    for r, c in candidates:
+        if housed[r][c]:
+            continue
+        side = shore_side((rect[0] + (c + 0.5) * CELL, rect[1] + (r + 0.5) * CELL), walls, WATER_BURN)
+        if side is None:
+            continue
+        d, kind = side
+        if kind == "water" and grid[r][c] != SEA:
+            grid[r][c] = SEA
+            to_sea += 1
+        elif kind == "land" and d <= LAND_BURN and grid[r][c] == SEA:
+            grid[r][c] = PAVED
+            to_land += 1
+    for poly in water:
+        fill_polygon(grid, poly, rect, SEA, cols, rows)
+    for p in piers:
+        fill_polygon(grid, p["shape"]["polygon"], rect, PIER, cols, rows)
+    print(f"shore: {to_sea} cells made water and {to_land} made land along {len(walls)} quay lines")
+    return {**terrain, "runs": [rle(row) for row in grid], "_grid": grid}
+
+
+def ground_at(terrain: dict, walls: list, piers: list, p) -> int:
+    """The ground at p as the rules see it (`World::ground_at`): pier inside a pier outline; else
+    within SHORE_SNAP of a quay line, its side; else the raster (a pier cell outside every outline is
+    what its nearest other neighbour is)."""
+    grid, cell, (ox, oy) = terrain["_grid"], terrain["cell"], terrain["origin"]
+    rows, cols = len(grid), len(grid[0])
+    c, r = math.floor((p[0] - ox) / cell), math.floor((p[1] - oy) / cell)
+    v = grid[r][c] if 0 <= r < rows and 0 <= c < cols else SEA
+    if any(point_in_polygon(p, q["shape"]["polygon"]) for q in piers):
+        return PIER
+    side = shore_side(p, walls, SHORE_SNAP)
+    if side is not None:
+        if side[1] == "water":
+            return SEA
+        if v in (SEA, PIER):
+            return PAVED
+        return v
+    if v == PIER:
+        others = [
+            (max(abs(p[0] - (ox + (cc + 0.5) * cell)), abs(p[1] - (oy + (rr + 0.5) * cell))), grid[rr][cc])
+            for rr in (r - 1, r, r + 1)
+            for cc in (c - 1, c, c + 1)
+            if 0 <= rr < rows and 0 <= cc < cols and grid[rr][cc] != PIER
+        ]
+        return min(others)[1] if others else SEA
+    return v
 
 
 # Hull outlines: must match BoatKind::hull and Boat::new in crates/core/src/world.rs (and HULL in
@@ -2182,23 +2333,34 @@ def hull_outline(pos, heading: float, kind: str, length: float) -> Polygon:
     return Polygon([at(0.5, 0), at(0.28, 0.82), at(-0.08, 1), at(-0.5, stern), at(-0.5, -stern), at(-0.08, -1), at(0.28, -0.82)])
 
 
-def moor_boats(harbours: dict, terrain: dict, rect, buildings: list, vehicles: list, trees: list, barriers: list) -> list:
+def moor_boats(harbours: dict, terrain: dict, rect, walls: list, piers: list, buildings: list, vehicles: list, trees: list, barriers: list) -> list:
     """Every trusted row and single boat, as Boat records for the core. A fold: each boat is placed
     clear of land, piers and the boats before it, moved out along its heading (and a little sideways)
-    up to BOAT_SLIDE metres if it must be; one that still does not fit is left out and reported."""
+    up to BOAT_SLIDE metres if it must be; one that still does not fit is left out and reported.
+
+    Afloat means: every point along its outline (grown by BOAT_CLEAR) and its middle is water as the
+    rules see it (`ground_at`: the surveyed quay lines and pier outlines, then the raster), so a boat
+    lies right against a quay, as moored boats do, and the core's test of the same points holds."""
     grid, cell = terrain["_grid"], terrain["cell"]
     rows, cols = len(grid), len(grid[0])
+    near_walls = lambda body: [w for w in walls if LineString(w).distance(body) < SHORE_SNAP + 1.0]
+    near_piers = lambda body: [p for p in piers if Polygon(p["shape"]["polygon"]).distance(body) < 1.0]
 
     def wet(body) -> bool:
+        ring = body.exterior
+        samples = [ring.interpolate(k * 0.25) for k in range(int(ring.length / 0.25) + 1)] + [body.centroid]
+        ws, ps = near_walls(body), near_piers(body)
+        if any(Polygon(p["shape"]["polygon"]).intersects(body) for p in ps):
+            return False
+        if not all(ground_at(terrain, ws, ps, (q.x, q.y)) == SEA for q in samples):
+            return False
+        # and no land cell lies wholly inside it (beyond the quay lines' reach)
         x0, y0, x1, y1 = body.bounds
-        i0, i1 = int((x0 - rect[0]) // cell), int((x1 - rect[0]) // cell)
-        j0, j1 = int((y0 - rect[1]) // cell), int((y1 - rect[1]) // cell)
-        # beyond the raster is open sea (boats at anchor out in the bay)
         return all(
-            not (0 <= j < rows and 0 <= i < cols) or grid[j][i] == SEA
-            for j in range(j0, j1 + 1)
-            for i in range(i0, i1 + 1)
-            if body.intersects(box(rect[0] + i * cell, rect[1] + j * cell, rect[0] + (i + 1) * cell, rect[1] + (j + 1) * cell))
+            not (0 <= j < rows and 0 <= i < cols) or grid[j][i] == SEA or not body.contains(Point(rect[0] + (i + 0.5) * cell, rect[1] + (j + 0.5) * cell))
+            or shore_side((rect[0] + (i + 0.5) * cell, rect[1] + (j + 0.5) * cell), ws, SHORE_SNAP) is not None
+            for j in range(int((y0 - rect[1]) // cell), int((y1 - rect[1]) // cell) + 1)
+            for i in range(int((x0 - rect[0]) // cell), int((x1 - rect[0]) // cell) + 1)
         )
 
     def dry(body) -> bool:
@@ -2409,11 +2571,31 @@ def seafront_shops(data: dict, buildings: list, paths: list, terrain: dict, rect
                         "terrace": round(depth, 2),
                         "colour": colour,
                         "awning": "None" if e["kind"] in ("Hotel", "Bank", "PostOffice", "Pharmacy") else awning,
+                        "_building": bid,
                     }
                 )
     counts = {k: sum(1 for s in shops if s["kind"] == k) for k in sorted({s["kind"] for s in shops})}
     print(f"shops: {len(shops)} shopfronts ({counts}), {sum(1 for s in shops if s['terrace'])} with a terrace, {sum(1 for s in shops if s['name'])} named")
     return shops
+
+
+SHOP_CLEAR = 3.6  # metres above the street a shopfront's sign and awning reach: no generic window or door below it
+SHOP_SPAN_MARGIN = 0.4  # nor within this of either end of the front
+
+
+def with_shop_spans(buildings: list, shops: list) -> list:
+    """Buildings with a shopfront list where it is (`shopfronts`: the front's ends on its wall, and
+    how high above the street its sign and awning reach), so the client keeps its generic shutters,
+    doors and balconies off the sign and the awning on every such building."""
+    spans: dict = {}
+    for s in shops:
+        ux, uy = -math.sin(s["facing"]), math.cos(s["facing"])  # along the wall
+        half = s["width"] / 2 + SHOP_SPAN_MARGIN
+        (px, py) = s["pos"]
+        spans.setdefault(s["_building"], []).append(
+            {"a": [round(px - ux * half, 2), round(py - uy * half, 2)], "b": [round(px + ux * half, 2), round(py + uy * half, 2)], "clear": SHOP_CLEAR}
+        )
+    return [b | {"shopfronts": spans[b["id"]]} if b["id"] in spans else b for b in buildings]
 
 
 def shop_terraces(data: dict, buildings: list, paths: list, elev: dict) -> list:
@@ -2540,6 +2722,27 @@ def survey_details(surveys: list, buildings: list, elev: dict) -> list:
             return [[round(x, 2), round(y, 2)] for x, y in ccw(list(g.exterior.coords)[:-1])]
 
         f = d["facade"]
+        # The street front's items stand on the street wall itself: the frame's v is a hand-measured
+        # offset, and the wall is not quite parallel to u (0.5 m off over its length), so each item
+        # is projected onto the footprint edge nearest the arch.
+        arch_at = xy(*f["arch"]["at"])
+        front = min(
+            ((a, c) for a, c in zip(fp, fp[1:] + fp[:1]) if math.dist(a, c) > 2.0),
+            key=lambda e: point_segment_distance(arch_at, e[0], e[1]),
+        )
+
+        def on_front(p) -> list:
+            (ax, ay), (cx, cy) = front
+            n2 = (cx - ax) ** 2 + (cy - ay) ** 2
+            t = ((p[0] - ax) * (cx - ax) + (p[1] - ay) * (cy - ay)) / n2
+            return [round(ax + (cx - ax) * t, 2), round(ay + (cy - ay) * t, 2)]
+
+        def fxy(u, v) -> list:
+            return on_front(xy(u, v))
+
+        # outward from the street wall (CCW footprint: outward is to the right of a -> c)
+        out = round(math.atan2(-(front[1][0] - front[0][0]), front[1][1] - front[0][1]), 4)
+
         detail = {
             "roof": roof,
             "street": round(street, 2),
@@ -2554,17 +2757,17 @@ def survey_details(surveys: list, buildings: list, elev: dict) -> list:
                 for o in d["openings"]
             ]
             + [
-                {"kind": "Arch", "pos": xy(*f["arch"]["at"]), "z": round(street, 2), "facing": face("-v"), "width": f["arch"]["width"], "height": f["arch"]["height"], "depth": f["arch"]["depth"]},
+                {"kind": "Arch", "pos": fxy(*f["arch"]["at"]), "z": round(street, 2), "facing": out, "width": f["arch"]["width"], "height": f["arch"]["height"], "depth": f["arch"]["depth"]},
             ]
             + [
-                {"kind": "Window", "pos": xy(*w["at"]), "z": round(street + 1.0, 2), "facing": face("-v"), "width": w["width"], "height": w["height"], "shutters": w["shutters"]}
+                {"kind": "Window", "pos": fxy(*w["at"]), "z": round(street + 1.0, 2), "facing": out, "width": w["width"], "height": w["height"], "shutters": w["shutters"]}
                 for w in f["windows"]
             ],
             "balconies": [
                 {
-                    "pos": xy(*bl["at"]),
+                    "pos": fxy(*bl["at"]),
                     "z": round(street + bl["floor"], 2),
-                    "facing": face("-v"),
+                    "facing": out,
                     "width": bl["width"],
                     "depth": bl["depth"],
                     "canopy": bl.get("canopy", False),
@@ -2574,14 +2777,14 @@ def survey_details(surveys: list, buildings: list, elev: dict) -> list:
                 for bl in f["balconies"]
             ],
             "carport": {
-                "from": xy(f["carport"]["from_u"], f["arch"]["at"][1]),
-                "to": xy(f["carport"]["to_u"], f["arch"]["at"][1]),
+                "from": fxy(f["carport"]["from_u"], f["arch"]["at"][1]),
+                "to": fxy(f["carport"]["to_u"], f["arch"]["at"][1]),
                 "z": round(street, 2),
-                "facing": face("-v"),
+                "facing": out,
                 "depth": f["carport"]["depth"],
                 "height": f["carport"]["height"],
             },
-            "downpipe": xy(*f["downpipe"]),
+            "downpipe": fxy(*f["downpipe"]),
             "items": [
                 {"kind": it["kind"], "pos": xy(*it["at"]), "z": item_z(it), "turn": round(face("+u") + it.get("turn", 0.0), 4), **({"height": it["height"]} if "height" in it else {})}
                 for it in d["items"]
@@ -2705,12 +2908,18 @@ def convert(osm_path: Path, story_path: Path, dem_dir: Path) -> dict:
         near = sum(1 for q in poly if any(point_segment_distance(q, a, b) < REVETMENT_REACH for a, b in roads))
         return not walked and near >= 0.7 * len(poly)
 
+    # Every pier is an outline from here on: the rules and the boat placement test containment.
+    piers = [
+        pr if pr["shape"]["kind"] == "Area"
+        else {**pr, "shape": {"kind": "Area", "polygon": ccw(dedupe([(round(x, 2), round(y, 2)) for x, y in
+              LineString(pr["shape"]["points"]).buffer(pr["shape"]["width"] / 2, cap_style=2).exterior.coords[:-1]]))}}
+        for pr in piers
+    ]
     rocks = [pr["shape"]["polygon"] for pr in piers if revetment(pr)]
-    piers = [pr for pr in piers if not revetment(pr)]
     harbours = json.loads(HARBOURS.read_text(encoding="utf-8"))
-    moles = survey_moles(harbours)
-    print(f"harbours: {len(moles)} mole decks surveyed")
-    piers += moles
+    surveyed_piers, replaced = survey_piers(harbours)
+    piers = [pr for pr in piers if not revetment(pr) and pr["id"] not in replaced] + surveyed_piers
+    print(f"harbours: {len(surveyed_piers)} piers and moles surveyed, replacing OSM {sorted(replaced)}")
 
     coast = next(pts for _, tags, pts in ways if tags.get("natural") == "coastline")
     land = land_mask([to_local(*p) for p in coast], rect, CELL)
@@ -2735,8 +2944,10 @@ def convert(osm_path: Path, story_path: Path, dem_dir: Path) -> dict:
     terrain = terrain_grid(rect, land, buildings, paths, piers, areas, rocks)
     paths = [seafront(p, terrain) for p in paths]
     terrain = pave_promenades(terrain, paths)
-    walls = seawalls([to_local(*p) for p in coast], paths, piers)
+    quays = survey_quays(harbours)
+    walls = quays + clip_osm_walls(seawalls([to_local(*p) for p in coast], paths, piers), quays, surveyed_piers, terrain)
     terrain = close_quays(terrain, walls)
+    terrain = burn_shore(terrain, rect, walls, piers, survey_land(harbours), survey_land(harbours, "water"), buildings)
     yard_list = yards(paths, buildings, areas, terrain, rect, surveys)
     terrain = yards_under_houses(paint_yards(terrain, rect, yard_list), rect, buildings)
     elevation = elevation_grid(rect, dem_sampler(dem_dir), terrain, paths, buildings, walls)
@@ -2813,10 +3024,12 @@ def convert(osm_path: Path, story_path: Path, dem_dir: Path) -> dict:
     trees += garden_trees(terrain, yard_list, buildings, [w for w in barriers if w["kind"] == "Wall"], keep_clear)
     trees = clear_round_landmarks(clear_of_barriers(trees, barriers), surveyed_ids)
     vehicles = survey_vehicles(surveys, buildings, terrain, trees, barriers)
-    boats = moor_boats(harbours, terrain, rect, buildings, vehicles, trees, barriers)
+    boats = moor_boats(harbours, terrain, rect, walls, piers, buildings, vehicles, trees, barriers)
     business_data = json.loads(BUSINESSES.read_text(encoding="utf-8"))
     shopfronts = seafront_shops(business_data, buildings, paths, terrain, rect, elevation)
     terraces = shop_terraces(business_data, buildings, paths, elevation)
+    buildings = with_shop_spans(buildings, shopfronts)
+    shopfronts = [{k: v for k, v in s.items() if k != "_building"} for s in shopfronts]
 
     return {
         "attribution": "Map data © OpenStreetMap contributors, ODbL 1.0 · Buildings: Microsoft, ODbL 1.0 · Elevation: produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA · Business names: OpenStreetMap (ODbL 1.0) and Overture Maps Foundation (CDLA Permissive 2.0)",

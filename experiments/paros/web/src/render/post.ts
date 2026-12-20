@@ -47,7 +47,9 @@ const grade = {
     }`,
 };
 
-export const createPost = (renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera, quality: Quality): Post => {
+/** `aoBox`: where ambient occlusion applies (three coordinates): the map, not the distant backdrop,
+ * whose depth at kilometres is too coarse for it (it came out black). */
+export const createPost = (renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera, quality: Quality, aoBox: THREE.Box3): Post => {
   switch (quality) {
     case "Lite":
       return { render: () => renderer.render(scene, camera), resize: () => undefined };
@@ -62,6 +64,7 @@ export const createPost = (renderer: THREE.WebGLRenderer, scene: THREE.Scene, ca
       ao.updateGtaoMaterial({ radius: 1.4, distanceExponent: 1.3, thickness: 2.0, scale: 1.0, samples: 12 });
       ao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 4, rings: 2, samples: 12 });
       ao.blendIntensity = 1.0;
+      ao.setSceneClipBox(aoBox);
       composer.addPass(ao);
       composer.addPass(new OutputPass());
       composer.addPass(new ShaderPass(grade));

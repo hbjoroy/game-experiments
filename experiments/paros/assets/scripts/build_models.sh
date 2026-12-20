@@ -14,6 +14,8 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
 python3 assets/scripts/chunk_world.py split assets/export/world.json "$stream"
+# the distant backdrop's heights (assets/scripts/crop_dem.py), streamed beside the world
+cp assets/source/dem/backdrop.png assets/source/dem/backdrop.json "$stream/"
 blender -b -P assets/scripts/blender_town.py -- "$stream" "$tmp"
 mkdir -p "$models"
 # `meshopt` only: `optimize` would also merge look-alike materials and prune the UVs, and the

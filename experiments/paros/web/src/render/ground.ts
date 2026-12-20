@@ -7,6 +7,7 @@
 import * as THREE from "three";
 import { CELL, type Terrain } from "../types";
 import type { HeightField } from "./terrain";
+import type { Shoreline } from "./shoreline";
 import { SCANS, scanTexture } from "./scans";
 import { grass, needles, sand, scrub } from "./textures";
 
@@ -146,7 +147,14 @@ vec4 twoScale(sampler2D t, vec2 uv) { return mix(texture2D(t, uv * 0.6), texture
   return material;
 };
 
-export const groundMesh = (t: Terrain, cells: Uint8Array, height: HeightField): THREE.Mesh => {
+/**
+ * The land surface. Along the quay lines (`shore`) the 2 m raster would end the land in a staircase:
+ * a vertex within reach of a line takes the line's side (as the rules do, core `World::ground_at`),
+ * and one on the water side is moved onto the line, so the paving ends exactly on it, where the quay
+ * wall's face stands (shore.ts). The triangles that would run from such a vertex down to the seabed
+ * are left out: under the quay, behind the wall, where nobody sees.
+ */
+export const groundMesh = (t: Terrain, cells: Uint8Array, height: HeightField, shore: Shoreline): THREE.Mesh => {
   const cell = (c: number, r: number): number =>
     c >= 0 && r >= 0 && c < t.cols && r < t.rows ? (cells[r * t.cols + c] ?? CELL.Sea) : CELL.Sea;
   const solid = (v: number): boolean => v !== CELL.Sea;
@@ -156,6 +164,8 @@ export const groundMesh = (t: Terrain, cells: Uint8Array, height: HeightField): 
   const around = (i: number, j: number): readonly number[] => [cell(i - 1, j - 1), cell(i, j - 1), cell(i - 1, j), cell(i, j)];
   const positions = new Float32Array(vcols * vrows * 3);
   const uvs = new Float32Array(vcols * vrows * 2);
+  /** Per vertex: 0 seabed, 1 land, 2 land moved onto a quay line. */
+  const kind = new Uint8Array(vcols * vrows);
   // Per vertex: the mean of the cells around it, then one box blur, so covers meet in soft edges.
   const raw = new Float32Array(vcols * vrows * CHANNELS);
   for (let j = 0; j < vrows; j++) {
@@ -164,10 +174,15 @@ export const groundMesh = (t: Terrain, cells: Uint8Array, height: HeightField): 
       const y = t.origin[1] + j * t.cell;
       const k = j * vcols + i;
       const near = around(i, j);
-      const onLand = near.some((v) => solid(v) && v !== CELL.Pier);
-      positions.set([x, onLand ? height(x, y) : SEABED, -y], k * 3);
-      uvs.set([x / 4, y / 4], k * 2);
-      near.forEach((v) => weightsOf(v).forEach((w, n) => void (raw[k * CHANNELS + n] = (raw[k * CHANNELS + n] ?? 0) + w / 4)));
+      const rasterLand = near.some((v) => solid(v) && v !== CELL.Pier);
+      const hit = rasterLand || near.some((v) => v === CELL.Sea) ? shore([x, y]) : null;
+      const [px, py] = hit?.side === "Water" ? hit.closest : [x, y];
+      kind[k] = hit ? (hit.side === "Water" ? 2 : 1) : rasterLand ? 1 : 0;
+      positions.set([px, kind[k] ? height(px, py) : SEABED, -py], k * 3);
+      uvs.set([px / 4, py / 4], k * 2);
+      // On the quay the paving runs to the edge: the water's cells do not lend it sand.
+      const covers = hit ? near.filter((v) => v !== CELL.Sea && v !== CELL.Pier) : near;
+      covers.forEach((v) => weightsOf(v).forEach((w, n) => void (raw[k * CHANNELS + n] = (raw[k * CHANNELS + n] ?? 0) + w / Math.max(1, covers.length))));
     }
   }
   const blurred = new Float32Array(vcols * vrows * CHANNELS);
@@ -206,7 +221,9 @@ export const groundMesh = (t: Terrain, cells: Uint8Array, height: HeightField): 
       const b = a + 1;
       const c = a + vcols;
       const d = c + 1;
-      indices.push(a, b, d, a, d, c);
+      // A triangle from the quay line down to the seabed would stick out of the quay's face.
+      const keep = (tri: readonly number[]): boolean => !(tri.some((v) => kind[v] === 2) && tri.some((v) => kind[v] === 0));
+      [[a, b, d], [a, d, c]].filter(keep).forEach((tri) => indices.push(...tri));
     }
   }
   // Rock: armour-stone cells, and anything steeper than about 50 degrees (the cliffs, the face where

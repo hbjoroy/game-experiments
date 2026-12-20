@@ -19,11 +19,12 @@ from the same server later, so the client must not assume files are static.
 
 | File | Contents |
 |------|----------|
-| `manifest.json` | `{ "tile": 128, "base": "<hash>", "map": "<hash>", "far": "<hash>", "tiles": { "<i>_<j>": { "data": "<hash>", "model": "<hash>" or null } } }` |
+| `manifest.json` | `{ "tile": 128, "base": "<hash>", "map": "<hash>", "far": "<hash>", "tiles": { "<i>_<j>": { "data": "<hash>", "model": "<hash>" or null } }, "backdrop": { "image": "<hash>", "origin": [x, y], "cell": 64, "cols", "rows", "landmarks": [...] } }` (`backdrop` since 2026-12-20, absent from older builds) |
 | `base.json` | `world.json` without `buildings`, `trees`, `vehicles`, `barriers`, `boats`, `shopfronts` and `terraces` (terrain, elevation, paths, piers, seawalls, places, people, spawn, landmarks, bounds, origin, attribution) |
 | `c_<i>_<j>.json` | `{ "buildings": [...], "trees": [...], "vehicles": [...], "barriers": [...], "boats": [...], "shopfronts": [...], "terraces": [...] }`: the same objects as in `world.json`, in the same relative order. Every key but `buildings` and `trees` is left out when the tile has none; a reader treats any missing key as an empty list |
-| `c_<i>_<j>.glb` | Detailed house bodies of that tile (meshopt-compressed; materials Plaster, PlasterBase, Roof, Stone, Reveal, Marble, Trim; vertex-colour AO; no UVs). Absent when the tile has no modelled building |
+| `c_<i>_<j>.glb` | Detailed house bodies of that tile (meshopt-compressed; materials Plaster, PlasterBase, Roof, Stone, Reveal, Marble, Trim, and on hand-described houses Tile, Screed, Render, Wood, Paint, Fabric, Terracotta, Glass, Leaf, and Rail, Shade, DoorWood (white railings and balcony slabs without AO, the arched recess, its door; also on railed roofs); vertex-colour AO; no UVs). Absent when the tile has no modelled building |
 | `far.glb` | Low-detail town: one mesh node per tile named `far_<i>_<j>` (plain extruded footprints, materials Plaster and Roof, no AO, no bevel). Shown for tiles whose detailed chunk is not loaded |
+| `backdrop.png` | The distant backdrop's heights (2026-12-20, `crop_dem.py`): Copernicus GLO-30 sampled every `cell` metres on the local grid from `origin` (south-west corner), Terrarium RGB (height + 32768 = R·256 + G + B/256, whole metres), the image's top row the southern edge. About 23 kB. Fetched after the first frame; nothing waits for it. `backdrop.json` beside it is its source description; the client reads the same fields from the manifest |
 | `map.png` | Building footprints for the minimap: transparent background, 1 px per metre, covering `bounds` (north up). House `#fbfaf6`, Church `#9fb7dc`, Castle `#b49a78`, 1 px outline `#9c9688` |
 
 - Hashes are the first 10 hex characters of the SHA-256 of the file. The client requests
@@ -56,6 +57,21 @@ from the same server later, so the client must not assume files are static.
   tile of `pos` (the middle of the front on its wall); a covered terrace is `{ "id", "style": "Reeds" | "Vine",
   "polygon", "z", "height" }` in the tile of the mean of its outline. Both are drawn only (the rules do not see
   them), per tile in at most three merged meshes (`render/shopfronts.ts`), the signs on one canvas atlas per tile.
+- `seawalls` and `piers` in `base.json` (2026-12-20) decide land and water at the shore, finer than the 2 m
+  raster: a seawall is a polyline with the land on its left and the water on its right (like the OSM
+  coastline); the surveyed quays of `assets/source/harbours.json` come first, then the OSM coastline and walls
+  away from them. Within `SHORE_SNAP` (3 m) of a seawall its side decides (at a corner the two segments' right
+  normals summed; at an open end no decision), so the quay face is a straight line wherever the raster draws
+  steps. A pier (`{ "kind": "Area", "polygon" }` or `{ "kind": "Line", "points" }`) is its outline: inside it
+  is pier deck, and a raster pier cell outside every outline takes its nearest non-pier neighbour. Core
+  (`shore.rs`, `World::ground_at`), the converter (`ground_at`, boat mooring) and the client (`shoreline.ts`,
+  the ground mesh snaps its water-side vertices onto the line; `shore.ts` puts the wall's water face on it)
+  share these rules.
+- A building with a shopfront lists them (2026-12-20): `"shopfronts": [{ "a": [x, y], "b": [x, y], "clear": 3.6 }]`,
+  each front's ends on its wall widened 0.4 m, and how high above the street its sign and awning reach. The
+  client's generic shutters and doors stay off that stretch below `clear` on every such building.
+- A building may carry `"roof_edge": "Railing"` (2026-12-20, survey `storeys` operations): Blender puts a
+  white bar railing round its roof.
 - `landmarks` in `base.json` (2026-12-12): `[{ "kind": "Araucaria", "pos", "size", "turn" }]`, trees seen from
   everywhere. The client draws them from the base, in every tile near or far; each is also in its tile's
   `trees`, where the rules find its trunk (the client skips it there).
@@ -90,7 +106,8 @@ from the same server later, so the client must not assume files are static.
 
 ## Client
 
-- Loads `manifest.json`, `base.json`, `far.glb`, `map.png`, shared props, tree, vehicle and boat models up front.
+- Loads `manifest.json`, `base.json`, `far.glb`, `map.png`, shared props, tree, vehicle and boat models up front;
+  `backdrop.png` after the first frame (one mesh, one draw call, `render/backdrop.ts`).
 - Vehicles are instanced per tile from `models/vehicles.glb` (objects Hatchback, Saloon, Van,
   Scooter; front along +x, origin at the ground centre, so a model turns by the core heading about
   three's y axis unchanged; materials Body, Glass, Tyre, Trim, Light, TailLight, Rim). The body

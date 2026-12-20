@@ -78,7 +78,13 @@ export type Building = {
   /** A hand-described house (the home, docs/spawn-area.md): Blender models its roof terrace,
    * rooftop rooms and street front; the client only needs where its street door is. */
   readonly detail?: { readonly door: Vec2 };
+  /** Where this building's shopfronts are (each front's ends on its wall, widened a little) and
+   * how high above the street their sign and awning reach: no generic shutter, door or balcony
+   * goes there. */
+  readonly shopfronts?: readonly ShopSpan[];
 };
+
+export type ShopSpan = { readonly a: Vec2; readonly b: Vec2; readonly clear: number };
 
 export type PathKind = "Road" | "Street" | "Alley" | "Steps";
 
@@ -339,6 +345,27 @@ export type Manifest = {
   readonly map: string;
   readonly far: string;
   readonly tiles: Readonly<Record<string, { readonly data: string; readonly model: string | null }>>;
+  /** The distant backdrop's heights (backdrop.png, Terrarium-encoded, row 0 the southern edge) and
+   * where they lie; absent from an older build. */
+  readonly backdrop?: BackdropInfo;
+};
+
+export type BackdropInfo = {
+  readonly image: string;
+  readonly origin: Vec2;
+  readonly cell: number;
+  readonly cols: number;
+  readonly rows: number;
+  readonly landmarks: readonly BackdropLandmark[];
+};
+
+/** A building on the backdrop, drawn as a few white blocks (`size`: footprint, metres). */
+export type BackdropLandmark = {
+  readonly id: string;
+  readonly kind: "Monastery";
+  readonly name: string;
+  readonly pos: Vec2;
+  readonly size: Vec2;
 };
 
 /** A tile of the streaming grid (docs/streaming.md), `(floor(x / tile), floor(y / tile))`. */

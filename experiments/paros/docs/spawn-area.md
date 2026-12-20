@@ -415,22 +415,38 @@ Read by the converter like spawn-area.json (`SURVEYS`); only `high` and `medium`
   footprint edge, the rooftop rooms, the chimneys) for the rules and its `detail` for Blender. One entry: the
   home, Αλκίμαχου 5 (OSM 1474966089), from the owner and `docs/photo-reference.md`.
 
-### `harbours.json` (`schema: "harbours/1"`, 2026-12-12)
+### `harbours.json` (`schema: "harbours/1"`, 2026-12-12, surveyed lines 2026-12-20)
 
-The harbours' boats and decks from the imagery survey and the owner's photos, read by the converter
-(`HARBOURS`; only `high` and `medium` items):
+The harbours' quays, piers, boats and decks from the imagery survey and the owner's photos, read by the converter
+(`HARBOURS`; only `high` and `medium` items). Since 2026-12-20 the quay lines and pier outlines are measured on
+Bing z19 imagery (reference only, never committed): each straight face fitted to the brightness step between
+paving and water along many short profiles (scratch tool, not in the repo), then checked by drawing it back over
+the imagery. OSM was 6-8 m inland of the real quay at the fishing harbour and the square, 8 m seaward at the port
+quay; its piers 3-8 m east of the imagery (the ferry pier 3.4 m, the excursion mole 6-8 m); the marina had no
+OSM piers at all; the earlier inferred finger pier was 10-14 m too far west and the fishing harbour's mole deck
+about 5 m south-east of the real one.
 
-* `moles[]`: `{id, osm, line[[x,y],[x,y]], deck_width, side: right|left, confidence, note}`: a deck `deck_width`
-  wide on that side of the line, painted as pier and laid at quay level. The fishing harbour's mole (OSM 504438261,
-  taken for a revetment before, 8 m) and the marina's finger pier (inferred from its boats, 5 m).
+* `quays[]`: `{id, line[[x,y],...], confidence, note}`: the land on the left of the line, the water on the
+  right (like the OSM coastline). The fishing harbour's quay (from the square round the basin to the mole's
+  root), the marina's south quay and east arm, the port quay to the ferry pier, the quay west of the ferry pier.
+* `piers[]`: `{id, replaces?: OSM id, polygon, confidence, note}`: the deck outline (the fishing harbour's mole
+  7.6 m wide, the marina's breakwater with its head, the marina's jetty about 3 m wide, the excursion mole
+  replacing OSM 491212155, the ferry pier replacing OSM 975058659).
+* `land[]` / `water[]`: `{id, polygon, note}`: areas set to paving or to water outright (the marina's east arm;
+  the two basins, the harbour mouths and the water round the piers, where the raster had stamped land from
+  paths and old outlines).
 * `rows[]`: `{id, harbour, from, to, count, heading: radians | "along", length[min,max], kinds{Kind: weight},
   layout, seen, confidence}`: `count` boats with their sterns spread along from→to (bows along `heading`;
-  `along`: alternately alongside and perpendicular), kind and length hashed from the id.
+  `along`: alternately alongside and perpendicular), kind and length hashed from the id. Re-registered
+  2026-12-20 onto the surveyed faces, 0.3 m into the water.
 * `boats[]`: `{id, kind, berth: Afloat|Ashore, pos, heading, length, seen, confidence}`.
 
-The converter moves each boat out along its heading until it is clear of land, piers and the boats placed before
-it (`moor_boats`) and reports what it left out (15 of 109 on 2026-12-12: the fishing harbour's west quay, the
-marina finger's east side, two single boats on the pier).
+The converter burns the lines into the raster (water 14 m out from a quay, paving 5 m in, then the land and
+water areas, then the pier outlines), keeps the OSM coastline only away from the surveyed lines (12 m), and
+moves each boat out along its heading until it is clear of land, piers and the boats placed before it
+(`moor_boats`), reporting what it left out: 15 of 109 on 2026-12-12; none of 110 on 2026-12-20 (109 moored,
+`hauled-2` is low confidence and not read; two moved more than 3 m to clear the quay: FH-mole-E/1 7.0 m and
+FH-mole-E/2 4.0 m, at the mole's root where its row starts inside the quay corner).
 
 ### `seafront-businesses.json` (`schema: "businesses/1"`, 2026-12-12)
 

@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use crate::geom;
+use crate::shore::{PierFile, Shore, Side};
 
 /// Height of the sea surface. Heights are metres above sea level; the waterfront is a little above.
 pub const SEA_LEVEL: f32 = 0.0;
@@ -565,7 +566,7 @@ struct Elevation {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-struct Index {
+pub(crate) struct Index {
     origin: Vec2,
     cols: usize,
     rows: usize,
@@ -649,6 +650,7 @@ impl Default for World {
                 rows: 2,
                 heights: vec![0.0; 4],
             },
+            shore: Shore::default(),
             chunks: BTreeMap::new(),
             extent: Extent::Streamed,
         }
@@ -673,6 +675,8 @@ pub struct World {
     pub spawn: Spawn,
     terrain: Terrain,
     elevation: Elevation,
+    /// The surveyed quay lines and pier outlines, finer than the terrain raster near the water.
+    shore: Shore,
     chunks: BTreeMap<ChunkId, Chunk>,
     extent: Extent,
 }
@@ -690,6 +694,11 @@ struct WorldFile {
     vehicles: Option<Vec<VehicleFile>>,
     barriers: Option<Vec<BarrierFile>>,
     boats: Option<Vec<BoatFile>>,
+    /// Quay lines, water on the right of each (absent from older files and test worlds).
+    #[serde(default)]
+    seawalls: Vec<Vec<Vec2>>,
+    #[serde(default)]
+    piers: Vec<PierFile>,
     places: Vec<Place>,
     people: Vec<Person>,
     spawn: Spawn,
@@ -843,6 +852,7 @@ impl World {
             spawn: file.spawn,
             terrain,
             elevation,
+            shore: Shore::from_files(file.seawalls, file.piers),
             chunks,
             extent,
         })
@@ -958,21 +968,63 @@ impl World {
             .filter_map(|id| self.chunks.get(&id))
     }
 
-    /// Ground type at a point; outside the map is open sea.
+    /// Ground type at a point; outside the map is open sea. Pier and mole decks are their
+    /// outlines; within [`crate::SHORE_SNAP`] of a quay line the line decides land or water; elsewhere
+    /// the 2 m terrain raster (a pier cell outside every outline is what its nearest other
+    /// neighbour is: the outline cut it).
     pub fn ground_at(&self, p: Vec2) -> Ground {
+        if self.shore.on_pier(p) {
+            return Ground::Pier;
+        }
+        match (self.shore.side(p), self.raster_at(p)) {
+            (Some((_, Side::Water)), _) => Ground::Sea,
+            (Some((_, Side::Land)), Ground::Sea | Ground::Pier) => Ground::Land(Cover::Paved),
+            (None, Ground::Pier) => self.beside_pier(p),
+            (Some((_, Side::Land)) | None, ground) => ground,
+        }
+    }
+
+    /// The surveyed quay lines and pier outlines.
+    pub fn shore(&self) -> &Shore {
+        &self.shore
+    }
+
+    /// The raster cell of `p` (column, row) when it is inside the raster.
+    fn cell_of(&self, p: Vec2) -> Option<(usize, usize)> {
         let t = &self.terrain;
         let c = (p - t.origin) / t.cell;
-        if c.x < 0.0 || c.y < 0.0 {
-            return Ground::Sea;
-        }
-        let (col, row) = (c.x as usize, c.y as usize);
-        if col >= t.cols || row >= t.rows {
-            return Ground::Sea;
-        }
-        t.cells
-            .get(row * t.cols + col)
+        (c.x >= 0.0 && c.y >= 0.0)
+            .then_some((c.x as usize, c.y as usize))
+            .filter(|&(col, row)| col < t.cols && row < t.rows)
+    }
+
+    /// The terrain raster alone.
+    fn raster_at(&self, p: Vec2) -> Ground {
+        self.cell_of(p)
+            .and_then(|(col, row)| self.terrain.cells.get(row * self.terrain.cols + col))
             .copied()
             .unwrap_or(Ground::Sea)
+    }
+
+    /// For a point in a pier cell but outside every pier outline: the nearest of the eight
+    /// neighbouring cells that is not pier (by the larger axis distance to its centre, ties to the
+    /// lower cell code, as `ground_at` in `osm_to_world.py`), or sea.
+    fn beside_pier(&self, p: Vec2) -> Ground {
+        let t = &self.terrain;
+        let Some((col, row)) = self.cell_of(p) else {
+            return Ground::Sea;
+        };
+        (-1i64..=1)
+            .flat_map(|dr| (-1i64..=1).map(move |dc| (row as i64 + dr, col as i64 + dc)))
+            .filter(|&(r, c)| r >= 0 && c >= 0 && (r as usize) < t.rows && (c as usize) < t.cols)
+            .filter_map(|(r, c)| {
+                let ground = *t.cells.get(r as usize * t.cols + c as usize)?;
+                let centre = t.origin + (Vec2::new(c as f32, r as f32) + 0.5) * t.cell;
+                let d = (p - centre).abs().max_element();
+                (ground != Ground::Pier).then_some((d, cell_code(ground), ground))
+            })
+            .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)))
+            .map_or(Ground::Sea, |(_, _, ground)| ground)
     }
 
     /// Buildings whose walls could be within reach of `p`.
@@ -1297,6 +1349,23 @@ fn decode_terrain(t: &TerrainFile) -> Result<Terrain, WorldError> {
     })
 }
 
+/// The raster's value for a ground (the inverse of `decode_terrain`).
+fn cell_code(g: Ground) -> u8 {
+    match g {
+        Ground::Sea => 0,
+        Ground::Land(Cover::Paved) => 1,
+        Ground::Pier => 2,
+        Ground::Land(Cover::Scrub) => 3,
+        Ground::Land(Cover::Grass) => 4,
+        Ground::Land(Cover::Sand) => 5,
+        Ground::Land(Cover::Wood) => 6,
+        Ground::Land(Cover::Rock) => 7,
+        Ground::Land(Cover::Dirt) => 8,
+        Ground::Land(Cover::Courtyard) => 9,
+        Ground::Land(Cover::Garden) => 10,
+    }
+}
+
 fn decode_elevation(e: &ElevationFile) -> Result<Elevation, WorldError> {
     let bytes = base64_decode(&e.data).ok_or(WorldError::ElevationEncoding)?;
     let heights: Vec<f32> = bytes
@@ -1374,7 +1443,7 @@ pub(crate) fn base64_encode(bytes: &[u8]) -> String {
 }
 
 impl Index {
-    fn bucket(&self, p: Vec2) -> Option<&Vec<usize>> {
+    pub(crate) fn bucket(&self, p: Vec2) -> Option<&Vec<usize>> {
         let c = (p - self.origin) / INDEX_CELL;
         (c.x >= 0.0 && c.y >= 0.0)
             .then_some((c.x as usize, c.y as usize))
@@ -1385,7 +1454,7 @@ impl Index {
 
 /// Spatial index over bounding boxes: each cell lists every box it touches, grown by a margin.
 /// The grid covers exactly the grown boxes; outside it nothing is near.
-fn build_index(boxes: &[(Vec2, Vec2)]) -> Index {
+pub(crate) fn build_index(boxes: &[(Vec2, Vec2)]) -> Index {
     let (min, max) = boxes
         .iter()
         .map(|&(lo, hi)| (lo - INDEX_MARGIN, hi + INDEX_MARGIN))

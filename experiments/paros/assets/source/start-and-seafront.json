@@ -42,8 +42,9 @@
     186.0
    ],
    "storeys": 1,
+   "roof_edge": "Railing",
    "confidence": "medium",
-   "note": "The 'stub' between the Trata building and the owner's home (owner, 2026-12-12): OSM 1474966084, a flat dark-grey (concrete) roof; shadow 1.5-1.8 m off its NW face, about 4 m: one storey. Left out 2026-12-11 by the layer<0 rule, now removed"
+   "note": "The 'stub' between the Trata building and the owner's home (owner, 2026-12-12): OSM 1474966084, a flat dark-grey (concrete) roof; shadow 1.5-1.8 m off its NW face, about 4 m: one storey. Left out 2026-12-11 by the layer<0 rule, now removed. A white bar railing round its roof (task 2026-12-20, owner's photos: the stub's roof is used, railed)"
   },
   {
    "ref": "b-ml-14544",

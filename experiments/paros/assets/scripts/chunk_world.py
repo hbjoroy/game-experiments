@@ -25,7 +25,7 @@ TILE = 128.0
 
 # Everything this script or blender_town.py writes; `split` clears these first so a tile that
 # became empty cannot leave a stale chunk behind (other files are left alone).
-STREAM_FILE = re.compile(r"^(c_-?\d+_-?\d+\.(json|glb)|base\.json|far\.glb|map\.png|manifest\.json)$")
+STREAM_FILE = re.compile(r"^(c_-?\d+_-?\d+\.(json|glb)|base\.json|far\.glb|map\.png|manifest\.json|backdrop\.(png|json))$")
 CHUNK_DATA = re.compile(r"^c_(-?\d+)_(-?\d+)\.json$")
 
 # Minimap colours, as the client drew them from world.json before streaming. Windmills, like
@@ -146,6 +146,10 @@ def manifest(stream: Path) -> None:
         "far": file_hash(stream / "far.glb"),
         "tiles": tiles,
     }
+    # The distant backdrop (crop_dem.py): its heights image and where it lies, when built.
+    if (stream / "backdrop.png").exists():
+        meta = json.loads((stream / "backdrop.json").read_text(encoding="utf-8"))
+        content["backdrop"] = {"image": file_hash(stream / "backdrop.png")} | {k: meta[k] for k in ("origin", "cell", "cols", "rows", "landmarks")}
     (stream / "manifest.json").write_text(compact(content), encoding="utf-8")
     print(f"manifest: {len(tiles)} tiles, {sum(1 for t in tiles.values() if t['model'])} with models")
 
