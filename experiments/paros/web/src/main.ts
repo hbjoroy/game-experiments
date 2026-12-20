@@ -4,13 +4,16 @@ import * as THREE from "three";
 import { createCameraRig } from "./camera";
 import { createHud } from "./hud";
 import { createInput } from "./input";
-import { createCharacter, type Character, type Pose } from "./render/character";
+import type { Pose } from "./render/character";
+import { createPerson, type Person } from "./render/people";
+import { choosePlayer, chosenPlayer, type PlayerChoice } from "./player";
+import { mountChooser } from "./chooser";
 import { buildEnvironment } from "./render/environment";
 import { loadModels } from "./render/models";
 import { createPost, qualityFrom } from "./render/post";
 import { buildTown, toThree } from "./render/town";
 import { createStreaming, DEFAULT_OPTIONS, type StreamStats, type StreamingOptions } from "./streaming";
-import type { Effect, Explore, GameEvent, Look, Player, Vec2, View } from "./types";
+import type { Effect, Explore, GameEvent, Player, Vec2, View } from "./types";
 import init, { Game } from "./wasm/game";
 import { fetchBase, fetchManifest } from "./world";
 
@@ -22,8 +25,6 @@ declare global {
     __send?: (event: GameEvent) => readonly Effect[];
   }
 }
-
-const PLAYER_LOOK: Look = { skin: "#e2bfa3", hair: "#6b4a2f", top: "#f1ece0", bottom: "#8a7d68", build: "Lean", height: 1.8 };
 
 const element = (id: string): HTMLElement => {
   const e = document.getElementById(id);
@@ -111,10 +112,17 @@ const main = async (): Promise<void> => {
   scene.add(town.group);
   const streaming = createStreaming(manifest, town, game, streamingOptions(params));
 
-  const player = createCharacter(PLAYER_LOOK);
-  scene.add(player.object);
-  const locals: readonly Character[] = world.people.map((p) => {
-    const c = createCharacter(p.look);
+  const chosen = chosenPlayer(params);
+  const become = (choice: PlayerChoice): Person => {
+    const person = createPerson(choice.id, choice.look);
+    person.attend(0);
+    scene.add(person.object);
+    return person;
+  };
+  // Replaced when another character is picked on the title card.
+  let player = become(chosen);
+  const locals: readonly Person[] = world.people.map((p) => {
+    const c = createPerson(p.id, p.look);
     c.object.position.copy(toThree(p.pos[0], p.pos[1], town.ground(p.pos[0], p.pos[1])));
     c.object.rotation.y = yawOf(p.facing);
     scene.add(c.object);
@@ -157,6 +165,15 @@ const main = async (): Promise<void> => {
   await renderer.compileAsync(scene, rig.camera);
   hudRoot.innerHTML = "";
   const hud = createHud(hudRoot, world, base.map);
+  const titleCard = hudRoot.querySelector(".title");
+  if (titleCard) {
+    mountChooser(titleCard, chosen, (choice) => {
+      choosePlayer(choice.id);
+      scene.remove(player.object);
+      player.dispose();
+      player = become(choice);
+    });
+  }
   const input = createInput(window, renderer.domElement);
 
   const send = (event: GameEvent): readonly Effect[] => {
@@ -252,6 +269,7 @@ const main = async (): Promise<void> => {
       if (!person) return;
       const talking = i === talkingTo;
       const [px, py] = explore.player.pos;
+      c.attend(Math.hypot(px - person.pos[0], py - person.pos[1]));
       const want = talking ? Math.atan2(py - person.pos[1], px - person.pos[0]) : person.facing;
       const target = yawOf(want);
       const diff = Math.atan2(Math.sin(target - c.object.rotation.y), Math.cos(target - c.object.rotation.y));

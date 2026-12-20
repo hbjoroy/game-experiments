@@ -127,7 +127,7 @@ ML Building Footprints inside the bbox, cut from the Greece file for quadkey 122
   surface with cover blending), `render/vegetation.ts` (bushes, stones, pines, olives, palms, tamarisks), `render/businesses.ts`
   (storefronts of real businesses), `render/streets.ts` (paving, kerbs, markings,
   stairs), `render/shore.ts` (seafront boulders, quay walls), `render/seafront.ts` (promenade bollards and lamps), `render/scans.ts` (photo-scan textures), `render/environment.ts`
-  (sky, sun, sea), `render/character.ts` (procedural people), `render/textures.ts` (procedural
+  (sky, sun, sea), `render/character.ts` (the stand-in people and the animator), `render/people.ts` (the modelled people, `docs/characters.md`), `render/textures.ts` (procedural
   textures), `camera.ts`, `input.ts`, `hud.ts`, `main.ts`
 
 ## Decisions
@@ -585,6 +585,20 @@ ML Building Footprints inside the bbox, cut from the Greece file for quadkey 122
   show, as text only (no pictures, no people, photos named by date and time): the home, Parikia by area, and
   the places elsewhere on the island, for checking each new chunk of the map.
 
+- 2026-12-20 — **Modelled people instead of the stand-in figure** (`docs/characters.md`). The gameplay being
+  designed (`docs/gameplay.md`) is about recognising people, which capsule-and-sphere figures cannot carry. People
+  are now built from recipes (`assets/source/people.json`: body, age, skin, hair, clothes) by MakeHuman's Blender
+  add-on MPFB, headless, like the town's other models. Chosen over hand-modelling each person (far more work per
+  character) and over ready-made low-poly packs (stylised, and no control over age and build): one recipe is a
+  few lines, a build takes 3 s, and everything used is CC0. MPFB (GPL-3.0) is a build-time tool that is not on
+  `docs/libraries.md`: nothing of it ships. All models share one skeleton and have **no animation clips**: the
+  stand-in's animator (poses to joint angles) drives the bones directly through a per-bone rest-pose correction
+  (`render/people.ts`), so every existing pose works and no mocap had to be found or retargeted. A model is about
+  500 kB; it loads when the player first comes within 120 m, and the stand-in shows until then.
+- 2026-12-20 — **The player chooses who they are**: four ready-made characters as portraits on the title card
+  (`chooser.ts`, kept in `localStorage`; `?as=player-b` overrides). `web/people.html` is a development gallery of
+  every model in every pose; it is not part of the game build.
+
 ## Businesses
 
 Real Parikia businesses the game shows, with where their position comes from (checked 2026-12-07; shops move
@@ -634,11 +648,9 @@ given anyway.
 
 ## Towards photo-real
 
-1. **People**: replace `render/character.ts` with a glTF loader behind the same `Character` interface. Candidates:
-   MakeHuman/MPFB2 (CC0 bodies, Blender add-on), Reallusion Character Creator (commercial, very realistic), or
-   scanned assets. Retarget Mixamo-style clips (`Idle`, `Walk`, `Run`, `Sprint`, `Climb`, `Mantle`, `Jump`,
-   `Swim`, `Talk`) and map them from `Pose`. Add skin subsurface (`MeshPhysicalMaterial` transmission/thickness
-   or a custom SSS pass) and hair cards.
+1. **People**: done as far as MakeHuman/MPFB bodies on a shared skeleton, animated by code (`docs/characters.md`).
+   Still open: motion-captured clips in place of the hand-tuned gait, facial expressions, skin subsurface
+   (`MeshPhysicalMaterial` transmission/thickness or a custom SSS pass) and better hair.
 2. **Buildings**: a Blender (or Houdini) step that turns footprints into detailed Cycladic houses: rounded
    parapets, stair-cases, door frames, balconies, bougainvillea. Bake to `.glb` per town block with KTX2
    textures. Use photographed plaster and stone materials, not procedural ones.

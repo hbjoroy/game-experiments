@@ -105,9 +105,11 @@ Not a morality meter; it runs on the same risk-and-information system as everyth
 
 ## Characters
 
-The player and the locals are stick figures today. The gameplay above depends on recognising people and
-caring about them, so they need to be better: a chosen player character, and locals who can be told
-apart at a glance (age, build, clothes, how they stand and move) and recognised from across the street.
+The gameplay above depends on recognising people and caring about them, so the stick figures had to
+go. Built 2026-12-20 (see `characters.md`): a character kit that makes realistic rigged people from
+recipes (body, age, skin, hair, clothes). The five locals are modelled, and the player picks one of
+four characters on the title card. Still to come for the gameplay: facial expressions, more distinct
+faces, a sitting pose, and a wider wardrobe (aprons, sandals, sun hats).
 
 ## Changing objectives
 

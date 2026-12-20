@@ -40,7 +40,7 @@ type Joints = {
 };
 
 /** Target joint angles (radians) and offsets for one frame. */
-type Target = {
+export type Target = {
   readonly bodyPitch: number;
   readonly bodyLift: number;
   readonly hipsBob: number;
@@ -378,22 +378,36 @@ const phaseRate = (pose: Pose): number => {
   }
 };
 
-export const createCharacter = (look: Look): Character => {
-  const { root, joints, hipHeight } = build(look);
-  // Animation state is cosmetic and local to this character.
+/** Turns poses into joint targets over time: the gait cycle, and easing from one pose to the next.
+ * Its state is cosmetic and local to one character. Shared by the stand-in figure below and the
+ * modelled people (people.ts). */
+export type Animator = (pose: Pose, dt: number) => Target;
+
+export const createAnimator = (hipHeight: number): Animator => {
   let phase = Math.random() * Math.PI * 2;
   let time = Math.random() * 100;
   let current: Target = NEUTRAL;
-
-  const update = (pose: Pose, dt: number): void => {
+  return (pose, dt) => {
     phase += phaseRate(pose) * dt;
     time += dt;
     const target = targetFor(pose, phase, time, hipHeight);
     const k = 1 - Math.exp(-dt * (pose.kind === "Move" || pose.kind === "Swim" ? 18 : 10));
     const blend = (a: number, b: number): number => a + (b - a) * k;
+    // A swimmer's arms go round and round: easing towards the angle would unwind them.
+    const whole = (key: keyof Target): boolean => pose.kind === "Swim" && (key === "shoulderL" || key === "shoulderR");
     current = Object.fromEntries(
-      (Object.keys(target) as (keyof Target)[]).map((key) => [key, key === "shoulderL" || key === "shoulderR" ? (pose.kind === "Swim" ? target[key] : blend(current[key], target[key])) : blend(current[key], target[key])]),
+      (Object.keys(target) as (keyof Target)[]).map((key) => [key, whole(key) ? target[key] : blend(current[key], target[key])]),
     ) as Target;
+    return current;
+  };
+};
+
+export const createCharacter = (look: Look): Character => {
+  const { root, joints, hipHeight } = build(look);
+  const animate = createAnimator(hipHeight);
+
+  const update = (pose: Pose, dt: number): void => {
+    const current = animate(pose, dt);
     const j = joints;
     j.body.rotation.x = current.bodyPitch;
     j.body.position.y = current.bodyLift;
