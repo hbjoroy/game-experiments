@@ -7,8 +7,7 @@ often 10-100 m off, so camera positions were corrected by content where possible
 Use this as reference when the map is extended (README roadmap): each new chunk is checked against the aerial
 imagery and the entries for its area here.
 
-Everything about the house the game starts at was taken out on 2026-12-22: it is a real home and this repository is
-public.
+The main character's home is not covered here.
 
 ## Parikia round the start and the seafront (surroundings_and_town)
 

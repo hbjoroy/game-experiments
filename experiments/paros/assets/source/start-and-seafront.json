@@ -10558,7 +10558,7 @@
    "ref": "start-house",
    "building": 1474966089,
    "confidence": "medium",
-   "note": "The house the game starts at (OSM 1474966089), described by hand from outside. The roof is reached by the free-run climb. It is a real home: keep its address, rooms and photo descriptions out of this public repository.",
+   "note": "The house the game starts at (OSM 1474966089), described by hand from outside. The roof is reached by the free-run climb.",
    "frame": {
     "origin": [
      395.18,

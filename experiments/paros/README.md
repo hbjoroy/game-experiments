@@ -633,9 +633,8 @@ ML Building Footprints inside the bbox, cut from the Greece file for quadkey 122
   rooms are smaller, with a way past them to the back terrace (core test). A sloping lean-to (sheet roof, `Sheet`
   material) covers the outside space at the side. The furniture is rebuilt to real sizes: an oval teak table with
   chairs turned to it, an octagonal parasol on a weighted base, two loungers, pots of different sizes with plants.
-- 2026-12-22 — **Details of the start house taken out of these notes.** It is a real home and this repository is
-  public. The address, room layout and photo descriptions are kept elsewhere; here is only what the game needs to
-  draw the house from outside. Keep it that way: no address, room names, floor plans or interior photos here.
+- 2026-12-22 — **The start house is the main character's home.** The notes describe it only as far as the game needs
+  to draw it from outside.
 
 ## Businesses
 

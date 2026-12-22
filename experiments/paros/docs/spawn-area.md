@@ -425,8 +425,6 @@ Read by the converter like spawn-area.json (`SURVEYS`); only `high` and `medium`
   rectangle less the house, sloping from `low` at the street to `high` at the back, with posts only where it
   does not rest on a wall; `plain` lists the footprint edges that take no generic shutters (the street wall
   and the walls round the outside space).
-  The start house is a real home. Its address, rooms and photo descriptions are not kept in this public
-  repository; the entry holds only what is needed to draw it from outside.
 
 ### `harbours.json` (`schema: "harbours/1"`, 2026-12-12, surveyed lines 2026-12-20)
 
