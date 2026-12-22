@@ -632,7 +632,7 @@ def add_detail(bm: bmesh.types.BMesh, b: dict) -> None:
     by the tiles, rough render by the screed), the terrace finishes, the rooftop studio and block,
     chimneys and antennas, the street front (the veranda behind its arch, the entrance passage,
     windows, balconies, the broken blind), the lean-to over the outside space at the SE end, the
-    bedroom wing's balcony, and the terrace furniture."""
+    back wing's balcony, and the terrace furniture."""
     d = b["detail"]
     roof = d["roof"]
     (sx0, sy0), (sx1, sy1) = d["parapet"]["split"]
@@ -693,7 +693,7 @@ def add_detail(bm: bmesh.types.BMesh, b: dict) -> None:
         f = item_frame(bal["pos"], bal["z"], bal["facing"] - math.pi / 2)
         w, dep = bal["width"], bal["depth"]
         # Cantilevered white concrete slabs with a deep edge, a white bar railing and white louvred
-        # doors under a small flat hood (owner's photo H297).
+        # doors under a small flat hood.
         box(bm, f @ Matrix.Translation((0, dep / 2, -0.11)), (w, dep, 0.22), SLOT["Rail"])
         door_y = 0.03
         dx = bal.get("door", 0.0)
@@ -711,7 +711,7 @@ def add_detail(bm: bmesh.types.BMesh, b: dict) -> None:
         if bal["canopy"]:
             box(bm, f @ Matrix.Translation((dx, 0.3, 2.55)), (1.7, 0.6, 0.12), SLOT["Rail"])
         if bal["awning"]:
-            # a cream canvas awning from above the door to past the railing (the owner's balcony)
+            # a cream canvas awning from above the door to past the railing
             box(bm, f @ Matrix.Translation((0, (dep + 0.2) / 2, 2.4)) @ Matrix.Rotation(-0.32, 4, "X"), (w + 0.1, dep + 0.3, 0.03), SLOT["Fabric"])
             box(bm, f @ Matrix.Translation((0, dep + 0.17, 2.12)), (w + 0.1, 0.03, 0.22), SLOT["Fabric"])
             # its front flap ends in scallops (the owner's photo from the street)

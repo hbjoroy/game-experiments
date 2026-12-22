@@ -1336,7 +1336,7 @@ fn parikia_has_walled_yards_and_gardens_between_its_houses() {
         .filter(|b| b.kind == BarrierKind::Wall && b.centre.distance(spawn) < 150.0)
         .count();
     assert!(walls > 100, "{walls} pieces of yard wall near the start");
-    // Along Αλκίμαχου from the harbour road on the home side: the Trata building (OSM 1474966083,
+    // Along the start street from the harbour road on the home side: the Trata building (OSM 1474966083,
     // two units) and the stub (OSM 1474966084), both one storey, then the home. OSM has them on
     // layer -1, which once left them out.
     let height_at = |p: Vec2| {
@@ -1863,9 +1863,12 @@ fn parikia_moors_its_boats_in_open_water_clear_of_each_other() {
             .filter(|b| (x0..x1).contains(&b.pos.x) && (y0..y1).contains(&b.pos.y))
             .count()
     };
-    // The fishing harbour (mole, land quay, west quay and head), the quay off Αλκίμαχου, the marina.
+    // The fishing harbour (mole, land quay, west quay and head), the quay off the start street, the marina.
     assert!(in_box(240.0, 195.0, 340.0, 275.0) >= 35, "fishing harbour");
-    assert!(in_box(340.0, 250.0, 375.0, 280.0) >= 6, "off Αλκίμαχου");
+    assert!(
+        in_box(340.0, 250.0, 375.0, 280.0) >= 6,
+        "off the start street"
+    );
     assert!(in_box(95.0, 125.0, 215.0, 245.0) >= 40, "marina");
     for b in &afloat {
         b.footprint.iter().chain([&b.pos]).for_each(|&p| {
@@ -2025,10 +2028,9 @@ fn parikia_has_the_home_with_its_roof_terrace() {
 }
 
 #[test]
-fn the_home_terrace_reaches_the_roof_over_the_master_bedroom() {
+fn the_start_terrace_reaches_the_roof_over_the_back_wing() {
     // From the terrace in front of the rooftop rooms, past the boiler room, onto the roof over the
-    // master bedroom wing (owner's architect drawings, 2026-12-20: the way through is about 1.3 m
-    // wide between the boiler room and the parapet over the outside space).
+    // back wing (the way through is about 1.3 m wide).
     let world = real_world();
     let home = world
         .buildings()

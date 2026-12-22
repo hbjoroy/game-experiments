@@ -165,8 +165,7 @@ ML Building Footprints inside the bbox, cut from the Greece file for quadkey 122
   small interfaces (`Character`, `Pose`) so real assets can drop in. See "Towards photo-real" below.
 - 2026-12-06 — **Morning light.** The sun sits low in the east-south-east, so walking from home into the old town
   (westwards) shows sunlit facades. The scene's sky-based ambient light is kept low, so the sun casts readable shadows.
-- 2026-12-06 — The player's home is the "Villa Bjorøy" point that is on the OpenStreetMap map near the north
-  beach road. Change `home` in `story.json` to move it.
+- 2026-12-06 — The player starts at a point near the north beach road. Change `home` in `story.json` to move it.
 - 2026-12-06 — **Real topography from Terrain Tiles** (superseded 2026-12-11 by Copernicus GLO-30, below) (Mapzen/AWS open data, Terrarium PNGs; SRTM and EU-DEM
   © Copernicus underneath, about 30 m real resolution). The converter samples it bilinearly onto a 4 m grid, smooths
   it lightly and stores it in `world.json` as base64 u16 centimetres. Core and renderer interpolate it identically
@@ -384,7 +383,7 @@ ML Building Footprints inside the bbox, cut from the Greece file for quadkey 122
   - *Data corrections.* Three lanes OSM is missing (M1 high, M2 and M3 medium) are paths like OSM's: they cut
     the ML footprints, pave and level the ground. Buildings on a negative OSM `layer` are below street level and
     are left out (a general rule; it removes 2 map-wide, both at the start, and their outlines still keep ML
-    footprints away; replaced 2026-12-12, below: they are real one-storey houses). Αλκίμαχου is 3.5 m wide (a per-path width correction from the survey). The unpaved lots
+    footprints away; replaced 2026-12-12, below: they are real one-storey houses). The start street is 3.5 m wide (a per-path width correction from the survey). The unpaved lots
     (NE informal car park, the small walled plot, the SW gravel car park) are a new cover `Dirt` (terrain value
     8) through converter, core `Cover`, ground shader and minimap. Its texture is the CC0 Poly Haven scan
     `brown_mud_dry` through `make_textures.py`, bleached a third of the way to pale dust as in the imagery.
@@ -478,7 +477,7 @@ ML Building Footprints inside the bbox, cut from the Greece file for quadkey 122
   planters p-quay-1..6. Visuals (`render/barriers.ts`): whitewashed wall under a coping, clipped hedge with a
   paler narrower top, limewashed kerb. Scooters: no better evidence than the survey's (all four spots low, too
   small to see at 0.24 m/px), so none are placed.
-- 2026-12-12 — **No hedges in the street.** The owner saw hedges in the middle of Αλκίμαχου by the home. The
+- 2026-12-12 — **No hedges in the street.** The owner saw hedges in the middle of the start street. The
   surveyed g-spawn-NE and g-spawn-SW (0.3 and 0.2 m from its centre line) were the houses' shadows, not foliage
   (imagery colour and the 66° sun's 0.43 shadow ratio both say so): removed. Lane M2 was drawn skewed under
   h-M2-west; it is now centred between the hedge and the lot kerb. The converter clips every wall, hedge and kerb
@@ -489,7 +488,7 @@ ML Building Footprints inside the bbox, cut from the Greece file for quadkey 122
   irregular rounded mass of darker natural green (vertex shades), not a box.
 - 2026-12-12 — **Imagery over the `layer < 0` rule.** The rule of 2026-12-11 dropped OSM buildings on a negative
   layer as "sunken structures" and kept ML footprints off them. The only two in the map are the Trata restaurant
-  building (1474966083) and the stub next to the home (1474966084): the owner says the Trata building was missing,
+  building (1474966083) and the low building next to the start house (1474966084): the owner says the Trata building was missing,
   and the imagery shows one-storey roofs (shadows 1.3–1.8 m). The rule is gone. Surveys can now add, remove,
   replace and set the storeys of buildings (`buildings` in a survey file, applied to the cut-up houses by point or
   id); `start-and-seafront.json` sets both to one storey and removes one ML footprint under tree canopy at
@@ -501,7 +500,7 @@ ML Building Footprints inside the bbox, cut from the Greece file for quadkey 122
   at least 1.6 m wide and 3 m deep, mostly town ground), paints it Courtyard, Garden or Dirt (from imagery labels
   near the start and along the seafront, a 45 % hash elsewhere), walls it with 1.3–1.8 m whitewashed walls with
   gate gaps where it meets a street, lane or steps (never on one, never on a road), and plants imagery canopies in
-  the survey area and a few small olives in generic gardens. Nothing goes in front of the home's facade (its door
+  the survey area and a few small olives in generic gardens. Nothing goes in front of the start house's facade (its door
   opens onto the street; a core test checks). The client draws courtyards as pale limewashed paving and gardens as
   dark grass with shrubs, about one in five a bougainvillea in flower. Yard walls stream with the other barriers.
 
@@ -540,7 +539,7 @@ ML Building Footprints inside the bbox, cut from the Greece file for quadkey 122
   the outline (pointed bow, widest just aft of midships) and the freeboard you stand on; `Berth::Afloat` at sea
   level or `Ashore` on a 0.45 m cradle. The converter moors every trusted row of `harbours.json` (from the
   imagery survey: the mole's inner side, the land quay, the west quay and the mole head in the fishing harbour,
-  stern-to off Αλκίμαχου, both sides of the marina jetty, the finger pier, the east quay and the road quay) and
+  stern-to off the start street, both sides of the marina jetty, the finger pier, the east quay and the road quay) and
   the single boats (at anchor, hauled out): each boat's stern at its row, its kind and length hashed from its
   id (side-by-side boats shortened to fit their share of the row), heading jittered ±3°, then moved out along
   its heading (single boats any way) in 0.5 m steps until its hull, 0.1 m larger, touches no land or pier cell
@@ -567,31 +566,15 @@ ML Building Footprints inside the bbox, cut from the Greece file for quadkey 122
   furniture and railings. Covered terraces come too: the Little Green Rocket's white beams with reed matting,
   reed side screens, red cube planters and white square tables, and the green canopy over the Trata block's yard
   (the open ground of the block, low confidence, applied at the owner's request).
-- 2026-12-12 — **The home, Αλκίμαχου 5, described by hand.** A survey `details` entry (`start-and-seafront.json`)
-  in a local frame along the street, from the owner and the owner's photos (`docs/photo-reference.md`, which
-  overrides the earlier defaults: pale cream 40 cm tiles, not terracotta; no solar heater or water tank; the
-  structure along the back edge). Two storeys; the roof terrace 6.5 m above the street (the building's top);
-  a solid parapet 1.0 m high and 0.2 m thick round it, smooth white by the tiles and rough beige render by the
-  screed; tiles on the two thirds away from the sea and the strip in front of the structure, bare screed with a
-  bitumen upturn on the third towards the sea (NW), the line in line with the structure's NW wall; the rooftop
-  studio and stair head, 6 × 3.2 × 2.7 m, along the NE edge, roughly centred, with a lower 2 m block at its SE
-  end, a door at its NW end, a window with cobalt shutters and a marble sill, two lamps, two antennas, a tall
-  chimney, an A/C unit; a square chimney in the NW parapet; the oval teak table with four reclining chairs, a
-  square cream parasol and terracotta pots on the tiles. The street front (from the owner's photo looking NW down the street):
-  plain white render; on the ground floor the arched door recess with a dark wooden door, small windows with blue
-  louvred shutters and, at the SE end, a low dark lean-to carport roof over a recess; on the upper floor three
-  cantilevered balconies (about 2.7 × 1 m, white bar railings, a small flat canopy over each door, a cream
-  fabric awning over the SE one) and a fourth recessed into the facade at the SE end; a downpipe at the SE
-  corner. The NW side is a narrow passage with a sheer drop: no stair there.
-  Core gains roof parts (`RoofPart`: parapet walls and rooftop rooms are solids), so the parapet keeps a walker
-  on the terrace and the studio is climbed from it. The roof is reached by the free-run climb from the street:
-  a climber who reaches the parapet's top now stands on it (`mantle_onto` also tries a point just past the
-  edge), then steps down onto the terrace; no external stair (none seen). The block behind (1474966090) is one
-  storey, as the photos show the neighbours to the NE about a storey lower. The Norfolk pine is in view from
-  the terrace, west-north-west.
-- 2026-12-12 — **Photo reference index.** `docs/photo-reference.md`: what the owner's photos of Paros (2014–2019)
-  show, as text only (no pictures, no people, photos named by date and time): the home, Parikia by area, and
-  the places elsewhere on the island, for checking each new chunk of the map.
+- 2026-12-12 — **The start house, described by hand.** A survey `details` entry (`start-and-seafront.json`)
+  describes the house the game starts at in a local frame along its street: terrace, parapet, rooftop rooms,
+  windows, balconies and furniture. Core gains roof parts (`RoofPart`: parapet walls and rooftop rooms are
+  solids), so the parapet keeps a walker on the terrace. The roof is reached by the free-run climb from the
+  street: a climber who reaches the parapet's top now stands on it (`mantle_onto` also tries a point just past
+  the edge), then steps down onto the terrace; there is no external stair.
+- 2026-12-12 — **Photo reference index.** `docs/photo-reference.md`: what the owner's photos of Paros
+  show, as text only (no pictures, no people): Parikia by area, and the places elsewhere on the island, for
+  checking each new chunk of the map.
 - 2026-12-20 — **Quays and piers are lines, not raster steps.** The jagged quay edge at the fishing harbour came
   from two things: the OSM coastline and the land raster were 6–11 m off the real quay in places (OSM 6–8 m inland
   at the fishing harbour and the square, 8 m seaward at the port quay; the raster 11 m into the water there), and
@@ -630,99 +613,29 @@ ML Building Footprints inside the bbox, cut from the Greece file for quadkey 122
   Lite mode takes every other row and column (about 11k triangles; 22k in full). Fetched after the first frame.
   Ambient occlusion (GTAO) is clipped to the map's box: at kilometres the depth buffer is too coarse and it turned
   the hills black. The camera's far plane went from 6 to 10 km. `?backdrop=0` leaves it out (measuring).
-- 2026-12-20 — **The home's street front, after the owner's photo H297.** The street front's items (arch, windows,
-  balconies, carport, downpipe) are projected onto the street wall: the hand-measured frame put them 0.2–0.4 m
-  inside it, which is why the arch did not show. The arched recess is drawn as its shaded inside, a lit jamb, the
-  dark red-brown door at the back and a marble step; balcony slabs are white and 0.22 m deep-edged with white bar
-  railings, white louvred doors and flat hoods, all in a new `Rail` material without baked AO (thin bars baked
-  nearly black, which read as grey cages); the cream awning over the owner's SE balcony has a front flap. The stub
-  next door has a white bar railing round its roof (`roof_edge: "Railing"` on its survey operation). The parasol
-  has wooden ribs and a valance, so seen level from the terrace it no longer reads as a thin floating band. The
-  footprint and rooftop structure were re-checked on Bing z19 and agree within about a metre (not moved). Open: the
-  balcony layout (H297 suggests one large balcony over the arch; the survey keeps the owner's three plus one).
+- 2026-12-20 — **The start house's street front.** Its items (arch, windows, balconies, downpipe) are projected
+  onto the street wall: the hand-measured frame put them 0.2–0.4 m inside it, which is why the arch did not show.
+  Balcony slabs are white with white bar railings in a new `Rail` material without baked AO (thin bars baked nearly
+  black, which read as grey cages). The low building next door has a white bar railing round its roof
+  (`roof_edge: "Railing"` on its survey operation). The parasol has wooden ribs and a valance, so seen level from
+  the terrace it no longer reads as a thin floating band.
 - 2026-12-20 — **Checked: the Norfolk pine shows in the far view** (from the marina breakwater, 250 m, with
   `?near=1`: `g3_pine_far_crop`), and phones (Pixel 7 landscape, lite mode) load the new content with touch
   working; the backdrop costs 2 draw calls (main and reflection) and about 25k triangles a frame there.
   `?view=<yaw°>,<pitch>,<zoom>` (development) aims the camera for repeatable screenshots.
-- 2026-12-20 — **The home's street front, corrected by the owner** (after seeing the game, then on site;
-  replaces the 2026-12-12 reading of the photo and the H297 entry above where they differ). Three balconies
-  evenly spaced over the whole street wall (centres u -9.66, -5.89, -2.11 in the survey frame, 2.7 m wide,
-  margins and gaps 1.08 m), each with its own louvred door; the third (SE, the owner's) keeps the cream awning
-  and has a broken beige roller blind (persienne) hanging askew over its door: the "beige band" in the owner's
-  pictures (which balcony: assumed). Ground floor, left to right from the street: a wide window with an arched
-  top under the first balcony, a smaller plain window, the entrance under the middle balcony and one more
-  window under the third ("another window to the right": position assumed). The entrance is square, not
-  arched, and a real opening: Blender splits the street wall's ring at its edges and leaves that stretch of
-  wall out up to its top (a lintel closes the rest), then models the 1 m passage (plastered sides and ceiling,
-  a marble floor), three marble steps inside it and the door at its back, 0.51 m up (the core's footprint is
-  unchanged, so one cannot walk in yet). No garage door: the garage is next door. The surveyed `carport` (a
-  dark panel on the wall and a flat roof on posts standing out into the street) is gone; the outside space
-  is the footprint's notch at the SE end (the floor plan's 6.30 × 2.50 m notch), now under a light timber
-  pergola: the surveyed rectangle less the house, posts only where it does not rest on a wall, rafters across,
-  nothing beyond the building line. The master bedroom's balcony, drawn before as a dark loggia in the street
-  wall, is on the notch's side wall over the outside space (`on: "Side"`), where the plan has it. The client
-  puts no generic shutters on the walls the detail lists as `plain` (the street wall and the walls round the
-  notch). The roof parasol stays as it was (the owner confirmed it). Open for the owner: what is in the
-  outside space at ground level (`docs/spawn-area.md` §10).
+- 2026-12-20 — **Real openings in the start house's street wall.** The entrance and the arched veranda are cut
+  into the wall: Blender splits the street wall's ring at their edges, leaves that stretch out up to its top (a
+  lintel closes the rest) and models the passage or veranda behind it. The core's footprint is unchanged, so one
+  cannot walk in yet. Items marked `on: "Side"` go to the nearest wall over 1 m; balconies take a `door` offset.
+  The client puts no generic shutters on the walls the detail lists as `plain`.
   `?player=0` (development) hides the player for screenshots of what stands behind them (`g4_*`).
-- 2026-12-20 — **The home, second owner correction, with the architect's drawings** (the owner's architect
-  drawings (2026-12-20): first-floor plan, roof plan, ground-floor outline; only dimensions are kept, see
-  `docs/spawn-area.md` §10, which also records the first-floor room layout for the interior to come). The
-  outline is replaced from the drawings (`b-home-outline`: street wall 12.45 m, the notch 2.44 × 6.30 m, the
-  master bedroom wing 3.87 m deep reaching 2.44 m past the main SE wall). The arched window is an open arch
-  into a recessed mini-veranda 1 m deep (terrace door and shutters at its back, a clothes line in the laundry
-  space behind the wall): a second real opening (`veranda`), cut like the entrance. The entrance is 1.5 m deep:
-  two steps, then a 0.5 m landing at the hall floor. Two windows right of the door, the first bigger. First
-  floor: the living-room window close to balcony 2's door, a small kitchen window by balcony 3's door. The
-  master bedroom's balcony is on the wing's street-facing wall, its door into the bedroom; the WC's small high
-  window is on the notch's side wall, partly over it. A low sloping lean-to (sheet roof, `Sheet` material)
-  replaces the pergola over the outside space. Windows and balconies with `on: "Side"` go to the nearest wall
-  over 1 m; balconies take a `door` offset. Roof: a smaller studio, the stair head beside it, the boiler room at
-  its SE end, and a 1.3 m walkway to the terrace over the master bedroom (core test). The furniture is
-  rebuilt to real sizes: an oval teak table with six chairs turned to it, an octagonal parasol on a weighted
-  base, two loungers apart facing NW, pots of different sizes with plants. Open for the owner: the outside
-  space at ground level, the veranda's heights, the windows' exact sizes (`docs/spawn-area.md` §10). The
-  interior (starting in bed in the master bedroom) is next.
-
-- 2026-12-20 — **Modelled people instead of the stand-in figure** (`docs/characters.md`). The gameplay being
-  designed (`docs/gameplay.md`) is about recognising people, which capsule-and-sphere figures cannot carry. People
-  are now built from recipes (`assets/source/people.json`: body, age, skin, hair, clothes) by MakeHuman's Blender
-  add-on MPFB, headless, like the town's other models. Chosen over hand-modelling each person (far more work per
-  character) and over ready-made low-poly packs (stylised, and no control over age and build): one recipe is a
-  few lines, a build takes 3 s, and everything used is CC0. MPFB (GPL-3.0) is a build-time tool that is not on
-  `docs/libraries.md`: nothing of it ships. All models share one skeleton and have **no animation clips**: the
-  stand-in's animator (poses to joint angles) drives the bones directly through a per-bone rest-pose correction
-  (`render/people.ts`), so every existing pose works and no mocap had to be found or retargeted. A model is about
-  500 kB; it loads when the player first comes within 120 m, and the stand-in shows until then.
-- 2026-12-20 — **The player chooses who they are**: four ready-made characters as portraits on the title card
-  (`chooser.ts`, kept in `localStorage`; `?as=player-b` overrides). `web/people.html` is a development gallery of
-  every model in every pose; it is not part of the game build.
-- 2026-12-20 — **The first day is rules in Rust, not a data format** (`day.rs`, `script.rs`; `docs/gameplay.md`).
-  One day inside the circle round the home: no drinking water in the morning (six-pack at the mini-market, or your
-  own bottles at the water machine once somebody tells you), dinner out in the evening (the waiter's
-  recommendation, or what the cook shows you at the counter), and the terrace at night, where the day gets one to
-  five stars with a reason for each. `Day { stage, purse, notebook }` lives in `Explore`; the stage is an enum
-  that only moves forward (`Thirsty → Evening → Night`), choices are a typed `Choice` offered per
-  `Venue` (a spot or a person), and what you learn is a `Fact` in the notebook. Why not a quest/dialogue data
-  format yet: with one day written there is nothing to generalise from, and typed rules get exhaustiveness checks
-  and a property test for free. The words are already apart from the rules (`script.rs`), which is the part that
-  would move to data after about three such days (rule of three). Everything the HUD shows about the day comes
-  from core through `View` (objective, options with prices, notebook, terrace card), so the client holds no
-  rules; the current line of a conversation comes the same way (`view.speech`), because what people say now
-  depends on the day.
-- 2026-12-20 — **The neighbours come from `neighbourhood.json`, not through `story.json`.** Four invented people
-  (Kyria Katerina the neighbour, Giorgos of the mini-market, Vangelis the waiter, Kyra Rena the cook) and the
-  water machine are hand-placed in local metres and added with `World::with_neighbourhood` (wasm:
-  `Game.add_neighbourhood`), after the town's people so nobody's id changes. Why separate: they are gameplay, not
-  map, and this way adding or moving one does not regenerate the world or its tiles. A core test checks that each
-  stands on open ground near home, clear of walls and parked cars and out of talk range of the others.
-  The rule for real places (`docs/gameplay.md`): businesses keep their names, the people are game characters, and
-  nothing unflattering is pinned on a named business, so the frozen swordfish is served at "the new taverna",
-  not at Trata. The mini-market has no shopfront yet and the taverna is the real fronts under the vine canopy;
-  both want modelling when the neighbourhood's interiors are built.
-- 2026-12-20 — **The light follows the day.** `environment.ts` gets `light("Morning" | "Evening")`: when the
-  water is home (`Effect::EveningFell`) the sun drops to the west-north-west and turns gold. A switch, not a
-  clock: time of day is still not an input to core beyond the day's stage.
+- 2026-12-20 — **The start house, second correction.** The outline is replaced (`b-start-outline`) and the rooftop
+  rooms are smaller, with a way past them to the back terrace (core test). A sloping lean-to (sheet roof, `Sheet`
+  material) covers the outside space at the side. The furniture is rebuilt to real sizes: an oval teak table with
+  chairs turned to it, an octagonal parasol on a weighted base, two loungers, pots of different sizes with plants.
+- 2026-12-22 — **Details of the start house taken out of these notes.** It is a real home and this repository is
+  public. The address, room layout and photo descriptions are kept elsewhere; here is only what the game needs to
+  draw the house from outside. Keep it that way: no address, room names, floor plans or interior photos here.
 
 ## Businesses
 
@@ -811,8 +724,7 @@ given anyway.
   north-east of the fishing harbour); then go towards the Kastro chunk by chunk, each checked against the aerial
   imagery and the owner's photos (`docs/photo-reference.md`, the photo-derived reference index, descriptions
   only) before the next. Only after that the rest of Parikia, then Naoussa and Lefkes.
-- Open: the two smaller Norfolk Island pines of the 2015 photos (one perhaps by the post office arcade); the
-  home's exact terrace and structure sizes; what is in the outside space at the home's SE end, under the pergola;
+- Open: the two smaller Norfolk Island pines of the 2015 photos (one perhaps by the post office arcade);
   the backdrop's scattered white houses (Krios, the lower slopes) and more landmarks (Christou tou Dasous, Panagia
   Thapsana, Longovarda: `docs/photo-reference.md`); a finer backdrop near the map edge (64 m cells show as facets
   on the hill behind the town); the other quays and moles of the bay as the map grows (survey them the same way:
