@@ -18,7 +18,7 @@ spec:
       valuesObject:
         image:
           repository: oci.bjoroy.me/games/arcweld
-          tag: "f9cb819"
+          tag: "ad47328"
   destination:
     server: https://kubernetes.default.svc
     namespace: games
