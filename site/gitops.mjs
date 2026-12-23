@@ -11,6 +11,17 @@ const deployDir = new URL("./deploy/", import.meta.url).pathname;
 
 const urlFor = (site) => `https://${catalogue.host}/${site === "portal" ? "" : `${site}/`}`;
 
+/** Values only some sites need, as extra lines under `valuesObject`. */
+const extras = {
+  api: `
+        # Not in git: DATABASE_URL, SECRET_KEY and OIDC_CLIENT_SECRET. See services/api/README.md.
+        envFromSecret: games-api
+        env:
+          PUBLIC_URL: https://${catalogue.host}
+          OIDC_ISSUER: https://identity.limani-parou.com/application/o/games/
+          OIDC_CLIENT_ID: games`,
+};
+
 /** Pure: the Application for one site: the static-site chart from this repo, image tag inline. */
 export const application = (site, tag) => `# ${urlFor(site)}
 # Deployed by ArgoCD from main. image.tag is set by the "Publish games" workflow.
@@ -32,7 +43,7 @@ spec:
       valuesObject:
         image:
           repository: ${catalogue.registry}/${site}
-          tag: "${tag}"
+          tag: "${tag}"${extras[site] ?? ""}
   destination:
     server: https://kubernetes.default.svc
     namespace: games

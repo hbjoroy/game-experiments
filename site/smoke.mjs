@@ -36,15 +36,18 @@ const server = createServer(async (req, res) => {
   res.end(await readFile(file));
 });
 
-const check = async (base) => {
+/** The API needs a database and an identity provider, so it is not running here. Games must cope. */
+const expected = (url, local) => local && new URL(url, "http://x").pathname.startsWith("/api/");
+
+const check = async (base, local) => {
   const shots = join(out, "smoke");
   mkdirSync(shots, { recursive: true });
   const problems = [];
   const browser = await chromium.launch();
   const page = await browser.newPage({ viewport: { width: 900, height: 700 } });
   page.on("pageerror", (e) => problems.push(`page error at ${page.url()}: ${e}`));
-  page.on("console", (m) => m.type() === "error" && problems.push(`console error at ${page.url()}: ${m.text()}`));
-  page.on("response", (r) => r.status() >= 400 && problems.push(`${r.status()} ${r.url()}`));
+  page.on("console", (m) => m.type() === "error" && !expected(m.location().url || "/", local) && problems.push(`console error at ${page.url()}: ${m.text()}`));
+  page.on("response", (r) => r.status() >= 400 && !expected(r.url(), local) && problems.push(`${r.status()} ${r.url()}`));
 
   await page.goto(`${base}/`);
   await page.screenshot({ path: join(shots, "portal.png") });
@@ -75,10 +78,10 @@ const check = async (base) => {
 
 const target = process.argv[2];
 if (target !== undefined) {
-  await check(target.replace(/\/$/, ""));
+  await check(target.replace(/\/$/, ""), false);
 } else {
   server.listen(0, async () => {
-    await check(`http://localhost:${server.address().port}`);
+    await check(`http://localhost:${server.address().port}`, true);
     server.close();
   });
 }

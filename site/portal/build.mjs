@@ -47,7 +47,7 @@ export const renderPortal = (catalogue) => `<!doctype html>
     <main>
       <header>
         <h1>Games</h1>
-        <p>Small browser games and experiments. They run entirely in your browser.</p>
+        <p>Small browser games and experiments. Sign in with a bjoroy.me ID to join the leaderboards.</p>
       </header>
       <ul>${catalogue.games.map(card).join("")}
       </ul>
@@ -57,14 +57,17 @@ export const renderPortal = (catalogue) => `<!doctype html>
 </html>
 `;
 
-/** Pure: nginx locations proxying /<game>/ to the game's Service in namespace "games".
+/** What the portal proxies to: every game, and the shared API they all use (services/api). */
+const proxied = (catalogue) => ["api", ...catalogue.games.map(({ name }) => name)];
+
+/** Pure: nginx locations proxying /<name>/ to that Service in namespace "games".
  *  The upstream is a variable, so nginx resolves it per request (via the pod's DNS) and still
- *  starts when a game's Service doesn't exist yet; that game then answers 502 until it does.
+ *  starts when a Service doesn't exist yet; that path then answers 502 until it does.
  *  `^~` keeps the portal's own regex locations (assets/) from catching the game's files. */
 export const renderRoutes = (catalogue) =>
-  catalogue.games
+  proxied(catalogue)
     .map(
-      ({ name }) => `location = /${name} {
+      (name) => `location = /${name} {
         return 301 /${name}/;
     }
 
