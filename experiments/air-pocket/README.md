@@ -132,6 +132,7 @@ To see what is reachable:
   maps the "standard" layout to the same left/right/jump as keys and touch, and the shell polls it once
   per frame (the API has no button events). Several pads count as one. Stick dead zone 0.5. Browsers may
   not treat a controller press as a user gesture, so sound can stay silent until a first key or click.
+- 2026-12-23 — **Installable app with offline play (PWA)**: `web/public/manifest.json` + icons, and `web/public/sw.js`, registered by `web/src/pwa.ts` in production builds only. Hashed `assets/` are cached first; everything else is network-first with a cache fallback, so a deploy shows up at once and one visit is enough to play offline. The cache is named after the worker's scope because all games share the games.bjoroy.me origin. `sw.js` and `pwa.ts` are identical copies in air-pocket, arcweld and paros: a candidate for `shared/`. Icons are drawn from the game's own miner and crystal sprites.
 
 ## Ideas / next steps
 

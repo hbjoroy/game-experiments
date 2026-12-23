@@ -23,6 +23,7 @@ import { fetchBackdrop, fetchBase, fetchManifest } from "./world";
 import neighbourhoodText from "../../assets/source/neighbourhood.json?raw";
 // So does the inside of the home itself: its walls and furniture for the core, its model with the models.
 import homeText from "../../assets/export/home.json?raw";
+import { registerOffline } from "./pwa";
 
 declare global {
   interface Window {
@@ -361,6 +362,7 @@ const main = async (): Promise<void> => {
   requestAnimationFrame(frame);
 };
 
+registerOffline();
 main().catch((err: unknown) => {
   console.error(err);
   element("hud").textContent = "Failed to start — see console.";

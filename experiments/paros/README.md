@@ -646,6 +646,7 @@ ML Building Footprints inside the bbox, cut from the Greece file for quadkey 122
   no climbing, a closer camera. Daylight is baked per vertex in Blender instead of adding lights: it costs nothing
   per frame, and phones draw the same rooms. The rooftop stair room is now the real head of the stairs, and the
   windows and one balcony door on the front moved slightly to where the rooms have them.
+- 2026-12-23 — **Installable app with offline play (PWA)**: `web/public/manifest.json` + icons, and `web/public/sw.js`, registered by `web/src/pwa.ts` in production builds only. Hashed `assets/` are cached first; everything else is network-first with a cache fallback, so a deploy shows up at once and one visit is enough to play offline. The cache is named after the worker's scope because all games share the games.bjoroy.me origin. `sw.js` and `pwa.ts` are identical copies in air-pocket, arcweld and paros: a candidate for `shared/`. World files are cached as they stream in, so offline play covers the parts of town already visited.
 
 ## Businesses
 
