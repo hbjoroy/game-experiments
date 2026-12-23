@@ -113,7 +113,7 @@ export const createHud = (root: HTMLElement, world: BaseData, buildings: CanvasI
   title.innerHTML = `
     <h1>Parikia</h1>
     <p class="sub">Paros · a summer morning</p>
-    <p class="start"><span class="desk">Click or press Enter</span><span class="mob">Tap</span> to step outside</p>
+    <p class="start"><span class="desk">Click or press Enter</span><span class="mob">Tap</span> to wake up</p>
     <div class="controls touch-help">
       <span><b>Left thumb</b> move · push past the ring to free-run</span><span><b>Right thumb</b> look · pinch to zoom</span>
     </div>
@@ -258,6 +258,7 @@ export const createHud = (root: HTMLElement, world: BaseData, buildings: CanvasI
       case "Jumped":
       case "Landed":
       case "StartedClimbing":
+      case "GotUp":
       case "Splashed":
       case "ConversationStarted":
         break;
@@ -272,6 +273,8 @@ export const createHud = (root: HTMLElement, world: BaseData, buildings: CanvasI
       case "Continue":
       case "Choose":
         return "";
+      case "GetUp":
+        return `<b class="key">E</b> get up`;
       case "Talk":
         return `<b class="key">E</b> talk to ${world.people[p.person]?.name ?? "them"}`;
       case "Use":

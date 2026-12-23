@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use crate::geom;
+use crate::home::{Block, Home, Setting};
 use crate::shore::{PierFile, Shore, Side};
 
 /// Height of the sea surface. Heights are metres above sea level; the waterfront is a little above.
@@ -135,11 +136,13 @@ pub struct RoofPart {
     pub footprint: Vec<Vec2>,
 }
 
-impl<'a> From<&'a RoofPart> for Solid<'a> {
-    fn from(p: &'a RoofPart) -> Solid<'a> {
+impl RoofPart {
+    /// The part as a solid standing on a roof at height `roof`.
+    fn on(&self, roof: f32) -> Solid<'_> {
         Solid {
-            footprint: &p.footprint,
-            top: p.top,
+            footprint: &self.footprint,
+            bottom: roof,
+            top: self.top,
         }
     }
 }
@@ -150,6 +153,9 @@ impl<'a> From<&'a RoofPart> for Solid<'a> {
 pub struct Solid<'a> {
     /// Closed ring without the repeated first point.
     pub footprint: &'a [Vec2],
+    /// Absolute height of the underside: you pass under it with room for your head. Everything
+    /// but the home's floors, lintels and stairs is solid all the way down (minus infinity).
+    pub bottom: f32,
     /// Absolute height of the top (metres above sea level).
     pub top: f32,
 }
@@ -158,6 +164,17 @@ impl<'a> From<&'a Building> for Solid<'a> {
     fn from(b: &'a Building) -> Solid<'a> {
         Solid {
             footprint: &b.footprint,
+            bottom: f32::NEG_INFINITY,
+            top: b.top,
+        }
+    }
+}
+
+impl<'a> From<&'a Block> for Solid<'a> {
+    fn from(b: &'a Block) -> Solid<'a> {
+        Solid {
+            footprint: &b.footprint,
+            bottom: b.bottom,
             top: b.top,
         }
     }
@@ -647,6 +664,7 @@ impl Default for World {
                 facing: 0.0,
             },
             kiosk: None,
+            home: None,
             terrain: Terrain {
                 cell: 1.0,
                 origin: Vec2::ZERO,
@@ -686,6 +704,8 @@ pub struct World {
     pub spawn: Spawn,
     /// The filtered-water machine, once the neighbourhood is settled ([`World::with_neighbourhood`]).
     pub kiosk: Option<Vec2>,
+    /// The home you can walk into ([`World::with_home`]); without it the house is solid.
+    pub home: Option<Home>,
     terrain: Terrain,
     elevation: Elevation,
     /// The surveyed quay lines and pier outlines, finer than the terrain raster near the water.
@@ -870,6 +890,7 @@ impl World {
             people,
             spawn: file.spawn,
             kiosk: None,
+            home: None,
             terrain,
             elevation,
             shore: Shore::from_files(file.seawalls, file.piers),
@@ -893,6 +914,39 @@ impl World {
             kiosk: Some(file.kiosk.pos),
             ..self
         })
+    }
+
+    /// The world with the home opened up, from the text of `home.json`: its walls, floors and
+    /// furniture take the place of the solid house, the game begins in its bed, and "home" is its
+    /// street door. Do this before the game starts.
+    pub fn with_home(self, json: &str) -> Result<World, WorldError> {
+        let home: Home = serde_json::from_str(json)?;
+        Ok(World {
+            spawn: Spawn {
+                pos: home.door.pos,
+                facing: home.door.facing,
+            },
+            home: Some(home),
+            ..self
+        })
+    }
+
+    /// Whether `pos` (feet) is in one of the home's rooms.
+    pub fn setting(&self, pos: Vec3) -> Setting {
+        self.home
+            .as_ref()
+            .and_then(|h| h.room_at(pos))
+            .map_or(Setting::Outdoors, |room| Setting::Indoors { room })
+    }
+
+    /// What building `b` is made of for the rules: one block up to its roof, or the home's walls
+    /// and floors.
+    fn body<'a>(&'a self, b: &'a Building) -> impl Iterator<Item = Solid<'a>> {
+        let home = self.home.as_ref().filter(|h| h.building == b.id);
+        home.is_none().then(|| Solid::from(b)).into_iter().chain(
+            home.into_iter()
+                .flat_map(|h| h.solids.iter().map(Solid::from)),
+        )
     }
 
     /// The world with chunk `id` loaded from the text of `c_<i>_<j>.json`, replacing any chunk
@@ -1106,13 +1160,15 @@ impl World {
     /// vehicles, boats, then walls and hedges (kerbs are stepped over).
     pub fn solids_near(&self, p: Vec2) -> impl Iterator<Item = Solid<'_>> {
         self.buildings_near(p)
-            .flat_map(|b| std::iter::once(Solid::from(b)).chain(b.parts.iter().map(Solid::from)))
+            .flat_map(|b| self.body(b).chain(b.parts.iter().map(|p| p.on(b.top))))
             .chain(self.boats_near(p).map(|b| Solid {
                 footprint: &b.footprint,
+                bottom: f32::NEG_INFINITY,
                 top: self.boat_top(b),
             }))
             .chain(self.vehicles_near(p).map(|v| Solid {
                 footprint: &v.footprint,
+                bottom: f32::NEG_INFINITY,
                 top: self.vehicle_top(v),
             }))
             .chain(
@@ -1120,6 +1176,7 @@ impl World {
                     .filter(|b| b.contact() == Contact::Solid)
                     .map(|b| Solid {
                         footprint: &b.footprint,
+                        bottom: f32::NEG_INFINITY,
                         top: self.barrier_top(b),
                     }),
             )
@@ -1131,6 +1188,14 @@ impl World {
             .filter(|s| s.top <= max_z && geom::contains(s.footprint, p))
             .map(|s| s.top)
             .reduce(f32::max)
+    }
+
+    /// The lowest underside over `p` that is above `min_z`: a ceiling, a balcony, the next flight.
+    pub fn ceiling_over(&self, p: Vec2, min_z: f32) -> Option<f32> {
+        self.solids_near(p)
+            .filter(|s| s.bottom > min_z && geom::contains(s.footprint, p))
+            .map(|s| s.bottom)
+            .reduce(f32::min)
     }
 
     /// Height of the land surface at `p` (bilinear between grid nodes, clamped at the edges).

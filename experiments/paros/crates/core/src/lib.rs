@@ -8,6 +8,7 @@
 mod clock;
 pub mod day;
 mod geom;
+pub mod home;
 mod model;
 pub mod movement;
 mod rng;
@@ -21,11 +22,15 @@ mod world;
 #[cfg(test)]
 mod day_tests;
 #[cfg(test)]
+mod home_tests;
+#[cfg(test)]
 mod tests;
 
 pub use clock::{FixedStep, fixed_steps};
+pub use home::{Home, Room, Setting};
 pub use model::{
-    Activity, Effect, Event, Explore, Familiarity, Gait, Intent, Motion, Pace, Phase, Player, State,
+    Activity, Effect, Event, Explore, Familiarity, Gait, Intent, Motion, Pace, Phase, Player,
+    State, Turn,
 };
 pub use rng::Rng;
 pub use rules::{init, start, update, update_all};

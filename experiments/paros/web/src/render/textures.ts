@@ -245,3 +245,42 @@ export const tactile = (): THREE.Texture => {
     true,
   );
 };
+
+// --- indoor floors (render/home.ts): near white, the vertex colours tint them ---------------------
+
+/** Terrazzo: marble chips of many sizes in a ground cement, 1.2 m to a repeat. */
+export const terrazzo = (): THREE.Texture => {
+  const size = 512;
+  // The nearest of the jittered chip centres round a pixel, on a lattice of `n` cells.
+  const chip = (x: number, y: number, n: number, seed: number): { readonly near: number; readonly tone: number } => {
+    const [u, v] = [(x / size) * n, (y / size) * n];
+    return Array.from({ length: 9 }, (_, k) => {
+      const [i, j] = [Math.floor(u) + (k % 3) - 1, Math.floor(v) + Math.floor(k / 3) - 1];
+      const [wi, wj] = [(i + n) % n, (j + n) % n];
+      const [cx, cy] = [i + hash(wi, wj, seed), j + hash(wi, wj, seed + 1)];
+      const r = 0.2 + 0.4 * hash(wi, wj, seed + 2);
+      return { near: Math.hypot(u - cx, v - cy) / r, tone: hash(wi, wj, seed + 3) };
+    }).reduce((a, b) => (b.near < a.near ? b : a));
+  };
+  return toTexture(
+    paint(size, (x, y) => {
+      const [big, small] = [chip(x, y, 44, 201), chip(x, y, 90, 211)];
+      const ground = 196 + hash(x, y, 221) * 14;
+      const of = (tone: number): Rgb => (tone < 0.25 ? [172, 166, 160] : tone < 0.6 ? [226, 220, 208] : [250, 246, 238]);
+      return big.near < 1 ? of(big.tone) : small.near < 1 ? of(small.tone) : grey(ground);
+    }),
+    true,
+  );
+};
+
+/** Three 33 cm ceramic tiles across a repeat, with a sunken joint. */
+export const floorTiles = (): Surface => {
+  const size = 384;
+  const tile = size / 3;
+  const joint = (x: number, y: number): boolean => x % tile < 3 || y % tile < 3;
+  const tone = (x: number, y: number): number => 226 + hash(Math.floor(x / tile), Math.floor(y / tile), 231) * 22 + fbm(x, y, size, 12, 3, 233) * 12 - 6;
+  return {
+    map: toTexture(paint(size, (x, y) => (joint(x, y) ? [186, 180, 170] : grey(tone(x, y)))), true),
+    bump: toTexture(paint(size, (x, y) => grey(joint(x, y) ? 60 : 200)), false),
+  };
+};

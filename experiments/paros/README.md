@@ -46,7 +46,8 @@ zoom · **Jump** · **Free-run** toggle (stays on until you let go of the stick)
 appear when they apply · **Journal** under the map. Phones get `?lite` rendering unless `?full` is given.
 
 Development URL parameters: `?play` skips the title, and `?at=kastro` (any place id from
-`assets/source/story.json`) or `?at=-80,10` (metres east, north of the origin) starts you somewhere else.
+`assets/source/story.json`) or `?at=-80,10` (metres east, north of the origin) starts you somewhere else; a third number
+is a height: `?at=x,y,z` starts on the highest floor below it, so inside the home.
 `?stats` publishes what the device holds as `window.__stream` (detailed tiles, GPU geometries and
 textures, triangles held and drawn and draw calls per frame; always on under `vite dev`), and `?near=7` makes the
 detailed town reach 7 tiles instead of 2 (about the whole town), for comparing memory. `?view=-45,0.1,2` aims the
@@ -112,12 +113,15 @@ ML Building Footprints inside the bbox, cut from the Greece file for quadkey 122
   model, plus one window and one door model (`props.glb`); `build_models.sh` runs it all and compresses the result
 - `assets/scripts/blender_trees.py` — pines, olives, date palms, tamarisks and big broadleaf shade trees, three variants each (`trees.glb`)
 - `assets/scripts/blender_vehicles.py` — parked hatchback, saloon, van and scooter (`vehicles.glb`)
+- `assets/source/home-interior.json`, `assets/scripts/home_interior.py`, `blender_home.py` — the inside of the home:
+  plan, the rules' boxes (`home.json`) and the model (`home.glb`); `docs/home.md`
 - `assets/scripts/osm_to_world.py` — OSM + story → `assets/export/world.json` (local metres, x east / y north)
 - `crates/core` — pure rules, no I/O:
   - `shore.rs` — quay lines and pier outlines (`seawalls`, `piers`): land or water finer than the raster at the shore
   - `world.rs` — loads `world.json`: terrain raster (sea / pier / land by cover: paved, scrub, grass, sand, wood, rock, dirt, courtyard, garden), elevation grid (`land_height`), buildings, trees, parked vehicles and walls/hedges/kerbs (surveyed ones and yard walls) with spatial indexes; buildings, vehicles, walls and hedges are all `Solid`s to the rules
   - `geom.rs` — point-in-polygon and circle push-out against building footprints
-  - `movement.rs` — the body: `Grounded{gait} | Airborne | Climbing | Mantling | Swimming`
+  - `home.rs` — the inside of the home: rooms, walls, stairs, the bed the game begins in (`docs/home.md`)
+  - `movement.rs` — the body: `Lying | GettingUp | Grounded{gait} | Airborne | Climbing | Mantling | Swimming`
   - `social.rs` — conversations, familiarity (`Stranger → Acquainted → Friend`), discovering places
   - `day.rs` — the first day as a home owner: the water errand, dinner out, the terrace score (`docs/gameplay.md`); `script.rs` — its words
   - `rules.rs` — `update(&World, State, Event) -> (State, Vec<Effect>)`; `view.rs` — HUD prompt
@@ -635,6 +639,13 @@ ML Building Footprints inside the bbox, cut from the Greece file for quadkey 122
   chairs turned to it, an octagonal parasol on a weighted base, two loungers, pots of different sizes with plants.
 - 2026-12-22 — **The start house is the main character's home.** The notes describe it only as far as the game needs
   to draw it from outside.
+- 2026-12-23 — **The game begins in bed, and the home has an inside** (`docs/home.md`). One hand-edited plan
+  (`home-interior.json`) feeds three things that must agree: the rules' boxes (`home.json`), the drawn rooms
+  (`home.glb`) and the holes in the house's outer walls (`detail.cuts`). Core solids gained a `bottom`, so there
+  can be air under a roof; `Home`'s boxes replace the building's solid body. Indoors is calmer: no running,
+  no climbing, a closer camera. Daylight is baked per vertex in Blender instead of adding lights: it costs nothing
+  per frame, and phones draw the same rooms. The rooftop stair room is now the real head of the stairs, and the
+  windows and one balcony door on the front moved slightly to where the rooms have them.
 - 2026-12-23 — **Installable app with offline play (PWA)**: `web/public/manifest.json` + icons, and `web/public/sw.js`, registered by `web/src/pwa.ts` in production builds only. Hashed `assets/` are cached first; everything else is network-first with a cache fallback, so a deploy shows up at once and one visit is enough to play offline. The cache is named after the worker's scope because all games share the games.bjoroy.me origin. `sw.js` and `pwa.ts` are identical copies in air-pocket, arcweld and paros: a candidate for `shared/`. World files are cached as they stream in, so offline play covers the parts of town already visited.
 
 ## Businesses
@@ -717,6 +728,8 @@ given anyway.
 - Day/night cycle and time as an input to core: shops open and close, people move between places on schedules.
 - People who remember what you talked about; small favours and errands as the first "quests".
 - Save/load (serialise `Explore`; `World` is regenerated from `world.json`).
+- The home: use the kitchen, the wardrobe, the lamps; water delivered in the kitchen; closing doors; going to
+  bed as the end of the day (`docs/home.md`, "Not there yet").
 - Fast travel to discovered places (`Event::Teleport` already exists as a development aid).
 - Audio: footsteps per surface (`Ground::Land(Cover)` is ready for it), sea, cicadas, church bells; effects already come out of core (`Jumped`, `Landed`, `Splashed` …).
 - **Roadmap for the map (2026-12-12).** Do not enlarge the map until the owner is satisfied with the current

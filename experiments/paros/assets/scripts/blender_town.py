@@ -2,7 +2,9 @@
 
 Run headless (Blender 4.2 LTS), after `chunk_world.py split`:
 
-  blender -b -P assets/scripts/blender_town.py -- assets/export/stream <out dir>
+  blender -b -P assets/scripts/blender_town.py -- assets/export/stream <out dir> [<i>_<j> ...]
+
+Naming tiles builds only their c_<i>_<j>.glb (all neighbours still count): for working on one house.
 
 Reads the chunker's base.json (elevation, bounds) and c_<i>_<j>.json tile files (footprints, base
 and roof heights), so a house's model is always in the chunk that holds its data, and writes:
@@ -218,9 +220,16 @@ CUT_KINDS = ("Entrance", "Veranda")
 
 
 def cuts_of(b: dict) -> list:
-    """The home's openings that go through its street wall (survey `detail`): the entrance and the
-    arched opening onto the ground-floor veranda."""
-    return [o for o in b.get("detail", {}).get("openings", []) if o["kind"] in CUT_KINDS]
+    """The openings through the home's outer walls: the entrance and the arched opening onto the
+    ground-floor veranda (survey `detail`; from below the street up to their tops), and the windows
+    and the balcony door you see into the rooms through (home-interior.json). Each is its two ends
+    on the wall and the heights it is open between."""
+    detail = b.get("detail", {})
+    low = b["base"] - BURY
+    return [
+        *({"ends": opening_ends(o), "z": (low, o["z"] + o["height"])} for o in detail.get("openings", []) if o["kind"] in CUT_KINDS),
+        *({"ends": tuple(tuple(e) for e in c["ends"]), "z": tuple(c["z"])} for c in detail.get("cuts", [])),
+    ]
 
 
 def opening_ends(o: dict) -> tuple:
@@ -232,15 +241,16 @@ def opening_ends(o: dict) -> tuple:
 
 def with_cuts(fp: list, cuts: list) -> list:
     """The footprint with each opening's two edges inserted on its wall (the outline is unchanged),
-    so every opening is one wall segment of its own."""
+    so that no wall segment is partly open."""
     def edge_of(o) -> int:
-        return min(range(len(fp)), key=lambda i: point_segment(o["pos"], fp[i], fp[(i + 1) % len(fp)]))
+        (ax, ay), (cx, cy) = o["ends"]
+        return min(range(len(fp)), key=lambda i: point_segment(((ax + cx) / 2, (ay + cy) / 2), fp[i], fp[(i + 1) % len(fp)]))
 
     def along(i: int, q) -> float:
         a, c = fp[i], fp[(i + 1) % len(fp)]
         return (q[0] - a[0]) * (c[0] - a[0]) + (q[1] - a[1]) * (c[1] - a[1])
 
-    inserts = {i: sorted((q for o in cuts if edge_of(o) == i for q in opening_ends(o)), key=lambda q: along(i, q)) for i in range(len(fp))}
+    inserts = {i: sorted((q for o in cuts if edge_of(o) == i for q in o["ends"]), key=lambda q: along(i, q)) for i in range(len(fp))}
     return [q for i, a in enumerate(fp) for q in [a] + inserts[i]]
 
 
@@ -263,8 +273,12 @@ def add_body(bm: bmesh.types.BMesh, b: dict, height, hidden) -> tuple:
     lip = has_lip(b)
     roof_z = top + (LIP if lip else 0.0)
 
+    # the home's walls also have a level at every opening's foot and head
+    sills = sorted({z for o in cuts for z in o["z"]})
+
     def levels(g: float) -> list:
-        return [base - BURY, g + PLINTH, g + 1.0] + [g + 1.0 + (roof_z - g - 1.0) * k / upper for k in range(1, upper + 1)]
+        plain = [base - BURY, g + PLINTH, g + 1.0] + [g + 1.0 + (roof_z - g - 1.0) * k / upper for k in range(1, upper + 1)]
+        return sorted([z for z in plain if all(abs(z - s) > 0.05 for s in sills)] + sills) if cuts else plain
 
     columns = [[bm.verts.new((p[0], p[1], z)) for z in levels(g)] for (p, _), g in zip(ring, ground)]
     n = len(ring)
@@ -274,27 +288,27 @@ def add_body(bm: bmesh.types.BMesh, b: dict, height, hidden) -> tuple:
         for i, j, k in quads
         if hidden(b, ring[i][0], ring[j][0], min(columns[i][k].co.z, columns[j][k].co.z), max(columns[i][k + 1].co.z, columns[j][k + 1].co.z), True)
     }
-    # The openings through the street wall: no wall there up to each one's top, a lintel from its
-    # top up to the next level; their insides are drawn by add_detail.
-    def segment_of(o) -> int:
-        e0, e1 = opening_ends(o)
-        return next(i for i in range(n) if math.dist(ring[i][0], e0) < 0.01 and math.dist(ring[(i + 1) % n][0], e1) < 0.01)
+    # The openings through the walls: no wall in the quads they cover; their insides are drawn by
+    # add_detail and by the home's own model (blender_home.py).
+    def is_open(i: int, j: int, k: int) -> bool:
+        mid = ((ring[i][0][0] + ring[j][0][0]) / 2, (ring[i][0][1] + ring[j][0][1]) / 2)
+        z = (columns[i][k].co.z + columns[i][k + 1].co.z) / 2
+        return any(o["z"][0] < z < o["z"][1] and point_segment(mid, *o["ends"]) < 0.03 for o in cuts)
 
-    tops = {segment_of(o): o["z"] + o["height"] for o in cuts}
-    cut = {(i, j, k) for i, j, k in quads if i in tops and min(columns[i][k].co.z, columns[j][k].co.z) < tops[i] - EPS}
-    for i, top in tops.items():
-        j = (i + 1) % n
-        k = max(kk for ii, _, kk in cut if ii == i) + 1
-        lo = [bm.verts.new((*ring[q][0], top)) for q in (i, j)]
-        bm.faces.new((lo[0], lo[1], columns[j][k], columns[i][k])).material_index = SLOT["Plaster"]
+    cut = {(i, j, k) for i, j, k in quads if is_open(i, j, k)}
     for i, j, k in quads:
         if (i, j, k) in culled or (i, j, k) in cut:
             continue
         f = bm.faces.new((columns[i][k], columns[j][k], columns[j][k + 1], columns[i][k + 1]))
-        f.material_index = SLOT["Stone"] if stone else SLOT["PlasterBase"] if k == 0 else SLOT["Plaster"]
+        foot = k == 0 or columns[i][k + 1].co.z < ground[i] + PLINTH + EPS
+        f.material_index = SLOT["Stone"] if stone else SLOT["PlasterBase"] if foot else SLOT["Plaster"]
 
     top_face = bm.faces.new([col[-1] for col in columns])
     roof_faces = [top_face]
+    if "detail" in b:
+        # The home's roof is its terrace finishes (add_detail), open over the stairs.
+        bmesh.ops.delete(bm, geom=[top_face], context="FACES_ONLY")
+        roof_faces = []
     if lip:
         # A flat-topped lip PARAPET_WIDTH wide, then the roof deck LIP lower, at `top`.
         ring_faces = bmesh.ops.inset_region(bm, faces=[top_face], thickness=PARAPET_WIDTH, depth=0.0)["faces"]
@@ -398,15 +412,15 @@ def oriented_face(bm: bmesh.types.BMesh, f: Matrix, pts: list, toward: tuple, sl
 def add_entrance(bm: bmesh.types.BMesh, f: Matrix, o: dict, bottom: float) -> None:
     """The home's entrance (owner, on site 2026-12-20): a square opening in the street wall (add_body
     leaves the hole), a passage `depth` deep with plastered sides and ceiling, `steps` marble steps
-    and then a landing `landing` deep at the hallway's floor in front of the dark red-brown door at
-    its back. Frame f: x along the wall, y out, z up from the street."""
+    and then a landing `landing` deep at the hallway's floor; the door at its back and the hall
+    behind it are the home's own model. Frame f: x along the wall, y out, z up from the street."""
     w, h, d = o["width"], o["height"], o["depth"]
     x0, x1 = -w / 2, w / 2
     plaster = SLOT["Plaster"]
     oriented_face(bm, f, [(x0, 0, 0), (x0, -d, 0), (x0, -d, h), (x0, 0, h)], (1, 0, 0), plaster)
     oriented_face(bm, f, [(x1, 0, 0), (x1, -d, 0), (x1, -d, h), (x1, 0, h)], (-1, 0, 0), plaster)
     oriented_face(bm, f, [(x0, 0, h), (x1, 0, h), (x1, -d, h), (x0, -d, h)], (0, 0, -1), plaster)
-    oriented_face(bm, f, [(x0, -d, 0), (x1, -d, 0), (x1, -d, h), (x0, -d, h)], (0, 1, 0), plaster)
+    # (its back wall and the door in it are the home's own model: blender_home.py)
     # the passage floor at street level, and its front down to the wall's foot
     oriented_face(bm, f, [(x0, 0, 0.02), (x1, 0, 0.02), (x1, -d, 0.02), (x0, -d, 0.02)], (0, 0, 1), SLOT["Marble"])
     oriented_face(bm, f, [(x0, 0, bottom), (x1, 0, bottom), (x1, 0, 0.02), (x0, 0, 0.02)], (0, 1, 0), SLOT["PlasterBase"])
@@ -420,12 +434,6 @@ def add_entrance(bm: bmesh.types.BMesh, f: Matrix, o: dict, bottom: float) -> No
         top = (k + 1) * rise
         box(bm, f @ Matrix.Translation((0, (y_front - d) / 2, (top - 0.04) / 2)), (w - 0.002, -d - y_front, top - 0.04), SLOT["PlasterBase"])
         box(bm, f @ Matrix.Translation((0, (y_front + 0.03 - d) / 2, top - 0.02)), (w - 0.004, -d - y_front + 0.03, 0.04), SLOT["Marble"])
-    sill = (n + 1) * rise
-    dw, dh = min(1.0, w - 0.3), min(2.15, h - sill - 0.08)
-    box(bm, f @ Matrix.Translation((0, -d + 0.02, sill + dh / 2)), (dw + 0.12, 0.04, dh + 0.06), SLOT["Reveal"])
-    box(bm, f @ Matrix.Translation((0, -d + 0.04, sill + dh / 2)), (dw, 0.04, dh), SLOT["DoorWood"])
-    for k in (-1, 1):
-        box(bm, f @ Matrix.Translation((k * dw * 0.25, -d + 0.065, sill + dh / 2)), (0.03, 0.02, dh - 0.2), SLOT["Reveal"])
     # a lamp on the passage's ceiling
     box(bm, f @ Matrix.Translation((0, -d / 2, h - 0.06)), (0.16, 0.16, 0.1), SLOT["Trim"])
 
@@ -697,10 +705,11 @@ def add_detail(bm: bmesh.types.BMesh, b: dict) -> None:
         box(bm, f @ Matrix.Translation((0, dep / 2, -0.11)), (w, dep, 0.22), SLOT["Rail"])
         door_y = 0.03
         dx = bal.get("door", 0.0)
-        box(bm, f @ Matrix.Translation((dx, door_y, 1.1)), (1.3, 0.06, 2.2), SLOT["Rail"])
-        for k in range(-5, 6):
-            box(bm, f @ Matrix.Translation((dx, door_y + 0.035, 1.1 + k * 0.17)), (1.2, 0.012, 0.05), SLOT["Trim"])
-        box(bm, f @ Matrix.Translation((dx, door_y + 0.04, 1.1)), (0.03, 0.03, 2.2), SLOT["Reveal"])
+        if not bal["open"]:  # an open one is drawn with the room behind it (blender_home.py)
+            box(bm, f @ Matrix.Translation((dx, door_y, 1.1)), (1.3, 0.06, 2.2), SLOT["Rail"])
+            for k in range(-5, 6):
+                box(bm, f @ Matrix.Translation((dx, door_y + 0.035, 1.1 + k * 0.17)), (1.2, 0.012, 0.05), SLOT["Trim"])
+            box(bm, f @ Matrix.Translation((dx, door_y + 0.04, 1.1)), (0.03, 0.03, 2.2), SLOT["Reveal"])
         front = dep - 0.04
         fx = lambda x, y: (f @ Matrix.Translation((x, y, 0))).to_translation()
         a, c = fx(-w / 2 + 0.03, front), fx(w / 2 - 0.03, front)
@@ -937,7 +946,7 @@ def read_tiles(stream: Path) -> dict:
 
 def main() -> None:
     args = sys.argv[sys.argv.index("--") + 1 :]
-    stream, out = Path(args[0]), Path(args[1])
+    stream, out, only = Path(args[0]), Path(args[1]), set(args[2:])
     out.mkdir(parents=True, exist_ok=True)
     base = json.loads((stream / "base.json").read_text(encoding="utf-8"))
 
@@ -957,6 +966,10 @@ def main() -> None:
 
     houses, far, stats = [], [], {"detail": (0, 0), "far": (0, 0)}
     for (i, j), group in tiles.items():
+        if only and f"{i}_{j}" not in only:
+            # still there to shade its neighbours
+            tile_mesh(f"far_{i}_{j}", group, lambda bm, b: add_far_body(bm, b, hidden), [mats[SLOT["Plaster"]], mats[SLOT["Roof"]]])
+            continue
         body, counts = tile_mesh(f"houses_{i}_{j}", group, lambda bm, b: add_body(bm, b, height, hidden), mats)
         finish(body, bevel=True)
         houses.append(((i, j), body))
@@ -987,6 +1000,8 @@ def main() -> None:
 
     for (i, j), ob in houses:
         export(out / f"c_{i}_{j}.glb", [ob], texcoords=False)
+    if only:
+        return
     export(out / "far.glb", far, texcoords=False)
     export(out / "props.glb", props, texcoords=True)
 
