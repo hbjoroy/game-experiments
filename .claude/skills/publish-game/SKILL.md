@@ -81,5 +81,6 @@ workflow's own `GITHUB_TOKEN`.
 - The chart (`site/helm/static-site`) is read from `main` by every site, so a chart change rolls
   out to all games on merge. Keep it compatible with the existing `site/deploy/*.yaml` values.
 - Games are static unless they need a backend; then they get their own server as above (one process
-  per game, games stay separate). Features shared by all games (scoreboards) would be one shared
-  service at `games.bjoroy.me/api/`, with its own file in `site/deploy/`.
+  per game, games stay separate). Features shared by all games (sign-in, gamer tags, leaderboards) live in
+  `services/api`, served at `games.bjoroy.me/api/`.
+- To give a game a leaderboard, follow "Extending it" in `services/api/README.md`.

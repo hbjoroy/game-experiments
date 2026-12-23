@@ -84,6 +84,15 @@
       .journal .notes li { margin-bottom: 6px; }
       .journal .empty { font-style: italic; opacity: 0.6; margin: 0; }
 
+      /* The shared leaderboard (services/api). */
+      body { --games-accent: #f2cf73; --games-panel: #14202b; --games-line: rgba(255,255,255,0.35); }
+      .title .scores { position: absolute; z-index: 30; pointer-events: auto; text-shadow: none; text-align: left; top: 50%; transform: translateY(-50%);
+                       right: calc(28px + env(safe-area-inset-right)); width: min(270px, 24vw); padding: 16px 20px; background: rgba(14, 22, 30, 0.72); border-radius: 8px; }
+      .title .scores games-board { font: 14px/1.6 system-ui, sans-serif; }
+      .terrace games-result { --games-accent: #1d4f8f; --games-line: #1d4f8f88; --games-result-height: 48px; margin: 0 0 14px; font: 15px system-ui, sans-serif; }
+      body.touch .title .scores { right: calc(12px + env(safe-area-inset-right)); padding: 10px 12px; }
+      body.touch .title .scores games-board { font-size: 12px; }
+
       .minimap { position: absolute; right: 20px; top: 20px; width: 200px; height: 200px; border-radius: 50%; overflow: hidden;
                  border: 3px solid rgba(255,255,255,0.85); box-shadow: 0 4px 18px rgba(0,0,0,0.35); }
       .attribution { position: absolute; right: 8px; bottom: 6px; font: 11px system-ui, sans-serif; opacity: 0.75; text-shadow: 0 1px 3px rgba(0,0,0,0.8); }
@@ -104,6 +113,8 @@
       .tbtn.interact { right: calc(40px + env(safe-area-inset-right)); bottom: 138px; width: 64px; height: 64px; background: rgba(42,109,181,0.7); }
       .tbtn.drop { right: calc(118px + env(safe-area-inset-right)); bottom: 112px; width: 58px; height: 58px; font-size: 11px; }
       .tbtn.book { right: calc(20px + env(safe-area-inset-right)); top: 140px; width: auto; height: 32px; padding: 0 12px; border-radius: 16px; font-size: 12px; }
+      /* While the title card is up its portraits and leaderboard must get the taps; the rest of it lets them through. */
+      @media (orientation: landscape) { #hud:has(.title:not(.hidden)) { z-index: 1; } }
       .rotate { display: none; position: absolute; inset: 0; place-items: center; background: #0e1a24; font-size: 22px; font-style: italic; }
       @media (orientation: portrait) { .rotate { display: grid; } }
       .touch-help, .mob { display: none !important; }

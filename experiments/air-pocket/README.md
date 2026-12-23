@@ -132,6 +132,8 @@ To see what is reachable:
   maps the "standard" layout to the same left/right/jump as keys and touch, and the shell polls it once
   per frame (the API has no button events). Several pads count as one. Stick dead zone 0.5. Browsers may
   not treat a controller press as a user gesture, so sound can stay silent until a first key or click.
+- 2026-12-23 — **Shared leaderboard** (`services/api`), loaded at run time by `web/src/games.ts` and only on
+  games.bjoroy.me. Runs that start in cavern 2 or 3 are practice and are not ranked.
 
 ## Ideas / next steps
 

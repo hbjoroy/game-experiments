@@ -43,6 +43,21 @@
       body.touch #toggles button { font-size: 13px; padding: 6px 10px; }
       #toggles button.off { color: #777; text-decoration: line-through; }
       #toggles button[hidden] { display: none; }
+
+      /* The shared leaderboard (services/api): beside the title screen, or where the touch buttons
+         are on a phone, which have nothing to do until the game starts. */
+      body { --games-accent: #ffd23f; --games-panel: #0b0d14; --games-ink: #e8e8f0; --games-line: #ffffff40; color: #e8e8f0; }
+      #scores, #result { position: fixed; z-index: 1; display: none; }
+      body.online[data-view="Title"] #scores { display: block; }
+      #scores { left: max(20px, env(safe-area-inset-left)); width: calc(var(--margin) - 40px); max-width: 300px; top: 50%; transform: translateY(-50%); }
+      body.touch.online[data-view="Title"] #pad > div { visibility: hidden; }
+      body.touch.landscape #scores { left: max(8px, env(safe-area-inset-left)); width: calc(var(--margin) - 16px); }
+      body.touch.landscape #scores games-board { font-size: 12px; }
+      body.portrait #scores { left: 24px; right: 24px; width: auto; max-width: none; top: calc(var(--canvas-h) + 64px); transform: none; }
+      body.portrait #scores games-board { font-size: 16px; }
+      body.online[data-view="GameOver"] #result:not([hidden]) { display: block; }
+      #result { left: 50%; transform: translateX(-50%); width: min(92vw, 34rem); text-align: center; font-size: 14px;
+                top: calc(var(--canvas-y) + var(--canvas-h) * 0.79); }
     </style>
   </head>
   <body>
@@ -52,6 +67,8 @@
       <div data-zone="right">▶</div>
       <div data-zone="jump">JUMP</div>
     </div>
+    <div id="scores"></div>
+    <div id="result"></div>
     <div id="toggles">
       <button type="button" id="toggle-touch" data-toggle="touch" title="On-screen touch controls (T)">TOUCH</button>
       <button type="button" id="toggle-fullscreen" data-toggle="fullscreen" title="Fullscreen (F)">FULLSCREEN</button>

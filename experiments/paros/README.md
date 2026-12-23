@@ -646,6 +646,11 @@ ML Building Footprints inside the bbox, cut from the Greece file for quadkey 122
   no climbing, a closer camera. Daylight is baked per vertex in Blender instead of adding lights: it costs nothing
   per frame, and phones draw the same rooms. The rooftop stair room is now the real head of the stairs, and the
   windows and one balcony door on the front moved slightly to where the rooms have them.
+- 2026-12-23 — **The day is ranked on the shared leaderboard** (`services/api`): stars first, then the money left. It is
+  sent as `stars × 10 000 + cents`. Days started with `?at=` don't count. The client is loaded at run time by
+  `web/src/games.ts`, so there is no new dependency.
+- 2026-12-23 — **The title card sits above the touch layer.** The layer covered the character portraits, so taps on them
+  never arrived on a phone.
 
 ## Businesses
 

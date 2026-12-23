@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Quality gate for one experiment (or the template).
+# Quality gate for one experiment, the template, or a service.
 #
 #   scripts/check.sh experiments/<name> [--quick]
+#   scripts/check.sh services/api [--quick]       set DATABASE_URL to include the Postgres tests
 #
 # Runs: cargo fmt --check, clippy (-D warnings) native + wasm32, cargo test,
 # and for web/: wasm-pack (npm dev dependency), tsc, vite build, headless browser smoke test.
@@ -22,8 +23,13 @@ cargo fmt --all -- --check
 step "cargo clippy (host)"
 cargo clippy --workspace --all-targets -- -D warnings
 
-step "cargo test"
-cargo test --workspace
+if [[ -n "${DATABASE_URL:-}" ]]; then
+  step "cargo test (including those that need Postgres)"
+  cargo test --workspace -- --include-ignored
+else
+  step "cargo test"
+  cargo test --workspace
+fi
 
 wasm_crates=()
 for c in crates/*/; do
@@ -44,6 +50,11 @@ if [[ -d web && "$quick" != "--quick" ]]; then
   else
     warn "playwright not available: skipping browser smoke test"
   fi
+fi
+
+if [[ -d client && "$quick" != "--quick" ]]; then
+  step "client: npm ci + build (tsc, vite)"
+  (cd client && { [[ -d node_modules ]] || npm ci --no-audit --no-fund; } && npm run build)
 fi
 
 printf '\n\033[1;32mAll checks passed for %s\033[0m\n' "$dir"

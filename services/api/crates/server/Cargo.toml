@@ -1,0 +1,40 @@
+[package]
+name = "api_server"
+description = "The shared games API: sign-in, gamer profiles and leaderboards on games.bjoroy.me/api/."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "api_server"
+path = "src/main.rs"
+
+[dependencies]
+api_core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+uuid = { workspace = true, features = ["v4"] }
+hmac.workspace = true
+sha2.workspace = true
+base64.workspace = true
+axum.workspace = true
+axum-extra.workspace = true
+tokio.workspace = true
+tower-http.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+anyhow.workspace = true
+sqlx.workspace = true
+chrono.workspace = true
+openidconnect.workspace = true
+chacha20poly1305.workspace = true
+rand.workspace = true
+time.workspace = true
+
+[dev-dependencies]
+tower.workspace = true
+
+[lints]
+workspace = true

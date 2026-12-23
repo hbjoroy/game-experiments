@@ -2,7 +2,7 @@
 # oci.bjoroy.me/games/<site>:<short sha>, then commit the new tags to site/deploy/ on main.
 # Sites are nginx images (site/Dockerfile), except games marked "server": "rust" in games.json,
 # which ship their own Rust server (site/Dockerfile.server, static musl binaries cross-compiled
-# by site/build.sh).
+# by site/build.sh). The shared API (services/api: leaderboards, sign-in) ships the same way.
 # ArgoCD watches site/deploy/ and rolls out to https://games.bjoroy.me: merge to main = deploy.
 # Pull requests only build (no push, no deploy).
 #
@@ -14,10 +14,10 @@ name: Publish games
 on:
   push:
     branches: [main]
-    paths: ["experiments/**", "site/**", "!site/deploy/**", ".github/workflows/publish-games.yml"]
+    paths: ["experiments/**", "services/**", "site/**", "!site/deploy/**", ".github/workflows/publish-games.yml"]
   pull_request:
     branches: [main]
-    paths: ["experiments/**", "site/**", "!site/deploy/**", ".github/workflows/publish-games.yml"]
+    paths: ["experiments/**", "services/**", "site/**", "!site/deploy/**", ".github/workflows/publish-games.yml"]
   workflow_dispatch:
 
 permissions:
@@ -73,6 +73,31 @@ jobs:
           helm lint site/helm/static-site --set image.tag=test
           helm template games-air-pocket site/helm/static-site \
             --set image.repository=oci.bjoroy.me/games/air-pocket --set image.tag=test
+          helm template games-api site/helm/static-site \
+            --set image.repository=oci.bjoroy.me/games/api --set image.tag=test \
+            --set envFromSecret=games-api --set env.PUBLIC_URL=https://games.bjoroy.me
+
+  api-tests:
+    needs: plan
+    if: contains(fromJSON(needs.plan.outputs.sites), 'api')
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 2s --health-timeout 5s --health-retries 20
+    env:
+      DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
+    steps:
+      - uses: actions/checkout@v5
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: services/api
+      - name: Quality gate, with the tests that need Postgres
+        run: scripts/check.sh services/api
 
   build:
     needs: plan
@@ -94,7 +119,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         if: matrix.site != 'portal'
         with:
-          workspaces: experiments/${{ matrix.site }}
+          workspaces: ${{ matrix.site == 'api' && 'services/api' || format('experiments/{0}', matrix.site) }}
 
       - uses: actions/setup-node@v5
         with:
@@ -105,7 +130,8 @@ jobs:
         env:
           SITE: ${{ matrix.site }}
         run: |
-          server=$(node -e 'const g = require("./site/games.json").games.find((g) => g.name === process.argv[1]); console.log(g?.server ?? "static")' "$SITE")
+          if [ "$SITE" = "api" ]; then server=rust; else
+          server=$(node -e 'const g = require("./site/games.json").games.find((g) => g.name === process.argv[1]); console.log(g?.server ?? "static")' "$SITE"); fi
           echo "server=$server" >> "$GITHUB_OUTPUT"
           echo "$SITE ships as: $server"
 
@@ -143,8 +169,11 @@ jobs:
   deploy:
     # Commit the new image tags to site/deploy/ on main; ArgoCD watches that folder and rolls out.
     # Commits made with GITHUB_TOKEN don't start workflows, and site/deploy/ is excluded above.
-    needs: [plan, build]
-    if: needs.plan.outputs.deploy == 'true' && needs.plan.outputs.sites != '[]'
+    # api-tests is skipped when the API is unchanged; only a failure stops the deploy.
+    needs: [plan, build, api-tests]
+    if: >-
+      !cancelled() && needs.build.result == 'success' && needs.api-tests.result != 'failure' &&
+      needs.plan.outputs.deploy == 'true' && needs.plan.outputs.sites != '[]'
     runs-on: ubuntu-latest
     permissions:
       contents: write

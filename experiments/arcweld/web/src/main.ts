@@ -1,6 +1,7 @@
 import init, { Game } from "./wasm/game";
 import { audio } from "./audio";
 import { fullscreen, needsHomeScreen } from "./fullscreen";
+import { connectGames, type Games } from "./games";
 import { haptics } from "./haptics";
 import { createView } from "./scene";
 import { controller as gamepad, input } from "./input";
@@ -39,6 +40,7 @@ const run = async () => {
   let controller = false;
   let resetInput = () => {};
   let steady = storage("camera") === "steady";
+  let games: Games | undefined;
   // Presentation only. A brief freeze on impact and a pause before the closing dialog.
   let freeze = 0;
   let finale: { left: number; readonly show: () => void } | undefined;
@@ -111,6 +113,7 @@ const run = async () => {
     text("confirm", confirm);
     text("other", other);
     byId("options").hidden = !(help || state.phase === "Paused");
+    byId("result").hidden = !(games && (state.phase === "Lost" || state.phase === "Won"));
     modal.showModal();
   };
   const hud = () => {
@@ -231,6 +234,13 @@ const run = async () => {
         break;
     }
   };
+  // A run counts when it is lost, won or ended from a dialog.
+  const rank = (prev: View) => {
+    const fresh = prev.phase === "Title" || prev.phase === "Lost" || prev.phase === "Won";
+    if (state.phase === "Playing" && fresh) games?.started();
+    if (state.phase === "Lost" || state.phase === "Won") games?.finished(state.score);
+    if (state.phase === "Title" && !fresh) games?.finished(prev.score);
+  };
   const animate = (id: string, name: string) => {
     const node = byId(id);
     node.className = "";
@@ -297,7 +307,10 @@ const run = async () => {
           break;
       }
     }
-    if (prev.phase !== state.phase) change();
+    if (prev.phase !== state.phase) {
+      rank(prev);
+      change();
+    }
     if (state.phase !== "Title") hud();
   };
   const send = (event: Command) =>
@@ -393,13 +406,21 @@ const run = async () => {
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) leave();
   });
+  void connectGames("arcweld").then((connected) => {
+    games = connected;
+    if (!games) return;
+    byId("scores").append(games.board({ rows: 3 }));
+    byId("scores").classList.add("online");
+    byId("result").append(games.result());
+    if (state.phase !== "Title") games.started();
+  });
   change();
   text("label", "Start run");
   byId("start").removeAttribute("disabled");
   const frame = (now: number) => {
     const dt = Math.min(0.12, (now - oldTime) / 1000);
     oldTime = now;
-    if (document.hasFocus()) controls.poll(state.phase === "Playing" && !state.stun);
+    if (document.hasFocus() && !games?.busy()) controls.poll(state.phase === "Playing" && !state.stun);
     freeze = Math.max(0, freeze - dt);
     if (finale) {
       finale.left -= dt;
