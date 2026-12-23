@@ -1,4 +1,5 @@
-import { buzz } from "./haptics";
+import type { Buzz } from "./haptics";
+import type { Source } from "./fullscreen";
 import { grab, leash, pull, type Stick } from "./stick";
 import { byId, type Command, type Direction } from "./types";
 
@@ -25,7 +26,7 @@ const gamepadDirection = (pad: Gamepad): Direction => {
   return y < 0 ? "Up" : "Down";
 };
 
-const controller = () => {
+export const controller = () => {
   try {
     return navigator
       .getGamepads?.()
@@ -40,6 +41,7 @@ const controller = () => {
 
 export const input = (
   send: (e: Command) => void,
+  buzz: Buzz,
   actions: {
     enter: () => void;
     camera: () => void;
@@ -49,7 +51,7 @@ export const input = (
     controller: (value: boolean) => void;
     escape: () => void;
     mute: () => void;
-    fullscreen: () => void;
+    fullscreen: (from: Source) => void;
     wake: () => void;
   },
 ) => {
@@ -94,7 +96,7 @@ export const input = (
         actions.camera();
         break;
       case "KeyF":
-        actions.fullscreen();
+        actions.fullscreen("Press");
         break;
     }
   });
@@ -127,7 +129,7 @@ export const input = (
     thumb = [...samples, ev].reduce((s, p) => pull(s, p.clientX, p.clientY), thumb);
     if (thumb.direction !== direction) {
       steer(thumb.direction);
-      if (thumb.direction !== "Stop") buzz(7);
+      if (thumb.direction !== "Stop") buzz("Turn");
     }
     show(ev.clientX, ev.clientY);
   };
@@ -215,6 +217,8 @@ export const input = (
     if (tapped(0)) actions.enter();
     else if (tapped(3)) actions.secondary();
     if (tapped(2)) actions.pulse();
+    if (tapped(5)) actions.camera();
+    if (tapped(8)) actions.fullscreen("Controller");
     if (!canSteer) return;
     const direction = gamepadDirection(pad);
     if (direction !== stick) {

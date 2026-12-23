@@ -1,9 +1,9 @@
 import init, { Game } from "./wasm/game";
 import { audio } from "./audio";
 import { fullscreen, needsHomeScreen } from "./fullscreen";
-import { buzz } from "./haptics";
+import { haptics } from "./haptics";
 import { createView } from "./scene";
-import { input } from "./input";
+import { controller as gamepad, input } from "./input";
 import { byId, text, type Command, type Effect, type View } from "./types";
 
 const names = ["Drift yard", "Ion foundry", "Ghost relay", "Ice terminal", "Nova core"];
@@ -22,13 +22,14 @@ const instructions = (pad: boolean) =>
   `<p><b class="cyan">Follow the rail</b> with ${pad ? "the D-pad or left stick" : compact.matches ? "your thumb anywhere. The pad follows it" : "arrows or WASD"}. ${pad ? "Press A" : compact.matches ? "Tap Weld" : "Press Space"} once, then steer into the grid. Return to a lit rail to seal the side without the <b class="red">pink storm</b>.</p>
 <p><b class="amber">Guard the wire.</b> Crossing it or touching plasma costs a life. Reverse to reel it in. Trap small sparks for a bonus.</p>
 <p><b class="red">Outrun the mine.</b> It follows the rail after 12 seconds or your open wire after 4. Finish a weld to shake it off.</p>
-<p><b class="cyan">${!pad && compact.matches ? "Tap Pulse" : "Press X"}</b> to slow plasma for three seconds. Its arms fan out and grow on every deck. Gold cells restore Pulse. ${pad ? "Press B to pause or go back." : "Reach the target on all five decks."}</p>${needsHomeScreen ? "\n<p><b>Full screen on iPhone:</b> tap Share, then Add to Home Screen, and open Arcweld from its icon.</p>" : ""}`;
+<p><b class="cyan">${!pad && compact.matches ? "Tap Pulse" : "Press X"}</b> to slow plasma for three seconds. Its arms fan out and grow on every deck. Gold cells restore Pulse. ${pad ? "Press B to pause or go back. RB switches the camera and View toggles full screen." : "Reach the target on all five decks."}</p>${needsHomeScreen ? "\n<p><b>Full screen on iPhone:</b> tap Share, then Add to Home Screen, and open Arcweld from its icon.</p>" : ""}`;
 
 const run = async () => {
   await init();
   const game = new Game(crypto.getRandomValues(new Uint32Array(1))[0] ?? 7);
   const scene = createView();
   const sound = audio();
+  const buzz = haptics(gamepad);
   const modal = byId("modal") as HTMLDialogElement;
   let state: View = game.view();
   let best = Number(storage("best")) || 0;
@@ -89,10 +90,19 @@ const run = async () => {
   applyCamera();
   if (muted) sound.mute(true);
   applySound();
-  const display = fullscreen(storage, (state) => {
-    byId("full").hidden = byId("expand").hidden = state === "Hidden";
-    text("expand", state === "On" ? "Exit full screen" : "Full screen");
-  });
+  const display = fullscreen(
+    storage,
+    (state) => {
+      byId("full").hidden = byId("expand").hidden = state === "Hidden";
+      text("expand", state === "On" ? "Exit full screen" : "Full screen");
+    },
+    () => {
+      const verb = compact.matches ? "Tap" : "Click";
+      if (modal.open) text("expand", verb + " here for full screen");
+      text("toast", compact.matches ? "Full screen: pause and tap the button" : "Press F for full screen");
+      animate("toast", "show");
+    },
+  );
   const message = (title: string, subtitle: string, info: string, confirm: string, other: string) => {
     text("title", title);
     text("subtitle", subtitle);
@@ -239,7 +249,7 @@ const run = async () => {
       const mine = state.mine;
       if (mine.kind === "Hunting") {
         sound.alarm(true);
-        buzz([35, 45, 35]);
+        buzz("Mine");
       }
       if (
         mine.kind === "Countdown" &&
@@ -261,7 +271,7 @@ const run = async () => {
           );
           animate("toast", "show");
           freeze = 0.07;
-          buzz(e.cores || e.trapped ? [24, 40, 24, 40, 60] : [18, 30, 42]);
+          buzz(e.cores || e.trapped ? "Bonus" : "Weld");
           scene.paint(state.level, game.floor(), game.rails(), prev.trail);
           break;
         case "Launch":
@@ -272,14 +282,14 @@ const run = async () => {
         case "MineHit":
           animate("flash", "hit");
           freeze = 0.12;
-          buzz(170);
+          buzz("Hit");
           text("toast", e.kind === "MineHit" ? "Mine hit   −1" : "Wire broken   −1");
           animate("toast", "show");
           resetInput();
           break;
         case "Pulse":
           animate("flash", "slow");
-          buzz(28);
+          buzz("Pulse");
           break;
         case "Lose":
         case "Win":
@@ -304,7 +314,7 @@ const run = async () => {
       return;
     }
     if (state.phase === "Title") display.start();
-    if (state.phase === "Playing" && state.trail.length === 0 && !state.stun) buzz(14);
+    if (state.phase === "Playing" && state.trail.length === 0 && !state.stun) buzz("Arm");
     send({ kind: state.phase === "Playing" ? "Arm" : "Confirm" });
   };
   const back = () => {
@@ -322,8 +332,9 @@ const run = async () => {
     escape();
   });
   bind("sound", mute);
-  bind("full", display.toggle);
-  bind("expand", display.toggle);
+  const expand = () => void display.toggle("Press");
+  bind("full", expand);
+  bind("expand", expand);
   bind("pause", escape);
   const pulse = () => {
     sound.wake();
@@ -344,7 +355,7 @@ const run = async () => {
   const pause = () => {
     if (state.phase === "Playing") send({ kind: "Pause" });
   };
-  const controls = input(send, {
+  const controls = input(send, buzz, {
     enter,
     camera,
     escape,
