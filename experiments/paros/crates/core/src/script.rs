@@ -48,19 +48,19 @@ const RENA_COUNTER: &[&str] = &[
 
 const RENA_AFTER_MULLET: &[&str] = &[
     "You had the barbounia. You asked first, I saw. Bravo.",
-    "You have the house on Alkimachou? When something breaks, and it will, do not call the big sign on the port road.",
+    "You have the house up the street? When something breaks, and it will, do not call the big sign on the port road.",
     "Ask for Nikos the electrician. Tell him Rena sent you.",
 ];
 
 const RENA_AFTER_SWORDFISH: &[&str] = &[
     "The swordfish, eh. Thank you, but next time come to the counter first.",
-    "You have the house on Alkimachou? When something breaks, and it will, do not call the big sign on the port road.",
+    "You have the house up the street? When something breaks, and it will, do not call the big sign on the port road.",
     "Ask for Nikos the electrician. Tell him Rena sent you.",
 ];
 
 const RENA_AFTER_SALAD: &[&str] = &[
     "Only the salad? It was a good salad. Next time you eat fish, I choose it for you.",
-    "You have the house on Alkimachou? When something breaks, and it will, do not call the big sign on the port road.",
+    "You have the house up the street? When something breaks, and it will, do not call the big sign on the port road.",
     "Ask for Nikos the electrician. Tell him Rena sent you.",
 ];
 

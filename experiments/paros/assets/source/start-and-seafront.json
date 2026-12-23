@@ -21,7 +21,7 @@
    ],
    "storeys": 1,
    "confidence": "medium",
-   "note": "The Trata restaurant building (OSM 1474966083, NW unit), first building on the NE side of Αλκίμαχου from the harbour road (owner, 2026-12-12). Left out 2026-12-11 by the layer<0 rule, now removed. Shadow 1.3-1.5 m off its NW face at sun elevation 66 deg: about 3.3 m, one storey with a parapet"
+   "note": "The Trata restaurant building (OSM 1474966083, NW unit), first building on the NE side of the start street from the harbour road (owner, 2026-12-12). Left out 2026-12-11 by the layer<0 rule, now removed. Shadow 1.3-1.5 m off its NW face at sun elevation 66 deg: about 3.3 m, one storey with a parapet"
   },
   {
    "ref": "b-trata-se",
@@ -44,7 +44,7 @@
    "storeys": 1,
    "roof_edge": "Railing",
    "confidence": "medium",
-   "note": "The 'stub' between the Trata building and the owner's home (owner, 2026-12-12): OSM 1474966084, a flat dark-grey (concrete) roof; shadow 1.5-1.8 m off its NW face, about 4 m: one storey. Left out 2026-12-11 by the layer<0 rule, now removed. A white bar railing round its roof (task 2026-12-20, owner's photos: the stub's roof is used, railed)"
+   "note": "The low building between the Trata building and the start house: OSM 1474966084, a flat dark-grey (concrete) roof; shadow 1.5-1.8 m off its NW face, about 4 m: one storey. Left out 2026-12-11 by the layer<0 rule, now removed. A white bar railing round its roof"
   },
   {
    "ref": "b-ml-14544",
@@ -67,15 +67,15 @@
    "note": "ML 9000000001792 opposite the start: grey-olive surface with low walls and small objects; a walled yard, or a one-storey house with a grey roof? Needs the owner (spawn-area.json has it as low too)"
   },
   {
-   "ref": "b-home-back-1474966090",
+   "ref": "b-start-back-1474966090",
    "op": "storeys",
    "id": 1474966090,
    "storeys": 1,
    "confidence": "medium",
-   "note": "The block behind the home (OSM 1474966090). The owner's photos from the roof terrace (2015-2019) show the neighbours to the NE about one storey lower than the home's roof, with clothes lines on their flat roofs; one storey here."
+   "note": "The block behind the start house (OSM 1474966090): one storey."
   },
   {
-   "ref": "b-home-outline",
+   "ref": "b-start-outline",
    "op": "replace",
    "id": 1474966089,
    "footprint": [
@@ -113,7 +113,7 @@
     ]
    ],
    "confidence": "medium",
-   "note": "The home (OSM 1474966089) outlined from the owner's architect drawings (2026-12-20; dimensions only): the street wall 5.54 + 1.29 + 5.62 = 12.45 m, kept where OSM has it; at the SE end the outside space 6.33 m in from the street and 2.44 m wide; the master bedroom wing behind it, 3.87 m deep, its SE wall 2.44 m beyond the main SE wall; the back wall 8.30 m from that wing, a 1.03 m step, then 6.69 m to the NW end, which is 9.14 m deep. OSM's outline was within about 0.5 m of it."
+   "note": "The start house (OSM 1474966089), outline corrected 2026-12-20; OSM's was within about 0.5 m of it."
   }
  ],
  "yards": {
@@ -267,14 +267,14 @@
   ],
   "kinds": [
    {
-    "id": "open-home-side",
+    "id": "open-start-side",
     "at": [
      399.6,
      166.9
     ],
     "kind": "Open",
     "confidence": "high",
-    "note": "The home's front door opens straight onto Αλκίμαχου with no patio or front yard (owner, 2026-12-12); the strip along its SE side, where it meets the street, is the house's side passage (an outside stair in the imagery), not a walled yard"
+    "note": "The front door opens straight onto the start street with no patio or front yard; the strip along its SE side is a side passage, not a walled yard"
    },
    {
     "id": "y1",
@@ -10555,10 +10555,10 @@
  ],
  "details": [
   {
-   "ref": "home-alkimachou-5",
+   "ref": "start-house",
    "building": 1474966089,
    "confidence": "medium",
-   "note": "The owner's home, Αλκίμαχου 5 (OSM 1474966089). Sources, in order of weight: the owner (2026-12-12: two storeys, front door on the street, a roof terrace round a rooftop structure with a studio and the stair exit, two thirds tiled, the seaward third bare); the owner's photos 2014-2019 (photo-reference index, descriptions only: pale cream 40 cm tiles in a straight grid, not terracotta; the bare NW third grey-beige screed with a dark bitumen upturn; a solid 1.0 m x 0.2 m parapet, smooth white by the tiles, rough beige by the screed; the structure along the NE (back) edge, about 6 x 3.2 x 2.7 m with a lower 2 m block at its SE end; no solar heater, no water tank, no pergola; a teak oval table, reclining chairs, a square cream parasol, terracotta pots; an arched door recess and a first-floor balcony on the street front; terrace about 6.5 m above the street); aerial imagery (beige terrace, greyer rear rectangle). The roof is reached in the game by the free-run climb (the stair is inside). Street front and outline (owner's corrections 2026-12-20, two rounds after seeing the game and checking on site, and the owner's architect drawings (2026-12-20): first-floor plan, roof plan, ground-floor outline; they replace the 2026-12-12 reading of the photo). Outline from the drawings (b-home-outline): street wall 12.45 m, depth 9.14 m at the NW end, the SE end's notch 2.44 m along the street x 6.30 m deep is the outside space, behind it the master bedroom wing 3.87 m deep reaching 2.44 m past the main SE wall. First floor: three cantilevered balconies about 2.7 x 1 m evenly spaced across the street wall (u -9.66, -5.89, -2.11), each with louvred door, white bar railing and small flat canopy; the third is the owner's (kitchen; cream awning, broken beige roller blind askew over its door) with a small kitchen window SE of its door; the owner's living-room window on the street between balconies 2 and 3, close to balcony 2's door. Ground floor, left to right from the street: an open arch (1.6 m wide, crown 2.6 m) into a recessed mini-veranda about 1 m deep with a glazed terrace door and shutters at its back and a laundry line running on behind the wall to the NW; a smaller plain window; the entrance (square, 1.5 m wide, 1.5 m deep, two steps then a 0.5 m landing at hall-floor level before the door); two shuttered windows, the first the bigger. No garage door (the garage is next door). The outside space in the notch is under a low lean-to (sheet roof 2.35 m at the street end to 2.75 m at the back, timber posts and rafters, inside the building line). The master bedroom's balcony (2.0 x 1.15 m) is on the wing's street-facing wall in the notch, its door into the bedroom; the WC's small high window is on the notch's side wall, partly over that balcony. Roof: the studio is smaller (about 3.3 x 4.7 m), the stair head beside it, the boiler room (1.6 x 2.2 m, door to the SE) at the studio's SE end, leaving a walkway about 1.3 m wide to the terrace over the master bedroom. Furniture on the owner's (SE) part: an oval teak table with six chairs under the parasol, two loungers apart facing NW, terracotta pots with plants. Assumed: veranda floor 0.45 m and its low wall 0.8 m; which right-hand window is bigger; the window sizes; the WC window's height. Open: what exactly is in the outside space at ground level. Downpipes at the SE street corner and in the notch. The NW side is a narrow passage with a sheer drop: no stair. The bare third of the terrace has always been bare; the tiles were laid in 2015.",
+   "note": "The house the game starts at (OSM 1474966089), described by hand from outside. The roof is reached by the free-run climb.",
    "frame": {
     "origin": [
      395.18,
@@ -10572,7 +10572,7 @@
      0.695,
      0.719
     ],
-    "note": "u along Αλκίμαχου towards SE, v away from the street towards NE; the sea is towards -u (NW)"
+    "note": "u along the start street towards SE, v away from the street towards NE; the sea is towards -u (NW)"
    },
    "storeys": 2,
    "roof_above_street": 6.5,

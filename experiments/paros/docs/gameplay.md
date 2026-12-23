@@ -122,7 +122,7 @@ faces, a sitting pose, and a wider wardrobe (aprons, sandals, sun hats).
 
 ## The neighbourhood
 
-From the owner's memory (2026-12-20), to be improved later. The home is Αλκίμαχου 5. The owner's marks
+From the owner's memory (2026-12-20), to be improved later. The owner's marks
 are kept as given: `+`, `++`, `+++` are how much the owner likes the place and `n` is neutral
 (confirmed). Use them as how warm and rewarding a place can become, not as honesty.
 

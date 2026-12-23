@@ -1,7 +1,7 @@
 # Spawn area: what the 100 m around the start really looks like
 
 Research notes, 2026-12-11. Scope: a circle of about 100 m around the spawn point
-(lat 37.0870, lon 25.15495), which is local **(395.2, 165.9)** on Αλκίμαχου (Alkimachou).
+(lat 37.0870, lon 25.15495), which is local **(395.2, 165.9)** on the start street.
 All coordinates are game-local metres (x east, y north from ORIGIN 37.0855 / 25.1505),
 the same frame as `assets/export/world.json`. The machine-readable companion is
 `assets/source/spawn-area.json` (schema below).
@@ -54,10 +54,10 @@ and the overlay of every proposal in `spawn-area.json`.
 The spawn is in the **Livadia side of Parikia**, a grid of 1960s–2000s blocks NE of the old town, about 65 m
 inland of the harbour road. It is not old-town Cycladic maze. The layout is a **regular grid rotated 44°**:
 
-* **NW–SE streets** (parallel to Αλκίμαχου, bearing about 136°): Αλκίμαχου itself through the spawn; Ευδήμου about 80 m NE;
+* **NW–SE streets** (parallel to the start street, bearing about 136°): the start street itself through the spawn; Ευδήμου about 80 m NE;
   way 272554771 about 35 m SW at the Orlandou end.
 * **NE–SW lanes** (bearing about 46°) about every 30–35 m: a lane 14 m NW of the spawn (**missing in OSM**), a lane
-  20 m SE (way 272554744, which OSM stops at Αλκίμαχου although it **continues NE to Ευδήμου**), and Anastasiou
+  20 m SE (way 272554744, which OSM stops at the start street although it **continues NE to Ευδήμου**), and Anastasiou
   Orlandou 58 m SE.
 * NW of everything is the **harbour road Χρήστου Κωνσταντοπούλου**: an asphalt carriageway with almost continuous
   parking on both kerbs. Beyond it a wide pale concrete quay and the small-boat marina, with boats moored stern-to.
@@ -68,7 +68,7 @@ walled yards and a lot of greenery between them (dark tree and shrub strips alon
 bare plot, and a pale gravel car park 70–85 m WSW. There are no pavements on the inner streets.
 
 To build the grid and the tables below, a rotated frame centred on the spawn helps:
-`u` = along Αλκίμαχου towards SE (unit (0.719, −0.695)), `v` = towards NE (unit (0.695, 0.719)).
+`u` = along the start street towards SE (unit (0.719, −0.695)), `v` = towards NE (unit (0.695, 0.719)).
 Local = (395.18, 165.86) + u·(0.719, −0.695) + v·(0.695, 0.719). The JSON uses plain local x/y.
 
 ---
@@ -83,7 +83,7 @@ tags inside the radius, and no building heights, levels, colours or roof tags at
 | Way | Name | Tags | Game path |
 |---|---|---|---|
 | 30773333 | Χρήστου Κωνσταντοπούλου | tertiary, lit=yes; no surface/width/sidewalk/parking tags | Road 6 m, Asphalt, sidewalk Right, promenade Left |
-| 30773336 | Αλκίμαχου | residential, oneway=yes | Street 4 m Concrete (surface is the game's default; OSM has none) |
+| 30773336 | the start street | residential, oneway=yes | Street 4 m Concrete (surface is the game's default; OSM has none) |
 | 26221124, 371382643 | Αναστασίου Ορλάνδου (name:el on 26221124 says Ορφανού, a typo) | residential, oneway=yes, sidewalk=no, maxspeed:type GR:urban | Street 4 m |
 | 371382646 | Αναστασίου Ορλάνδου | residential | Street 4 m |
 | 715073543 | Ευδήμου | residential, oneway=yes | Street 4 m |
@@ -97,7 +97,7 @@ tags inside the radius, and no building heights, levels, colours or roof tags at
 
 | Node | Name / type | Pos |
 |---|---|---|
-| 4309104224 | tourism=apartment: the spawn house ("Your place") | (402.5, 173.2) |
+| 4309104224 | tourism=apartment: the start house | (402.5, 173.2) |
 | 4966747822 | Cosmas Paros Pension (tourism=hostel), opposite the spawn | (389.9, 161.4) |
 | 5064390126 | Little Green Rocket (amenity=cafe in OSM; restaurant in listings) | (345.4, 195.6) |
 | 4795208798 | Trata (restaurant, greek) | (380.5, 212.4) |
@@ -115,7 +115,7 @@ tags inside the radius, and no building heights, levels, colours or roof tags at
 | 4795208603 | Artopolis Bakery | (293.5, 124.2) |
 | 5645704653 | laundry | (305.8, 113.4) |
 | 9893258136 | drinking water tap (man_made=water_tap) | (314.0, 213.3) |
-| address nodes | Αλκίμαχου 11 (437.0, 139.1), 12 (425.9, 125.1); Ορλάνδου 10, 15, 16, 22, 29, 34 | |
+| address nodes | Ορλάνδου 10, 15, 16, 22, 29, 34 | |
 
 **Buildings**: 171 game buildings touch the 120 m circle. Inside OSM they are plain `building=yes`; two carry
 **`layer=-1`** (1474966083 and 1474966084), which matters (see §6). The rest of the game footprints come from
@@ -141,7 +141,7 @@ What the open-licence photos show, and how far it can be trusted for these stree
 * **Harbour photos.** Pale concrete quay, small fishing boats and caïques stern-to, yachts; white cubic buildings and the
   windmill in the background.
 
-Not seen in any photo: Αλκίμαχου itself, the spawn house, Little Green Rocket's front, street lights, bins, benches or
+Not seen in any photo: the start street itself, the spawn house, Little Green Rocket's front, street lights, bins, benches or
 signs in the 100 m area. Listings only say Little Green Rocket has indoor and outdoor seating "with harbour views"
 and is "by the coast" (address given as Christou Konstantopoulou).
 
@@ -154,7 +154,7 @@ the quay is **very pale concrete** with regular light stripes across it every 8�
 
 ## 5. Street-by-street and block-by-block inventory
 
-### 5.1 Αλκίμαχου (game path 30773336), the spawn street
+### 5.1 The start street (game path 30773336)
 * Runs NW–SE from the harbour road at about (348, 211) to Orlandou at (437, 125). Spawn at (395, 166).
 * **Width wall to wall about 3.5 m** at the spawn (the game uses 4.0). Pale surface (concrete in the game; not
   verified on the ground). **No pavements, no kerbside parking anywhere along it** (narrow and one-way in OSM). *high*
@@ -173,12 +173,12 @@ the quay is **very pale concrete** with regular light stripes across it every 8�
   9000000001792 (*low*: could be a dark low roof); then a house.
 
 ### 5.2 Lane M1: NE continuation of way 272554744 (missing)
-From the Αλκίμαχου junction (408.6, 151.1) NE to Ευδήμου at about (470.5, 214.8). About 3–3.5 m wide, pale, lined
+From the start street junction (408.6, 151.1) NE to Ευδήμου at about (470.5, 214.8). About 3–3.5 m wide, pale, lined
 on its NW side by a nearly continuous **row of trees/shrubs**. One car parked on it at about (424, 164) (the only car
-near the spawn). OSM way 272554744 (source=bing) stops at Αλκίμαχου. *high*
+near the spawn). OSM way 272554744 (source=bing) stops at the start street. *high*
 
 ### 5.3 Lane M2: 14 m NW of the spawn (missing)
-From Αλκίμαχου at (384.1, 175.2) NE to Ευδήμου at about (442.9, 237.6). About 4 m between a planted strip on its NW
+From the start street at (384.1, 175.2) NE to Ευδήμου at about (442.9, 237.6). About 4 m between a planted strip on its NW
 side and a kerb line on its SE side, which is the edge of the NE car park. *medium* (it is clearly an open strip; whether
 it is a public paved street or part of the lot is not verified)
 
@@ -192,12 +192,12 @@ it is a public paved street or part of the lot is not verified)
 
 ### 5.5 Χρήστου Κωνσταντοπούλου (harbour road, game path 30773333) and the quay
 * **Carriageway**: grey asphalt about 6–7 m. Its centre in the imagery is **3–5 m NW (seaward)** of our path between
-  (307, 195) and (394, 251). *medium* (could be imagery offset; Αλκίμαχου and the OSM footprints line up within 1–2 m,
+  (307, 195) and (394, 251). *medium* (could be imagery offset; the start street and the OSM footprints line up within 1–2 m,
   so a real error is likely)
 * **Land-side (SE) kerb**: almost continuous parking, about 2.3–2.5 m pitch.
-  * (287–329, 180–199): 16 angled cars; (338–349, 196–208): 7 angled cars, just SW of where Αλκίμαχου meets the road.
+  * (287–329, 180–199): 16 angled cars; (338–349, 196–208): 7 angled cars, just SW of where the start street meets the road.
   * (356–372, 212–228): 7 perpendicular; (375–378, 229–232): 2 parallel; (385–398, 236–248): 8 perpendicular.
-  * Behind the bays at the NW end of Αλκίμαχου: a pale open forecourt.
+  * Behind the bays at the NW end of the start street: a pale open forecourt.
 * **Sea-side (NW) kerb**: a row of 15 **angled cars** on the inner edge of the quay at (367–402, 239–266), and 7 more at
   (295–315, 196–206). Between them, around (330–350, 215–235), the quay side is mostly empty (crossing/plaza area).
 * **Quay**: a 20 m wide **pale concrete** apron between the road and the water edge at about (375, 269)…(332, 227); boats
@@ -232,7 +232,7 @@ Parking is sparse: a few scooter-sized objects near the junction and isolated ca
 * 1474966083 (372, 203) and 1474966084 (382, 186): OSM **layer=-1**. Both read in the imagery as **flat dark-grey
   surfaces at ground level** (sunken structures, or roofs at street level), not houses. The game extrudes them to
   8 m. *medium*
-* A lane SW from Αλκίμαχου at u ≈ −17..−19 (from about (383, 177) to (351, 146)) shows as a pale gap between
+* A lane SW from the start street at u ≈ −17..−19 (from about (383, 177) to (351, 146)) shows as a pale gap between
   buildings. It conflicts with MS footprints 9000000000784 and 9000000016336, which may overhang it. *low*
 * Courtyards with small trees in most blocks; a tree-filled garden at u −15..−5, v −45..−60 (about (355, 135)). *medium*
 
@@ -272,7 +272,7 @@ almost empty of cars; scooters are probably under-counted (too small to see at 0
    These break up the big blocks the game currently shows NE of the spawn. Evidence: §5.2, §5.3, §5.8.
 2. **Flatten 1474966083 and 1474966084** to about 1.2 m with a dark-grey flat top (OSM layer=-1 plus imagery). *medium*
 3. **Ground surfaces**: lot-NE (dirt), lot-NE2 (dirt), lot-SW (gravel) as areas; quay as pale concrete. *high/medium*
-4. **Αλκίμαχου width 4.0 → 3.5 m**, no pavement. *medium*
+4. **The start street width 4.0 → 3.5 m**, no pavement. *medium*
 5. **Replace MS building 9000000001792** with a walled yard (2 m walls). *low*: check before deleting.
 6. **Shift the harbour road path 3–5 m NW** between (288, 180) and (408, 260). *medium*
    *Done 2026-12-11*, measured along the whole road: the offset is +5.2 m at most (at (367, 224)), and west of
@@ -308,7 +308,7 @@ almost empty of cars; scooters are probably under-counted (too small to see at 0
 
 ## 8. Could not verify
 
-* Anything at street level on Αλκίμαχου, M1, M2, the Little Green Rocket front, the spawn house façade, colours, doors,
+* Anything at street level on the start street, M1, M2, the Little Green Rocket front, the spawn house façade, colours, doors,
   balconies, pergolas, signage. No usable street-level imagery: Mapillary needs a key, KartaView has none, the web listings
   were text only.
 * Street lights, bins, benches, bollards, utility pole positions, overhead wire routes.
@@ -322,7 +322,7 @@ almost empty of cars; scooters are probably under-counted (too small to see at 0
 ## 8a. Status of the proposals (2026-12-11)
 
 Done: lanes M1–M3, the two `layer=-1` structures (left out on 2026-12-11; back on 2026-12-12 as one-storey
-buildings: they are the Trata building and the stub next to the home, see §10), the lot surfaces, Αλκίμαχου's width,
+buildings: they are the Trata building and the stub next to the start house, see §10), the lot surfaces, the start street's width,
 parked vehicles (93 placed), broadleaf trees, the harbour road's centreline (measured along its whole length), the
 SF-E5 and SF-W2 clusters (moved 3.9 m SE onto their cars in the imagery), the inner streets' pale concrete, and the
 trusted walls, hedges and kerbs (w-lotNE-kerb, h-lotNE-east, h-M2-west; the two long hedges stop where they run
@@ -360,12 +360,12 @@ Top level: `origin`, `frame`, `centre`, `radius`, `sources`, then arrays.
 
 ## 10. Imagery survey of the start and the seafront (2026-12-12)
 
-The owner reported hedges in the middle of the road near the home (Αλκίμαχου 5), lost houses and no private
+The owner reported hedges in the middle of the road near the start, lost houses and no private
 gardens or patios. Imagery (Bing z19 = Esri/Vantor WorldView-3 of 2024-06-13, sun about 66° high in the ESE, so
 shadows fall WNW at about 0.43 × height) was compared with the world within about 250 m of the start and along
 the first two rows behind the harbour road from (60, 83) to (456, 308). Only derived coordinates are kept.
 
-**Hedges.** g-spawn-NE and g-spawn-SW (0.3 and 0.2 m from Αλκίμαχου's centre line, so drawn across the street
+**Hedges.** g-spawn-NE and g-spawn-SW (0.3 and 0.2 m from the start street's centre line, so drawn across the street
 in the game) were the 2.7–3 m shadows on the houses' NW sides: their colour is darkened street, not foliage
 (canopy reads about [41, 59, 47], the strips [93, 105, 87]). Both removed. Lane M2 was drawn skewed, so h-M2-west
 overlapped it by 8 m²; M2 is now centred between the hedge and the lot kerb (5.0 m apart in the imagery). The
@@ -374,8 +374,8 @@ none reaches a path's surface and that the lanes round the start stay connected.
 
 **Lost houses.** Between the c916ce8 world and the last one only two OSM buildings went missing here:
 1474966083 and 1474966084, left out by the `layer < 0` rule of 2026-12-11, which also kept the ML footprints off
-the spot. The owner says the first building on the home side of Αλκίμαχου from the harbour road is the Trata
-restaurant building, then a stub, then the home (OSM 1474966089 with 1474966090 behind; the order agrees). Their
+the spot. The owner says the first building on the NE side of the start street from the harbour road is the Trata
+restaurant building, then a stub, then the start house (OSM 1474966089 with 1474966090 behind; the order agrees). Their
 shadows give one storey each (1.3–1.5 m and 1.5–1.8 m shadow). They are the only `layer < 0` buildings in the
 map; the rule is gone. Every ML footprint the `waterside` rule drops in the area was checked: all are quay car
 parks, boats or café parasols, none a house. ML 9000000014544 at (434.8, 4.9) lies under tree canopy and is
@@ -415,8 +415,8 @@ Read by the converter like spawn-area.json (`SURVEYS`); only `high` and `medium`
   turn?, on?, height?, size?}]}`,
   all in the local frame (u along the street, v away from it, metres). The converter (`survey_details`) sets the
   building's top to the street height at the door plus `roof_above_street`, adds its `parts` (a parapet wall per
-  footprint edge, the rooftop rooms, the chimneys) for the rules and its `detail` for Blender. One entry: the
-  home, Αλκίμαχου 5 (OSM 1474966089), from the owner and `docs/photo-reference.md`.
+  footprint edge, the rooftop rooms, the chimneys) for the rules and its `detail` for Blender. One entry: the house
+  the game starts at.
   The street front's items are projected onto the street wall (a window, balcony or downpipe with `on: "Side"`
   onto the wall nearest it, any footprint edge over 1 m); the entrance and the veranda are real openings
   (Blender cuts that stretch of wall out and models the passage with its steps, landing and door, or the arched
@@ -425,55 +425,6 @@ Read by the converter like spawn-area.json (`SURVEYS`); only `high` and `medium`
   rectangle less the house, sloping from `low` at the street to `high` at the back, with posts only where it
   does not rest on a wall; `plain` lists the footprint edges that take no generic shutters (the street wall
   and the walls round the outside space).
-  **Owner's corrections, 2026-12-20, first round** (after seeing the game, then on site): three balconies
-  evenly spaced across the whole street wall (u -9.66, -5.89, -2.11, 2.7 m wide, 1.08 m margins and gaps), the
-  third the owner's, with the cream awning and a broken beige roller blind (persienne) hanging askew over its
-  door (which balcony: assumed); no garage door (the garage is next door); the outside space is the
-  footprint's notch at the SE end, inside the building line (the surveyed `carport` stood out into the street).
-  **Second round, 2026-12-20**, with the owner's architect drawings (2026-12-20: first-floor plan of the
-  owner's apartment, roof plan, ground-floor outline; only dimensions are kept):
-  * Outline (`b-home-outline`, replaces OSM's within about 0.5 m), in the drawing frame s along the street wall
-    from its NW corner, d inwards: (0, 0), (12.45, 0), (12.45, 6.30), (14.89, 6.30), (14.89, 10.17),
-    (6.59, 10.17), (6.59, 9.14), (0, 9.14). Street wall 5.54 + 1.29 + 5.62 m; the notch (outside space) 2.44 m
-    along the street x 6.30 m deep; the master bedroom wing 3.87 m deep, its back wall 8.30 m, reaching 2.44 m
-    past the main SE wall.
-  * Ground floor, left to right from the street: an open arch (u -9.66, 1.6 m wide, crown 2.6 m, low wall
-    0.8 m) into a recessed mini-veranda 1 m deep (floor 0.45 m) with a glazed terrace door and shutters at its
-    back and a small laundry space with a clothes line "behind the wall" to the NW; the smaller window (u -7.75,
-    kept); the entrance (u -5.89, square, 1.5 m wide, 2.7 m high, 1.5 m deep: two steps of 0.17 m, then a
-    0.5 m landing at the hall floor (0.51 m) before the door); two shuttered windows, the bigger first
-    (u -3.95, 0.9 x 1.35 m; u -1.6, 0.7 x 1.15 m; which is bigger and the sizes assumed).
-  * First floor: balconies 1 and 2 as before; the owner's living-room window (u -4.0, 0.9 x 1.1 m) close to
-    balcony 2's door; balcony 3 (kitchen) with a small window SE of its door (u -1.3, 0.55 x 0.85 m; side
-    assumed). The master bedroom's balcony (2.0 x 1.15 m, canopy) is on the wing's street-facing wall in the
-    notch (facing SW, set back 6.3 m), its door into the bedroom; the WC's small window (0.5 x 0.5 m, sill
-    5.0 m) high on the notch's side wall, partly over that balcony.
-  * Outside space: a low lean-to (sheet roof 2.35 m at the street end to 2.75 m at the back, dark fascia,
-    timber rafters and posts) instead of the pergola, inside the building line. Downpipes at the SE street
-    corner and in the notch.
-  * Roof (roof plan): the studio smaller, s 6.0-9.29, d 5.1-9.95 (about 3.3 x 4.9 m, with the WC); the stair
-    head s 4.48-6.0, d 5.1-9.14; the boiler room s 9.29-10.93, d 6.65-8.82 (1.6 x 2.2 m, door to the SE);
-    terrace split (tiles SE, screed NW) at s 4.48. Between the boiler room and the notch parapet a walkway about
-    1.3 m wide leads to the terrace over the master bedroom (core test
-    `the_home_terrace_reaches_the_roof_over_the_master_bedroom`).
-  * Furniture on the owner's part: an oval teak table 1.8 x 1.0 x 0.74 m with six chairs turned to it under
-    the parasol (octagonal, 3 m, weighted base), two loungers apart by the SE parapet facing NW, six terracotta
-    pots of different sizes with plants (one small tree on the wing roof).
-
-  **First-floor layout of the owner's apartment** (from the architect's plan; for the interior, where the
-  game is to start in bed in the master bedroom; not modelled yet). Dimensions approximate, s/d as above:
-  | Room | Where | Size (m) |
-  |---|---|---|
-  | Master bedroom | SE: the wing plus the space behind the WC, double doors on the wing's street-facing wall to the notch balcony | about 3.5 (from the back wall) x 3.8 (along the street) |
-  | Second bedroom | NW of the master bedroom, along the back wall | about 3.5 x 3.9 |
-  | Wardrobes | between the two bedrooms | - |
-  | Bedroom wing | both bedrooms along the back wall | 3.70 deep x 8.30 |
-  | WC / bathroom | next to the notch, window SE into the notch about 5.4 m from the street | about 1.6 x 2.6 |
-  | Kitchen | SE street corner, door to balcony 3 and a small window | about 2.3 (along the street) x 4.1 |
-  | Living room | NW of the kitchen, window on the street close to balcony 2 | about 3.5 x 4.3 |
-  | Hall (entrance) | middle, from the stair | - |
-  | Stair | NW end of the apartment, dog-leg with winders | bay about 3 deep |
-  Plan dimension marks: 3.70, 6.30, 2.50, 5.65, 8.30.
 
 ### `harbours.json` (`schema: "harbours/1"`, 2026-12-12, surveyed lines 2026-12-20)
 
@@ -519,14 +470,11 @@ height, confidence, note}`. See the README's Businesses section for licences.
 | Where (local x, y) | Question |
 |---|---|
 | (384, 186) OSM 1474966084, the stub | One storey from its shadow, flat grey roof: is it a finished house, a garage or an unfinished concrete frame? |
-| (395.5, 150.9) ML 9000000001792, opposite the home | A walled yard, or a one-storey house with a grey roof? |
+| (395.5, 150.9) ML 9000000001792, opposite the start | A walled yard, or a one-storey house with a grey roof? |
 | (424, 191)–(450, 218), east edge of the NE lot (h-lotNE-east) | A real hedge or tree row, or the houses' shadow (like the two removed hedges)? |
 | (130, 100) OSM 1455108860 | Grey-olive strips: roofs, or open beds? |
 | (491, 351) ML 9000000013184 | Striped green-grey: a shade canopy, solar panels or a house? |
 | (395, 284) quay with two parasols | Is there a small kiosk building? |
 | (422, -48) ML 9000000000336 and (40, 53) ML 9000000001616 | Roof or terrace? (and a 16 m² dark object) |
-| x > 577 | The map ends 182 m east of the home. Extend it east? |
-| (399.5, 168.5) the home's SE end, under the lean-to | What is in the outside space at ground level (paving, plants, a door into the house, a wall to the neighbour's yard)? Is the lean-to's height and slope right? |
-| (389.8, 174.2) the home's arched veranda | Its floor and low-wall heights, and how far the laundry space runs behind the wall? |
-| (394.7, 169.4) the home's ground-floor windows right of the door and the kitchen window | Exact sizes, and is the first the bigger? Is the kitchen window SE of the balcony door? |
+| x > 577 | The map ends 182 m east of the start. Extend it east? |
 

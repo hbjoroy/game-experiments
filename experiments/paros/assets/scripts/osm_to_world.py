@@ -1903,7 +1903,7 @@ YARD_MIN_AREA = 10.0
 YARD_MIN_WIDTH = 1.6
 # A piece narrower than this overall (the short side of its smallest enclosing rectangle) is the
 # margin between a facade and the street, or a side passage: houses here front straight onto the
-# street (the owner's home, the Trata building), so it is left as town ground with no wall.
+# street (the start house, the Trata building), so it is left as town ground with no wall.
 YARD_MIN_DEPTH = 3.0
 YARD_BLOCK_MAX = 30_000.0  # m²: a bigger face of the street network is open country, not a block
 YARD_GARDEN_SHARE = 0.45
@@ -2755,7 +2755,7 @@ def survey_details(surveys: list, buildings: list, elev: dict) -> list:
 
         def wall_of(item: dict):
             # "on": "Side" puts an item on the wall nearest its point (round the outside space at the
-            # SE end: the master bedroom wing's balcony, the bathroom window); the rest are on the
+            # SE end: the back wing's balcony, the small side window); the rest are on the
             # street wall.
             p = xy(*item["at"])
             return min(walls, key=lambda e: point_segment_distance(p, e[0], e[1])) if item.get("on") == "Side" else front
@@ -2917,7 +2917,7 @@ def convert(osm_path: Path, story_path: Path, dem_dir: Path) -> dict:
 
     surveys = load_surveys(SURVEYS)
     # OSM layer=-1 is not taken to mean "underground": in Parikia both such buildings are ordinary
-    # one-storey houses (the Trata building and its neighbour on Αλκίμαχου; owner, 2026-12-12).
+    # one-storey houses (the Trata building and its neighbour on the start street; owner, 2026-12-12).
     building_ops = survey_buildings(surveys)
     buildings = []
     for wid, tags, pts in ways:

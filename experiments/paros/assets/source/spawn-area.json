@@ -1365,7 +1365,7 @@
     ]
    ],
    "confidence": "high",
-   "note": "NE continuation of OSM way 272554744 across Αλκίμαχου to Ευδήμου; tree-lined (dark canopy strip on its west side)"
+   "note": "NE continuation of OSM way 272554744 across the start street to Ευδήμου; tree-lined (dark canopy strip on its west side)"
   },
   {
    "id": "new-M2",
@@ -1431,7 +1431,7 @@
     ]
    ],
    "confidence": "low",
-   "note": "narrow pale passage SW from Αλκίμαχου between buildings; may be private/partly gated"
+   "note": "narrow pale passage SW from the start street between buildings; may be private/partly gated"
   }
  ],
  "areas": [
@@ -1844,7 +1844,7 @@
    "field": "height",
    "value": 1.2,
    "confidence": "low",
-   "note": "OSM layer=-1; imagery shows a flat dark-grey surface at ground level (sunken structure / roof at street level), not an 8 m house. Superseded 2026-12-12: the owner says these are the Trata building and the stub next to the home; shadows give one storey (start-and-seafront.json)"
+   "note": "OSM layer=-1; imagery shows a flat dark-grey surface at ground level (sunken structure / roof at street level), not an 8 m house. Superseded 2026-12-12: the owner says these are the Trata building and the low building next to the start house; shadows give one storey (start-and-seafront.json)"
   },
   {
    "target": "building",
@@ -1852,7 +1852,7 @@
    "field": "height",
    "value": 1.2,
    "confidence": "low",
-   "note": "OSM layer=-1; same as 1474966084. Superseded 2026-12-12: the owner says these are the Trata building and the stub next to the home; shadows give one storey (start-and-seafront.json)"
+   "note": "OSM layer=-1; same as 1474966084. Superseded 2026-12-12: the owner says these are the Trata building and the low building next to the start house; shadows give one storey (start-and-seafront.json)"
   },
   {
    "target": "building",
@@ -1868,7 +1868,7 @@
    "field": "width",
    "value": 3.5,
    "confidence": "medium",
-   "note": "Αλκίμαχου measures about 3.5 m wall to wall at the spawn; no parked cars; no pavements"
+   "note": "the start street measures about 3.5 m wall to wall at the spawn; no parked cars; no pavements"
   },
   {
    "target": "path",
