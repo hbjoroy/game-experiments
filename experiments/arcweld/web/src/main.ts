@@ -1,7 +1,9 @@
 import init, { Game } from "./wasm/game";
 import { audio } from "./audio";
+import { fullscreen, needsHomeScreen } from "./fullscreen";
+import { haptics } from "./haptics";
 import { createView } from "./scene";
-import { input } from "./input";
+import { controller as gamepad, input } from "./input";
 import { byId, text, type Command, type Effect, type View } from "./types";
 
 const names = ["Drift yard", "Ion foundry", "Ghost relay", "Ice terminal", "Nova core"];
@@ -17,16 +19,17 @@ const storage = (key: string, value?: string) => {
 };
 const compact = matchMedia("(pointer:coarse),(max-width:720px)");
 const instructions = (pad: boolean) =>
-  `<p><b class="cyan">Follow the rail</b> with ${pad ? "the D-pad or left stick" : compact.matches ? "the thumb pad or a drag" : "arrows or WASD"}. ${pad ? "Press A" : compact.matches ? "Tap Weld" : "Press Space"} once, then steer into the grid. Return to a lit rail to seal the side without the <b class="red">pink storm</b>.</p>
+  `<p><b class="cyan">Follow the rail</b> with ${pad ? "the D-pad or left stick" : compact.matches ? "your thumb anywhere. The pad follows it" : "arrows or WASD"}. ${pad ? "Press A" : compact.matches ? "Tap Weld" : "Press Space"} once, then steer into the grid. Return to a lit rail to seal the side without the <b class="red">pink storm</b>.</p>
 <p><b class="amber">Guard the wire.</b> Crossing it or touching plasma costs a life. Reverse to reel it in. Trap small sparks for a bonus.</p>
 <p><b class="red">Outrun the mine.</b> It follows the rail after 12 seconds or your open wire after 4. Finish a weld to shake it off.</p>
-<p><b class="cyan">${!pad && compact.matches ? "Tap Pulse" : "Press X"}</b> to slow plasma for three seconds. Gold cells restore Pulse. ${pad ? "Press B to pause or go back." : "Reach the target on all five decks."}</p>`;
+<p><b class="cyan">${!pad && compact.matches ? "Tap Pulse" : "Press X"}</b> to slow plasma for three seconds. Its arms fan out and grow on every deck. Gold cells restore Pulse. ${pad ? "Press B to pause or go back. RB switches the camera and View toggles full screen." : "Reach the target on all five decks."}</p>${needsHomeScreen ? "\n<p><b>Full screen on iPhone:</b> tap Share, then Add to Home Screen, and open Arcweld from its icon.</p>" : ""}`;
 
 const run = async () => {
   await init();
   const game = new Game(crypto.getRandomValues(new Uint32Array(1))[0] ?? 7);
   const scene = createView();
   const sound = audio();
+  const buzz = haptics(gamepad);
   const modal = byId("modal") as HTMLDialogElement;
   let state: View = game.view();
   let best = Number(storage("best")) || 0;
@@ -35,11 +38,34 @@ const run = async () => {
   let help = false;
   let controller = false;
   let resetInput = () => {};
+  let steady = storage("camera") === "steady";
+  // Presentation only. A brief freeze on impact and a pause before the closing dialog.
+  let freeze = 0;
+  let finale: { left: number; readonly show: () => void } | undefined;
   const bind = (id: string, action: () => void) => {
     byId(id).onclick = () => {
       byId(id).blur();
       action();
     };
+  };
+  // Browsers send no click for a second finger. These buttons act on the press itself, so they
+  // work while the other thumb steers. Keyboard and assistive clicks arrive without a press.
+  const press = (id: string, action: () => void) => {
+    const node = byId(id);
+    let pressed = false;
+    node.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0) return;
+      pressed = true;
+      node.classList.add("down");
+      action();
+    });
+    for (const end of ["pointerup", "pointercancel", "lostpointercapture"])
+      node.addEventListener(end, () => node.classList.remove("down"));
+    node.addEventListener("click", (e) => {
+      node.blur();
+      if (e.detail === 0 || !pressed) action();
+      pressed = false;
+    });
   };
   const applySound = () => {
     byId("waves").setAttribute(
@@ -54,17 +80,29 @@ const run = async () => {
     applySound();
     storage("mute", muted ? "yes" : "no");
   };
+  const applyCamera = () => text("camera", "Camera: " + (steady ? "Steady" : "Action"));
+  const camera = () => {
+    steady = !steady;
+    storage("camera", steady ? "steady" : "action");
+    applyCamera();
+    scene.redraw();
+  };
+  applyCamera();
   if (muted) sound.mute(true);
   applySound();
-  const fullscreen = async () => {
-    try {
-      if (document.fullscreenElement) await document.exitFullscreen();
-      else await document.documentElement.requestFullscreen();
-    } catch {
-      byId("full").hidden = true;
-    }
-  };
-  byId("full").hidden = !document.fullscreenEnabled;
+  const display = fullscreen(
+    storage,
+    (state) => {
+      byId("full").hidden = byId("expand").hidden = state === "Hidden";
+      text("expand", state === "On" ? "Exit full screen" : "Full screen");
+    },
+    () => {
+      const verb = compact.matches ? "Tap" : "Click";
+      if (modal.open) text("expand", verb + " here for full screen");
+      text("toast", compact.matches ? "Full screen: pause and tap the button" : "Press F for full screen");
+      animate("toast", "show");
+    },
+  );
   const message = (title: string, subtitle: string, info: string, confirm: string, other: string) => {
     text("title", title);
     text("subtitle", subtitle);
@@ -72,6 +110,7 @@ const run = async () => {
     else text("info", info);
     text("confirm", confirm);
     text("other", other);
+    byId("options").hidden = !(help || state.phase === "Paused");
     modal.showModal();
   };
   const hud = () => {
@@ -134,9 +173,16 @@ const run = async () => {
               : "Arrows / WASD to steer  ·  Space to weld";
     text("hint", alarm || hint);
   };
+  // Show the finished deck first. A press after a short beat skips ahead.
+  const later = (show: () => void) => {
+    const wait = scene.finale();
+    if (wait === 0) show();
+    else finale = { left: wait, show };
+  };
   const change = () => {
     resetInput();
     help = false;
+    finale = undefined;
     modal.close();
     const home = state.phase === "Title";
     byId("home").hidden = !home;
@@ -163,23 +209,25 @@ const run = async () => {
         );
         break;
       case "Clear":
-        message(
-          "Deck sealed",
-          label,
-          state.percent +
-            "% secured   ·   " +
-            digits(state.score) +
-            " points\nUp next   /   " +
-            names[state.level],
-          "Next deck",
-          "End run",
+        later(() =>
+          message(
+            "Deck sealed",
+            label,
+            state.percent +
+              "% secured   ·   " +
+              digits(state.score) +
+              " points\nUp next   /   " +
+              names[state.level],
+            "Next deck",
+            "End run",
+          ),
         );
         break;
       case "Won":
-        message("Orbit restored", "All five decks sealed", score, "Play again", "Main menu");
+        later(() => message("Orbit restored", "All five decks sealed", score, "Play again", "Main menu"));
         break;
       case "Lost":
-        message("Signal lost", label, score, "Retry", "Main menu");
+        later(() => message("Signal lost", label, score, "Retry", "Main menu"));
         break;
     }
   };
@@ -199,7 +247,10 @@ const run = async () => {
     if (state.trail.length > prev.trail.length) sound.wire();
     if (prev.mine.kind === "Countdown") {
       const mine = state.mine;
-      if (mine.kind === "Hunting") sound.alarm(true);
+      if (mine.kind === "Hunting") {
+        sound.alarm(true);
+        buzz("Mine");
+      }
       if (
         mine.kind === "Countdown" &&
         mine.ticks <= 120 &&
@@ -209,6 +260,7 @@ const run = async () => {
     }
     for (const e of effects) {
       sound.play(e);
+      scene.react(e, prev, state);
       switch (e.kind) {
         case "Weld":
           text(
@@ -218,21 +270,26 @@ const run = async () => {
               (e.trapped ? "   ·   Spark trapped" : e.cores ? "   ·   Pulse charged" : "   ·   Sealed"),
           );
           animate("toast", "show");
-          scene.paint(state.level, game.floor(), game.rails(), false);
+          freeze = 0.07;
+          buzz(e.cores || e.trapped ? "Bonus" : "Weld");
+          scene.paint(state.level, game.floor(), game.rails(), prev.trail);
           break;
         case "Launch":
           byId("toast").className = "";
-          scene.paint(state.level, game.floor(), game.rails(), true);
+          scene.paint(state.level, game.floor(), game.rails(), []);
           break;
         case "Damage":
         case "MineHit":
           animate("flash", "hit");
+          freeze = 0.12;
+          buzz("Hit");
           text("toast", e.kind === "MineHit" ? "Mine hit   −1" : "Wire broken   −1");
           animate("toast", "show");
           resetInput();
           break;
         case "Pulse":
           animate("flash", "slow");
+          buzz("Pulse");
           break;
         case "Lose":
         case "Win":
@@ -251,6 +308,13 @@ const run = async () => {
     );
   const enter = () => {
     sound.wake();
+    if (finale) {
+      // Ignore the tail of a frantic tap. Never confirm a dialog that is not on screen yet.
+      if (finale.left < scene.finale() - 0.6) finale.left = 0;
+      return;
+    }
+    if (state.phase === "Title") display.start();
+    if (state.phase === "Playing" && state.trail.length === 0 && !state.stun) buzz("Arm");
     send({ kind: state.phase === "Playing" ? "Arm" : "Confirm" });
   };
   const back = () => {
@@ -268,14 +332,17 @@ const run = async () => {
     escape();
   });
   bind("sound", mute);
-  bind("full", fullscreen);
+  const expand = () => void display.toggle("Press");
+  bind("full", expand);
+  bind("expand", expand);
   bind("pause", escape);
   const pulse = () => {
     sound.wake();
     send({ kind: "Pulse" });
   };
-  bind("weld", enter);
-  bind("pulse", pulse);
+  press("weld", enter);
+  press("pulse", pulse);
+  bind("camera", camera);
   bind("confirm", enter);
   bind("other", back);
   bind("start", enter);
@@ -288,11 +355,12 @@ const run = async () => {
   const pause = () => {
     if (state.phase === "Playing") send({ kind: "Pause" });
   };
-  const controls = input(send, {
+  const controls = input(send, buzz, {
     enter,
+    camera,
     escape,
     mute,
-    fullscreen,
+    fullscreen: display.toggle,
     pulse,
     secondary: () => {
       if (modal.open) back();
@@ -317,9 +385,13 @@ const run = async () => {
   };
   viewport?.addEventListener("resize", syncZoom);
   syncZoom();
-  window.addEventListener("blur", pause);
+  const leave = () => {
+    controls.drop();
+    pause();
+  };
+  window.addEventListener("blur", leave);
   document.addEventListener("visibilitychange", () => {
-    if (document.hidden) pause();
+    if (document.hidden) leave();
   });
   change();
   text("label", "Start run");
@@ -328,11 +400,20 @@ const run = async () => {
     const dt = Math.min(0.12, (now - oldTime) / 1000);
     oldTime = now;
     if (document.hasFocus()) controls.poll(state.phase === "Playing" && !state.stun);
+    freeze = Math.max(0, freeze - dt);
+    if (finale) {
+      finale.left -= dt;
+      if (finale.left <= 0) {
+        const { show } = finale;
+        finale = undefined;
+        show();
+      }
+    }
     if (state.phase === "Playing") {
-      apply(game.advance(dt));
+      apply(game.advance(freeze > 0 ? dt * 0.1 : dt));
       sound.beat(state.pulse > 0);
     }
-    scene.render(state, dt);
+    scene.render(state, dt, steady);
     requestAnimationFrame(frame);
   };
   requestAnimationFrame(frame);

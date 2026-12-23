@@ -1,0 +1,10 @@
+format: 2
+project: game-experiments
+version: 1.0.0
+jobs:
+  games:
+    platform: linux-arm64
+    tool: wasm
+    steps: [build, oci]
+    artifacts: ["dist/images/**"]
+    timeout_seconds: 720

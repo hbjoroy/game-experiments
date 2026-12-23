@@ -1,10 +1,12 @@
 import init, { Game } from "./wasm/game";
 import { createSound } from "./audio";
-import { attachInput, type Zone } from "./input";
+import { attachInput, type Toggle, type Zone } from "./input";
 import { SCREEN_H, SCREEN_W, render } from "./render";
 import type { Effect, View } from "./types";
 
 const HI_SCORE_KEY = "air-pocket.hi-score";
+/** "on" / "off" once chosen with the TOUCH button; unset means: decide by the device. */
+const TOUCH_KEY = "air-pocket.touch-controls";
 
 const element = <T extends HTMLElement>(id: string): T => {
   const el = document.getElementById(id);
@@ -31,7 +33,7 @@ const layout = (canvas: HTMLCanvasElement, touch: boolean): void => {
     ? Math.max(1, scaleFor(w, h))
     : portrait
       ? scaleFor(w, h - PAD_MIN_H)
-      : scaleFor(w - 2 * SIDE_MIN_W, h);
+      : scaleFor(w - 2 * Math.max(SIDE_MIN_W, w * 0.12), h);
   const [cw, ch] = [SCREEN_W * scale, SCREEN_H * scale];
   canvas.style.width = `${cw}px`;
   canvas.style.height = `${ch}px`;
@@ -66,12 +68,45 @@ const main = async (): Promise<void> => {
   let hiScore = Number(localStorage.getItem(HI_SCORE_KEY) ?? 0) || 0;
   let muted = false;
   let music = true;
-  let touch = window.matchMedia("(pointer: coarse)").matches;
+  const stored = localStorage.getItem(TOUCH_KEY);
+  let touch = stored === null ? window.matchMedia("(pointer: coarse)").matches : stored === "on";
   const pad = element<HTMLElement>("pad");
+  const fullscreen = element<HTMLButtonElement>("toggle-fullscreen");
+  // iPhone Safari has no Fullscreen API for pages; hide the button where it can't work.
+  fullscreen.hidden = !document.fullscreenEnabled;
   const showToggles = (): void => {
+    element("toggle-touch").classList.toggle("off", !touch);
+    fullscreen.textContent = document.fullscreenElement ? "WINDOW" : "FULLSCREEN";
     element("toggle-mute").classList.toggle("off", muted);
     element("toggle-music").classList.toggle("off", muted || !music);
   };
+  const setTouch = (on: boolean): void => {
+    touch = on;
+    layout(canvas, touch);
+    showToggles();
+  };
+  const toggle = (which: Toggle): void => {
+    switch (which) {
+      case "touch":
+        localStorage.setItem(TOUCH_KEY, touch ? "off" : "on");
+        setTouch(!touch);
+        return;
+      case "fullscreen":
+        if (!document.fullscreenEnabled) return;
+        void (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen())
+          .catch((err: unknown) => console.warn("fullscreen refused", err));
+        return;
+      case "mute":
+        muted = sound.toggleMute();
+        showToggles();
+        return;
+      case "music":
+        music = sound.toggleMusic();
+        showToggles();
+        return;
+    }
+  };
+  document.addEventListener("fullscreenchange", showToggles);
 
   const handle = (effects: readonly Effect[]): void => effects.forEach(sound.play);
 
@@ -79,21 +114,13 @@ const main = async (): Promise<void> => {
     onControls: (controls) => handle(game.input(controls) as Effect[]),
     onConfirm: () => handle(game.confirm() as Effect[]),
     onWarp: (level) => handle(game.warp(level) as Effect[]),
-    onMute: () => {
-      muted = sound.toggleMute();
-      showToggles();
-    },
-    onMusic: () => {
-      music = sound.toggleMusic();
-      showToggles();
-    },
+    onToggle: toggle,
     onGesture: sound.unlock,
+    // A real finger brings the controls up, unless they were switched off with the TOUCH button.
     onTouchUsed: () => {
-      if (!touch) {
-        touch = true;
-        layout(canvas, touch);
-      }
+      if (!touch && localStorage.getItem(TOUCH_KEY) !== "off") setTouch(true);
     },
+    touchMode: () => touch,
     onZones: (zones) =>
       pad.querySelectorAll<HTMLElement>("[data-zone]").forEach((button) => {
         button.classList.toggle("held", zones.has(button.dataset.zone as Zone));
@@ -101,6 +128,7 @@ const main = async (): Promise<void> => {
   }, splitsFrom(pad));
 
   layout(canvas, touch);
+  showToggles();
   window.addEventListener("resize", () => layout(canvas, touch));
 
   const frame = (last: number) => (now: number): void => {

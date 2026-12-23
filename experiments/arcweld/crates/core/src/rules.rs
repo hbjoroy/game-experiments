@@ -1,6 +1,6 @@
 use crate::{
-    DECKS, Direction, Effect, Event, HEIGHT, Mine, Phase, Rng, STEP_TICKS, State, Storm, WIDTH,
-    Welder,
+    Breed, COAST_CELLS, DECKS, Direction, Effect, Event, HEIGHT, Mine, Phase, Rng, STEP_TICKS,
+    State, Storm, WIDTH, Welder,
 };
 use glam::Vec2;
 use std::collections::VecDeque;
@@ -53,6 +53,7 @@ fn rails(floor: &[u8]) -> Vec<u8> {
 pub(crate) fn deck(level: usize, lives: u8, score: usize, rng: Rng) -> State {
     let (skew, rng) = rng.range_f32(-0.1, 0.1);
     let speed = 4.5 + level as f32 * 0.9;
+    let floor: Vec<_> = (0..CELLS).map(|i| solid(level, i)).collect();
     // Only the large storm prevents a seal. Satellites can be trapped for a bonus.
     let storms = [
         (Vec2::new(9., 8.), Vec2::new(1., -0.72 + skew)),
@@ -68,13 +69,14 @@ pub(crate) fn deck(level: usize, lives: u8, score: usize, rng: Rng) -> State {
             if matches!(level, 3 | 5) { -1. } else { 1. },
         );
         let center = position(CELLS / 2);
-        Storm {
-            pos: center + (pos - center) * mirror,
-            velocity: v.normalize() * (speed + i as f32) * mirror,
-        }
+        Storm::new(
+            if i == 0 { Breed::Storm } else { Breed::Spark },
+            center + (pos - center) * mirror,
+            v.normalize() * (speed + i as f32) * mirror,
+        )
+        .advance(&floor, level, 0.)
     })
     .collect();
-    let floor: Vec<_> = (0..CELLS).map(|i| solid(level, i)).collect();
     let area = CELLS - floor.iter().copied().map(usize::from).sum::<usize>();
     State {
         phase: Phase::Playing,
@@ -124,6 +126,7 @@ pub fn update(s: State, event: Event) -> (State, Vec<Effect>) {
             phase: Paused,
             held: Direction::Stop,
             queued: Direction::Stop,
+            coast: 0,
             ..s
         }),
         (Paused, Event::Pause | Event::Confirm) => silent(State {
@@ -139,6 +142,11 @@ pub fn update(s: State, event: Event) -> (State, Vec<Effect>) {
             silent(State {
                 held: direction,
                 queued,
+                coast: if direction == Direction::Stop {
+                    0
+                } else {
+                    s.coast
+                },
                 ..s
             })
         }
@@ -162,28 +170,18 @@ pub fn update(s: State, event: Event) -> (State, Vec<Effect>) {
     }
 }
 
-// Axis-separated steps are smaller than a cell. Even a diagonal bounce cannot
-// leak through a welded corner.
-fn bounce(storm: Storm, floor: &[u8], dt: f32) -> Storm {
-    [Vec2::X, Vec2::Y].into_iter().fold(storm, |body, axis| {
-        let along = body.velocity * axis;
-        let pos = body.pos + along * dt;
-        if floor[index(pos)] == 0 {
-            Storm { pos, ..body }
-        } else {
-            Storm {
-                velocity: body.velocity - 2. * along,
-                ..body
-            }
-        }
-    })
+fn contact(storms: &[Storm], cell: usize) -> bool {
+    storms.iter().any(|storm| storm.touches(cell))
 }
 
-fn contact(storms: &[Storm], cell: usize) -> bool {
-    storms.iter().enumerate().any(|(i, body)| {
-        let radius = if i == 0 { 0.94 } else { 0.75 };
-        body.pos.distance_squared(position(cell)) <= radius * radius
-    })
+fn neighbour(cell: usize, direction: Direction) -> Option<usize> {
+    match direction {
+        Direction::Up => cell.checked_sub(WIDTH),
+        Direction::Down => (cell < CELLS - WIDTH).then_some(cell + WIDTH),
+        Direction::Left => (!cell.is_multiple_of(WIDTH)).then(|| cell - 1),
+        Direction::Right => (cell % WIDTH < WIDTH - 1).then_some(cell + 1),
+        Direction::Stop => None,
+    }
 }
 
 fn tick(s: State) -> (State, Vec<Effect>) {
@@ -192,7 +190,7 @@ fn tick(s: State) -> (State, Vec<Effect>) {
     let storms = s
         .storms
         .into_iter()
-        .map(|body| bounce(body, &s.floor, dt))
+        .map(|body| body.advance(&s.floor, s.level, dt))
         .collect();
     let recharge = u8::from(s.pulse == 0 && s.clock.is_multiple_of(7));
     let s = State {
@@ -224,33 +222,39 @@ fn tick(s: State) -> (State, Vec<Effect>) {
     } else {
         s.queued
     };
-    let here = s.player;
-    let next = match direction {
-        Direction::Up => here.checked_sub(WIDTH),
-        Direction::Down => (here < CELLS - WIDTH).then_some(here + WIDTH),
-        Direction::Left => (!here.is_multiple_of(WIDTH)).then(|| here - 1),
-        Direction::Right => (here % WIDTH < WIDTH - 1).then_some(here + 1),
-        Direction::Stop => None,
-    };
-    let ready = State {
-        queued: Direction::Stop,
-        ..s
-    };
-    if let Some(cell) = next
-        && (ready.rails[cell] == 1
-            || (ready.floor[cell] == 0
-                && (ready.welder == Welder::Armed || !ready.trail.is_empty())))
-    {
-        step(
+    let open =
+        |cell: usize| s.floor[cell] == 0 && (s.welder == Welder::Armed || !s.trail.is_empty());
+    let turn = neighbour(s.player, direction).filter(|&cell| s.rails[cell] == 1 || open(cell));
+    // A turn asked for just before the corner waits for it while the robot rolls on.
+    // Only on a rail and only while steering, so it can never start or bend a cut.
+    let ahead = neighbour(s.player, s.facing)
+        .filter(|&cell| s.trail.is_empty() && s.coast > 0 && s.rails[cell] == 1);
+    match (turn, ahead) {
+        (Some(cell), _) => step(
             State {
+                queued: Direction::Stop,
                 facing: direction,
                 delay: STEP_TICKS - 1,
-                ..ready
+                coast: COAST_CELLS,
+                ..s
             },
             cell,
-        )
-    } else {
-        (ready, vec![])
+        ),
+        (None, Some(cell)) => step(
+            State {
+                delay: STEP_TICKS - 1,
+                coast: s.coast - 1,
+                ..s
+            },
+            cell,
+        ),
+        (None, None) => (
+            State {
+                queued: Direction::Stop,
+                ..s
+            },
+            vec![],
+        ),
     }
 }
 
@@ -322,6 +326,7 @@ fn break_wire(s: State, damage: Effect) -> (State, Vec<Effect>) {
             trail: vec![],
             held: Direction::Stop,
             queued: Direction::Stop,
+            coast: 0,
             stun: 38,
             delay: 0,
             ..s

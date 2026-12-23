@@ -16,7 +16,7 @@
 
       /* On-screen controls, shown on touch screens only. Every touch on the page counts: input.ts
          splits the screen into three strips at the boundaries between these buttons. */
-      #pad, #toggles { display: none; }
+      #pad { display: none; }
       body.touch #pad { display: grid; position: fixed; left: 0; right: 0; bottom: 0; height: var(--pad-h, 40vh);
                         grid-template-columns: 1fr 1fr 2fr; gap: 10px; box-sizing: border-box;
                         padding: 12px max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
@@ -28,13 +28,21 @@
       body.touch.landscape #pad { grid-template-columns: calc(var(--side) / 2 - 5px) calc(var(--side) / 2 - 5px) 1fr var(--side);
                                   padding-left: 8px; padding-right: 8px; }
       body.touch.landscape #pad > [data-zone="jump"] { grid-column: 4; }
+      body.touch.landscape #pad > div { font-size: clamp(14px, calc(var(--side) / 6), 36px); }
       #pad > div.held { background: rgba(255, 210, 63, 0.35); border-color: #ffd23f; color: #fff; }
-      body.touch #toggles { display: flex; gap: 8px; position: fixed; top: max(8px, env(safe-area-inset-top)); right: max(8px, env(safe-area-inset-right)); }
       body.touch.portrait #pad { padding-top: 56px; }
+
+      /* Settings bar: top-right. On desktop it stays faint until hovered or focused. */
+      #toggles { display: flex; gap: 6px; position: fixed; z-index: 1;
+                 top: max(8px, env(safe-area-inset-top)); right: max(8px, env(safe-area-inset-right)); }
+      body:not(.touch) #toggles { opacity: 0.25; transition: opacity 0.2s; }
+      body:not(.touch) #toggles:hover, body:not(.touch) #toggles:focus-within { opacity: 1; }
       body.touch.portrait #toggles { top: calc(var(--canvas-h, 60vw) + 10px); }
-      #toggles button { font: inherit; font-size: 13px; padding: 6px 10px; border-radius: 8px; color: #ddd;
+      #toggles button { font: inherit; font-size: 12px; padding: 5px 9px; border-radius: 8px; color: #ddd; cursor: pointer;
                         background: rgba(255, 255, 255, 0.1); border: 1px solid rgba(255, 255, 255, 0.3); }
+      body.touch #toggles button { font-size: 13px; padding: 6px 10px; }
       #toggles button.off { color: #777; text-decoration: line-through; }
+      #toggles button[hidden] { display: none; }
     </style>
   </head>
   <body>
@@ -45,8 +53,10 @@
       <div data-zone="jump">JUMP</div>
     </div>
     <div id="toggles">
-      <button type="button" id="toggle-mute" data-toggle="mute">SOUND</button>
-      <button type="button" id="toggle-music" data-toggle="music">MUSIC</button>
+      <button type="button" id="toggle-touch" data-toggle="touch" title="On-screen touch controls (T)">TOUCH</button>
+      <button type="button" id="toggle-fullscreen" data-toggle="fullscreen" title="Fullscreen (F)">FULLSCREEN</button>
+      <button type="button" id="toggle-mute" data-toggle="mute" title="Sound (M)">SOUND</button>
+      <button type="button" id="toggle-music" data-toggle="music" title="Music (N)">MUSIC</button>
     </div>
     <script type="module" src="/src/main.ts"></script>
   </body>

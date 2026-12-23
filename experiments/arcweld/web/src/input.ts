@@ -1,3 +1,6 @@
+import type { Buzz } from "./haptics";
+import type { Source } from "./fullscreen";
+import { grab, leash, pull, type Stick } from "./stick";
 import { byId, type Command, type Direction } from "./types";
 
 const keys: Readonly<Record<string, Direction>> = {
@@ -23,7 +26,7 @@ const gamepadDirection = (pad: Gamepad): Direction => {
   return y < 0 ? "Up" : "Down";
 };
 
-const controller = () => {
+export const controller = () => {
   try {
     return navigator
       .getGamepads?.()
@@ -38,15 +41,17 @@ const controller = () => {
 
 export const input = (
   send: (e: Command) => void,
+  buzz: Buzz,
   actions: {
     enter: () => void;
+    camera: () => void;
     pulse: () => void;
     secondary: () => void;
     pause: () => void;
     controller: (value: boolean) => void;
     escape: () => void;
     mute: () => void;
-    fullscreen: () => void;
+    fullscreen: (from: Source) => void;
     wake: () => void;
   },
 ) => {
@@ -87,8 +92,11 @@ export const input = (
       case "KeyM":
         actions.mute();
         break;
+      case "KeyC":
+        actions.camera();
+        break;
       case "KeyF":
-        actions.fullscreen();
+        actions.fullscreen("Press");
         break;
     }
   });
@@ -100,34 +108,50 @@ export const input = (
   const nub = pad.querySelector("i");
   const stage = byId("stage");
   let pointer: number | undefined;
-  let originX = 0,
-    originY = 0;
-  let prev: Direction = "Stop";
+  let thumb: Stick = grab(0, 0);
   let stick: Direction = "Stop";
+  let home = { x: 0, y: 0, r: 0 };
+  // The ring follows the thumb, so the lit arrow is always visible around it.
+  const show = (x: number, y: number) => {
+    const reach = (home.r * 0.5) / leash;
+    const margin = home.r * 0.55;
+    const cx = Math.min(innerWidth - margin, Math.max(margin, thumb.x));
+    const cy = Math.min(innerHeight - margin, Math.max(margin, thumb.y));
+    pad.style.translate = `${cx - home.x}px ${cy - home.y}px`;
+    pad.dataset.direction = thumb.direction;
+    if (nub) nub.style.translate = `${(x - thumb.x) * reach}px ${(y - thumb.y) * reach}px`;
+  };
   const drag = (ev: PointerEvent) => {
     if (pointer !== ev.pointerId) return;
-    const dx = ev.clientX - originX,
-      dy = ev.clientY - originY;
-    const d = Math.hypot(dx, dy);
-    const dir =
-      d < 9 ? "Stop" : Math.abs(dx) > Math.abs(dy) ? (dx < 0 ? "Left" : "Right") : dy < 0 ? "Up" : "Down";
-    if (dir !== prev) {
-      steer(dir);
-      prev = dir;
+    const { direction } = thumb;
+    // Coalesced samples keep a fast flick from skipping over a turn on slow frames.
+    const samples = ev.getCoalescedEvents?.() ?? [];
+    thumb = [...samples, ev].reduce((s, p) => pull(s, p.clientX, p.clientY), thumb);
+    if (thumb.direction !== direction) {
+      steer(thumb.direction);
+      if (thumb.direction !== "Stop") buzz("Turn");
     }
-    const scale = Math.min(1, (pad.offsetWidth * 0.26) / (d || 1));
-    if (nub) nub.style.translate = dx * scale + "px " + dy * scale + "px";
-    if (ev.currentTarget === stage && d > 42) {
-      originX = ev.clientX - (dx / d) * 42;
-      originY = ev.clientY - (dy / d) * 42;
-    }
+    show(ev.clientX, ev.clientY);
   };
-  const reset = () => {
+  const release = () => {
     pointer = undefined;
-    prev = "Stop";
-    stick = "Stop";
-    held.clear();
+    thumb = grab(0, 0);
+    pad.classList.remove("held");
+    pad.dataset.direction = "Stop";
+    pad.style.translate = "";
     if (nub) nub.style.translate = "";
+  };
+  // A hit or a new screen must not drop a thumb that is still down. It steers again as soon
+  // as the robot can move.
+  let resume = false;
+  const reset = () => {
+    stick = "Stop";
+    resume = true;
+  };
+  const drop = () => {
+    reset();
+    held.clear();
+    release();
   };
   for (const target of [stage, pad]) {
     target.addEventListener("pointerdown", (ev) => {
@@ -136,23 +160,42 @@ export const input = (
       target.setPointerCapture(ev.pointerId);
       pointer = ev.pointerId;
       const rect = pad.getBoundingClientRect();
-      originX = target === pad ? rect.x + rect.width / 2 : ev.clientX;
-      originY = target === pad ? rect.y + rect.height / 2 : ev.clientY;
+      home = { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2, r: rect.width / 2 };
+      // Tapping an arrow on the resting pad steers at once. Anywhere else the pad comes to you.
+      const onArrow = target === pad && Math.hypot(ev.clientX - home.x, ev.clientY - home.y) > home.r * 0.3;
+      thumb = onArrow ? grab(home.x, home.y) : grab(ev.clientX, ev.clientY);
+      pad.classList.add("held");
       drag(ev);
     });
     target.addEventListener("pointermove", drag);
     target.addEventListener("lostpointercapture", (ev) => {
       if (ev.pointerId === pointer) {
-        reset();
-        steer("Stop");
+        release();
+        sync();
       }
     });
+  }
+  // Safari can turn a resting thumb into a text selection or a magnifier and cancel the touch.
+  // Leave pinch and pan alone while the page is already zoomed.
+  for (const target of [stage, pad, byId("weld"), byId("pulse")]) {
+    target.addEventListener(
+      "touchstart",
+      (ev) => {
+        if (!document.body.classList.contains("zoomed")) ev.preventDefault();
+      },
+      { passive: false },
+    );
   }
   // Edge exposes console controllers through the standard Gamepad mapping.
   // Keep button edges across scene changes so a held A cannot arm the next cut.
   let connected = false;
   let buttons = 0;
   const poll = (canSteer: boolean) => {
+    if (canSteer && resume) {
+      resume = false;
+      if (pointer !== undefined) steer(thumb.direction);
+      else if (held.size > 0) sync();
+    }
     const pad = controller();
     if (connected !== Boolean(pad)) {
       connected = Boolean(pad);
@@ -174,6 +217,8 @@ export const input = (
     if (tapped(0)) actions.enter();
     else if (tapped(3)) actions.secondary();
     if (tapped(2)) actions.pulse();
+    if (tapped(5)) actions.camera();
+    if (tapped(8)) actions.fullscreen("Controller");
     if (!canSteer) return;
     const direction = gamepadDirection(pad);
     if (direction !== stick) {
@@ -181,5 +226,5 @@ export const input = (
       steer(stick);
     }
   };
-  return { reset, poll };
+  return { reset, drop, poll };
 };

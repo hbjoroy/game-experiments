@@ -9,6 +9,9 @@
   font-weight: 500;
 }
 :root {
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
   --amber: #ffb022;
   --cyan: #64faff;
   --pad: clamp(18px, 3.15vw, 68px);
@@ -326,19 +329,19 @@ nav button:hover {
 header,
 .strip {
   position: fixed;
-  left: var(--pad);
-  right: var(--pad);
+  left: max(var(--pad), var(--safe-left));
+  right: max(var(--pad), var(--safe-right));
   display: flex;
   align-items: center;
   gap: 3vw;
 }
 header {
-  top: 0;
+  top: var(--safe-top);
   height: clamp(68px, 10vh, 104px);
   padding-right: 175px;
 }
 #play:not([hidden]) ~ nav {
-  top: calc(clamp(68px, 10vh, 104px) / 2 - 22px);
+  top: calc(var(--safe-top) + clamp(68px, 10vh, 104px) / 2 - 22px);
 }
 .strip {
   bottom: 0;
@@ -479,6 +482,17 @@ strong {
   padding: 0;
   flex-shrink: 0;
 }
+.controller #camera::before {
+  content: "RB";
+}
+.controller #expand::before {
+  content: "View";
+}
+.controller #options button::before {
+  width: auto;
+  padding: 0 0.6em;
+  border-radius: 1em;
+}
 #pulse.cooling {
   color: white;
   border-color: #708fa6;
@@ -518,7 +532,7 @@ kbd {
 }
 #toast {
   position: absolute;
-  top: clamp(56px, 8.8vh, 100px);
+  top: calc(var(--safe-top) + clamp(56px, 8.8vh, 100px));
   left: 50%;
   padding: 3px 15px;
   background: #030b18e6;
@@ -576,6 +590,18 @@ h2 {
 }
 dialog .actions {
   margin-top: 28px;
+}
+#options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 18px;
+}
+#options button {
+  padding: 0 16px;
+  height: 40px;
+  font-size: 13px;
+  color: var(--cyan);
 }
 dialog .actions button,
 dialog .actions .primary {
@@ -644,7 +670,7 @@ dialog .actions .primary {
 }
 @media (max-width: 720px) {
   #toast {
-    top: 99px;
+    top: calc(var(--safe-top) + 99px);
   }
   #level {
     min-width: unset;
@@ -655,7 +681,7 @@ dialog .actions .primary {
     justify-content: space-between;
   }
   #play:not([hidden]) ~ nav {
-    top: 16px;
+    top: calc(var(--safe-top) + 16px);
   }
   #play:not([hidden]) ~ nav #full {
     display: none;
@@ -689,10 +715,10 @@ dialog .actions .primary {
     display: block;
     position: absolute;
     pointer-events: auto;
-    width: clamp(112px, 31vw, 160px);
+    width: clamp(112px, 33vw, 160px);
     aspect-ratio: 1;
-    bottom: max(4.2vh, env(safe-area-inset-bottom));
-    left: 7vw;
+    bottom: max(4.2vh, calc(env(safe-area-inset-bottom) + 8px));
+    left: max(7vw, env(safe-area-inset-left));
     touch-action: none;
     background: #0d2133bf;
     border: 1px solid #5799bc99;
@@ -704,8 +730,34 @@ dialog .actions .primary {
     fill: none;
     stroke: var(--cyan);
     stroke-linecap: round;
-    stroke-width: 2;
+    stroke-width: 2.4;
     pointer-events: none;
+  }
+  #stick svg {
+    overflow: visible;
+  }
+  #stick path {
+    transform-origin: 50px 50px;
+    opacity: 0.55;
+    transition: opacity 0.08s;
+  }
+  /* The pad may follow the thumb over the buttons. It must never cover or block them. */
+  .strip {
+    z-index: 1;
+  }
+  #stick.held {
+    pointer-events: none;
+    background: #0d213366;
+    border-color: #7fe9ffb0;
+  }
+  #stick[data-direction="Up"] .up,
+  #stick[data-direction="Down"] .down,
+  #stick[data-direction="Left"] .left,
+  #stick[data-direction="Right"] .right {
+    opacity: 1;
+    stroke-width: 7;
+    scale: 1.45;
+    filter: drop-shadow(0 0 4px var(--cyan));
   }
   #stick i {
     position: absolute;
@@ -738,6 +790,24 @@ dialog .actions .primary {
     gap: 6px;
     font-size: 14px;
     touch-action: none;
+    position: relative;
+  }
+  /* A near miss with the right thumb still counts. */
+  #pulse::after,
+  #weld::after {
+    content: "";
+    position: absolute;
+    inset: -4px -22px -4px -26px;
+  }
+  #pulse::after {
+    top: -26px;
+  }
+  #weld::after {
+    bottom: -30px;
+  }
+  .tools button.down {
+    transform: scale(0.94);
+    filter: brightness(1.35);
   }
   .tools kbd {
     display: none;
@@ -760,7 +830,7 @@ dialog .actions .primary {
 }
 @media (max-height: 530px) and (orientation: landscape) {
   #toast {
-    top: 43px;
+    top: calc(var(--safe-top) + 43px);
     font-size: 12px;
   }
   header {
@@ -772,7 +842,7 @@ dialog .actions .primary {
     width: 32px;
   }
   #play:not([hidden]) ~ nav {
-    top: 5px;
+    top: calc(var(--safe-top) + 5px);
   }
   #play:not([hidden]) ~ nav #full {
     display: none;
