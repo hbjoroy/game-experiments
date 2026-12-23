@@ -4,6 +4,7 @@ mod mine;
 mod model;
 mod rng;
 mod rules;
+mod storm;
 #[cfg(test)]
 mod tests;
 
@@ -12,3 +13,4 @@ pub use mine::{MINE_STEP, Mine};
 pub use model::*;
 pub use rng::Rng;
 pub use rules::{init, update, update_all};
+pub use storm::{Breed, Storm};

@@ -1,11 +1,12 @@
-use crate::{Mine, Rng};
-use glam::Vec2;
+use crate::{Mine, Rng, Storm};
 use serde::{Deserialize, Serialize};
 
 pub const WIDTH: usize = 37;
 pub const HEIGHT: usize = 25;
 pub const DECKS: usize = 5;
 pub const STEP_TICKS: u8 = 5;
+/// Cells the robot keeps rolling along a rail when it is told to turn a little too early.
+pub const COAST_CELLS: u8 = 3;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
 pub enum Phase {
@@ -64,12 +65,6 @@ pub enum Effect {
     Lose,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
-pub struct Storm {
-    pub pos: Vec2,
-    pub velocity: Vec2,
-}
-
 #[derive(Debug, Default, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct State {
@@ -103,6 +98,8 @@ pub struct State {
     pub(crate) held: Direction,
     #[serde(skip)]
     pub(crate) queued: Direction,
+    #[serde(skip)]
+    pub(crate) coast: u8,
     #[serde(skip)]
     pub(crate) clock: usize,
     #[serde(skip)]

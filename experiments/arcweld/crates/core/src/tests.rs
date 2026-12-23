@@ -200,10 +200,7 @@ fn crossing_your_wire_loses_one_life_but_pause_is_inert() {
 #[test]
 fn storm_hits_the_exposed_wire_and_restart_resets_everything() {
     let s = travel(armed(play()), Direction::Up, 6);
-    let contact = Storm {
-        pos: position(s.trail[1]),
-        velocity: glam::Vec2::ZERO,
-    };
+    let contact = Storm::new(Breed::Storm, position(s.trail[1]), glam::Vec2::ZERO);
     let lost = after(
         State {
             lives: 1,
@@ -298,6 +295,72 @@ fn clear_advances_until_the_last_deck() {
             assert_eq!(next.score, cut.score);
         }
     }
+}
+
+#[test]
+fn an_early_turn_waits_for_the_corner_but_never_leaves_the_rail() {
+    let steer = |s, direction| update(s, Event::Steer { direction }).0;
+    let ticks = usize::from(STEP_TICKS);
+    // Two cells short of the bottom right corner, ask for Up without letting go.
+    let near = after(steer(play(), Direction::Right), (WIDTH / 2 - 2) * ticks);
+    let rounded = after(steer(near.clone(), Direction::Up), 5 * ticks);
+    assert_eq!(rounded.player, (HEIGHT - 3) * WIDTH - 1);
+    assert_eq!(rounded.trail, Vec::<usize>::new());
+    // Letting go first is a full stop.
+    let stopped = steer(steer(near, Direction::Stop), Direction::Up);
+    assert_eq!(after(stopped.clone(), 5 * ticks).player, stopped.player);
+    // Far from any corner the robot gives up after a few cells.
+    let far = after(steer(play(), Direction::Right), 4 * ticks);
+    let rolled = after(steer(far.clone(), Direction::Up), 20 * ticks);
+    assert_eq!(rolled.player, far.player + usize::from(COAST_CELLS));
+}
+
+#[test]
+fn storm_arms_grow_and_multiply_with_the_deck_but_stop_at_sealed_plates() {
+    let longest = |level| {
+        let floor = deck(level, 3, 0, crate::Rng::new(4)).floor;
+        let still = Storm::new(Breed::Storm, glam::Vec2::new(9., 8.), glam::Vec2::ZERO);
+        (0..300)
+            .scan(still, |storm, _| {
+                *storm = storm.clone().advance(&floor, level, 1. / 60.);
+                Some(storm.clone())
+            })
+            .fold((0, 0_f32), |(count, reach), s| {
+                let tip = s.arms.iter().map(|a| a.distance(s.pos)).fold(0., f32::max);
+                (count.max(s.arms.len()), reach.max(tip))
+            })
+    };
+    let decks: Vec<_> = (1..=DECKS).map(longest).collect();
+    assert!(
+        decks
+            .windows(2)
+            .all(|d| d[0].1 + 0.2 < d[1].1 && d[0].0 <= d[1].0),
+        "{decks:?}"
+    );
+    assert_eq!((decks[0].0, decks[DECKS - 1].0), (5, 7));
+
+    // Beside a wall the arms never reach past the first sealed cell.
+    let floor = deck(5, 3, 0, crate::Rng::new(4)).floor;
+    let cornered = Storm::new(Breed::Storm, glam::Vec2::new(18., 1.), glam::Vec2::ZERO)
+        .advance(&floor, DECKS, 3.);
+    assert!((cornered.flare - 1.).abs() < 1e-3);
+    assert!(cornered.arms.iter().all(|tip| tip.y >= 0.3));
+}
+
+#[test]
+fn an_arm_breaks_the_wire_only_where_it_reaches() {
+    let floor = deck(5, 3, 0, crate::Rng::new(4)).floor;
+    let at = |time| {
+        Storm::new(Breed::Storm, position(WIDTH * 8 + 9), glam::Vec2::ZERO)
+            .advance(&floor, DECKS, time)
+    };
+    let two_away = |s: &Storm| {
+        (0..WIDTH * HEIGHT)
+            .filter(|&c| position(c).distance(s.pos) >= 2. && s.touches(c))
+            .count()
+    };
+    assert_eq!(two_away(&at(1.)), 0, "curled");
+    assert!((1..12).contains(&two_away(&at(3.))), "fanned out");
 }
 
 proptest! {

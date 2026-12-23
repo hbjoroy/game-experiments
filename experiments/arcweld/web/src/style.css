@@ -577,6 +577,13 @@ h2 {
 dialog .actions {
   margin-top: 28px;
 }
+#camera {
+  margin-top: 18px;
+  padding: 0 16px;
+  height: 40px;
+  font-size: 13px;
+  color: var(--cyan);
+}
 dialog .actions button,
 dialog .actions .primary {
   width: 50%;
@@ -689,10 +696,10 @@ dialog .actions .primary {
     display: block;
     position: absolute;
     pointer-events: auto;
-    width: clamp(112px, 31vw, 160px);
+    width: clamp(112px, 33vw, 160px);
     aspect-ratio: 1;
-    bottom: max(4.2vh, env(safe-area-inset-bottom));
-    left: 7vw;
+    bottom: max(4.2vh, calc(env(safe-area-inset-bottom) + 8px));
+    left: max(7vw, env(safe-area-inset-left));
     touch-action: none;
     background: #0d2133bf;
     border: 1px solid #5799bc99;
@@ -704,8 +711,34 @@ dialog .actions .primary {
     fill: none;
     stroke: var(--cyan);
     stroke-linecap: round;
-    stroke-width: 2;
+    stroke-width: 2.4;
     pointer-events: none;
+  }
+  #stick svg {
+    overflow: visible;
+  }
+  #stick path {
+    transform-origin: 50px 50px;
+    opacity: 0.55;
+    transition: opacity 0.08s;
+  }
+  /* The pad may follow the thumb over the buttons. It must never cover or block them. */
+  .strip {
+    z-index: 1;
+  }
+  #stick.held {
+    pointer-events: none;
+    background: #0d213366;
+    border-color: #7fe9ffb0;
+  }
+  #stick[data-direction="Up"] .up,
+  #stick[data-direction="Down"] .down,
+  #stick[data-direction="Left"] .left,
+  #stick[data-direction="Right"] .right {
+    opacity: 1;
+    stroke-width: 7;
+    scale: 1.45;
+    filter: drop-shadow(0 0 4px var(--cyan));
   }
   #stick i {
     position: absolute;
@@ -738,6 +771,24 @@ dialog .actions .primary {
     gap: 6px;
     font-size: 14px;
     touch-action: none;
+    position: relative;
+  }
+  /* A near miss with the right thumb still counts. */
+  #pulse::after,
+  #weld::after {
+    content: "";
+    position: absolute;
+    inset: -4px -22px -4px -26px;
+  }
+  #pulse::after {
+    top: -26px;
+  }
+  #weld::after {
+    bottom: -30px;
+  }
+  .tools button.down {
+    transform: scale(0.94);
+    filter: brightness(1.35);
   }
   .tools kbd {
     display: none;
