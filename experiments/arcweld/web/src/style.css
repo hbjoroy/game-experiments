@@ -482,6 +482,17 @@ strong {
   padding: 0;
   flex-shrink: 0;
 }
+.controller #camera::before {
+  content: "RB";
+}
+.controller #expand::before {
+  content: "View";
+}
+.controller #options button::before {
+  width: auto;
+  padding: 0 0.6em;
+  border-radius: 1em;
+}
 #pulse.cooling {
   color: white;
   border-color: #708fa6;

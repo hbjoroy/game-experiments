@@ -13,7 +13,7 @@ Pilot Unit 07 across five orbital scrapyards. Cut a wire through the dark tiles,
 - Press X or tap Pulse to slow plasma for three seconds. It recharges with time or by sealing gold cells.
 - A mine starts hunting after 12 seconds from your first move or 4 seconds on an open wire, whichever comes first. Watch for the two-second warning. The mine follows the rails and then your wire. A successful seal clears it. Pulse only slows plasma.
 - Earn 10 points per new tile, 500 per gold cell and 1,000 per trapped satellite. The large pink storm determines which side stays open. Small orange satellites can be caught. A new deck repairs one life, up to three.
-- B, Escape or P pauses. On a controller use A to confirm, Y for help on the title screen or the second option in a dialog. Disconnecting the controller pauses the game. M toggles audio. C switches the camera between Action and Steady, as does the button in the pause menu. F toggles full screen where supported, as does the button in the pause menu. Android phones go full screen when a run starts, unless you turned it off. On iPhone use Share, then Add to Home Screen, and open the game from its icon. The game auto-pauses when the tab loses focus.
+- B, Escape or P pauses. On a controller use A to confirm, Y for help on the title screen or the second option in a dialog. RB switches the camera and View toggles full screen where the browser allows it from a controller. Welds, hits, Pulse and the mine rumble in browsers that support it. Disconnecting the controller pauses the game. M toggles audio. C switches the camera between Action and Steady, as does the button in the pause menu. F toggles full screen where supported, as does the button in the pause menu. Android phones go full screen when a run starts, unless you turned it off. On iPhone use Share, then Add to Home Screen, and open the game from its icon. The game auto-pauses when the tab loses focus.
 
 ## Build and check
 
@@ -38,6 +38,7 @@ Target 60 simulation ticks per second with at most five catch-up ticks per frame
 
 ## Decisions
 
+- 2026-12-23 — Name each haptic cue once in `web/src/haptics.ts` and send it to the controller if it has a motor, or else to the phone. Browsers may refuse full screen from a controller button. Then ask for a press and keep the button, because that refusal is not final.
 - 2026-12-23 — Ask for full screen on the tap that starts a run, on Android only. A saved choice to leave wins. iPhone browsers have no full screen for pages, so a web app manifest and icons cover that case. There is no service worker, so the installed game still needs a connection.
 - 2026-12-23 — Let the touch pad trail the thumb on a 26 px leash instead of warning about its edge. Vibration was the other option, but iPhone browsers cannot vibrate, so it is only an extra. The maths is pure and lives in `web/src/stick.ts`.
 - 2026-12-23 — Act on `pointerdown` for Weld and Pulse. Browsers send no `click` for a second finger, so both buttons were dead while steering. Keep a held thumb or key alive through a hit.
