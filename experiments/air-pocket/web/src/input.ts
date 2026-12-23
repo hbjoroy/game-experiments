@@ -1,6 +1,7 @@
+import { connectedPads, mergePads, NO_PAD, readPad, type PadPressed } from "./gamepad";
 import type { Controls, Drift } from "./types";
 
-// Keyboard and pointers are inherently stateful: keep that state in one closure and
+// Keyboard, pointers and controllers are inherently stateful: keep that state in one closure and
 // report a pure `Controls` value whenever it changes.
 
 const LEFT = new Set(["ArrowLeft", "KeyA", "KeyO"]);
@@ -53,23 +54,25 @@ const toggleOf = (target: EventTarget | null): Toggle | undefined => {
 const KEY_TOGGLES: Readonly<Record<string, Toggle>> = { KeyT: "touch", KeyF: "fullscreen", KeyM: "mute", KeyN: "music" };
 
 /** `splits()` gives the current strip boundaries in CSS pixels (they follow the on-screen buttons). */
+/** Returns `pollPads`, which the shell calls once per frame: controllers have no button events. */
 export const attachInput = (
   target: Window,
   handlers: InputHandlers,
   splits: () => readonly [number, number],
-): void => {
+): { readonly pollPads: () => boolean } => {
   const keys = new Set<string>();
   // Pointer id → zone, for every finger (or the held mouse button) currently steering.
   const pointers = new Map<number, Zone>();
+  let pad: PadPressed = NO_PAD;
   let last: Controls = { drift: "Still", jump: "Released" };
 
   const pressed = (): Pressed => {
     const any = (set: ReadonlySet<string>) => [...keys].some((k) => set.has(k));
     const zones = new Set(pointers.values());
     return {
-      left: any(LEFT) || zones.has("left"),
-      right: any(RIGHT) || zones.has("right"),
-      jump: any(JUMP) || zones.has("jump"),
+      left: any(LEFT) || zones.has("left") || pad.left,
+      right: any(RIGHT) || zones.has("right") || pad.right,
+      jump: any(JUMP) || zones.has("jump") || pad.jump,
     };
   };
 
@@ -131,6 +134,22 @@ export const attachInput = (
   };
   ["pointerup", "pointercancel"].forEach((type) => target.addEventListener(type, release as EventListener));
 
+  /** Reads every controller; returns whether any is connected (for on-screen hints). */
+  const pollPads = (): boolean => {
+    const pads = connectedPads(target.navigator);
+    const next = mergePads(pads.map(readPad));
+    const changed = next.left !== pad.left || next.right !== pad.right || next.jump !== pad.jump;
+    const confirmPressed = next.confirm && !pad.confirm;
+    pad = next;
+    if (confirmPressed) {
+      handlers.onGesture();
+      handlers.onConfirm();
+    }
+    if (changed) publish();
+    return pads.length > 0;
+  };
+
   // iOS: stop long-press callouts, double-tap zoom and the emulated mouse events after a tap.
   target.addEventListener("touchstart", (e) => e.preventDefault(), { passive: false });
+  return { pollPads };
 };
