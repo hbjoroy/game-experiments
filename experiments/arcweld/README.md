@@ -38,6 +38,7 @@ Target 60 simulation ticks per second with at most five catch-up ticks per frame
 
 ## Decisions
 
+- 2026-12-23 — Rank whole runs on the shared leaderboard (`services/api`). `web/src/games.ts` loads its client at run time, only on games.bjoroy.me, so there is no new dependency and the game plays the same without it. The local best score stays as the fallback.
 - 2026-12-23 — Name each haptic cue once in `web/src/haptics.ts` and send it to the controller if it has a motor, or else to the phone. Browsers may refuse full screen from a controller button. Then ask for a press and keep the button, because that refusal is not final.
 - 2026-12-23 — Ask for full screen on the tap that starts a run, on Android only. A saved choice to leave wins. iPhone browsers have no full screen for pages, so a web app manifest and icons cover that case. There is no service worker, so the installed game still needs a connection.
 - 2026-12-23 — Let the touch pad trail the thumb on a 26 px leash instead of warning about its edge. Vibration was the other option, but iPhone browsers cannot vibrate, so it is only an extra. The maths is pure and lives in `web/src/stick.ts`.
