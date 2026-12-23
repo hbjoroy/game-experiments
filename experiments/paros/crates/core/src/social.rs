@@ -4,6 +4,7 @@ use glam::{Vec2, Vec3Swizzles};
 
 use crate::day::{self, Cast, Heard, Spot, Venue};
 use crate::model::{Activity, Effect, Explore, Familiarity, Gait, Motion, Player};
+use crate::movement;
 use crate::script::{self, Speech};
 use crate::world::{Lines, PersonId, PlaceId, World};
 
@@ -68,6 +69,13 @@ fn speech(world: &World, explore: &Explore, person: PersonId) -> Option<Speech> 
 /// Start, continue or finish a conversation; or, with nobody to talk to, use the spot you are at.
 pub fn interact(world: &World, explore: Explore) -> (Explore, Vec<Effect>) {
     match explore.activity {
+        Activity::Roaming if matches!(explore.player.motion, Motion::Lying { .. }) => (
+            Explore {
+                player: movement::get_up(explore.player),
+                ..explore
+            },
+            vec![],
+        ),
         Activity::Roaming => match talk_target(world, &explore.player) {
             Some(person) => {
                 let player = face(explore.player, world.person(person).map(|p| p.pos));

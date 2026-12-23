@@ -209,7 +209,7 @@ export const createTouch = (fire: (action: Action) => void): TouchControls => {
       [jump, run, journal].forEach((b) => b.classList.toggle("hidden", !exploring));
       // Choices are tapped on the menu itself.
       interact.classList.toggle("hidden", prompt.kind === "Nothing" || prompt.kind === "Choose");
-      interact.textContent = prompt.kind === "Continue" ? "Next" : prompt.kind === "Use" ? "Use" : "Talk";
+      interact.textContent = prompt.kind === "Continue" ? "Next" : prompt.kind === "Use" ? "Use" : prompt.kind === "GetUp" ? "Get up" : "Talk";
       drop.classList.toggle("hidden", !(exploring && phase.player.motion.kind === "Climbing"));
     },
   };

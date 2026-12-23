@@ -48,6 +48,13 @@ impl Game {
         Ok(())
     }
 
+    /// Open the home up, from the text of `home.json`: the game then begins in its bed. Call it
+    /// before the game starts.
+    pub fn add_home(&mut self, json: &str) -> Result<(), JsError> {
+        self.world = self.world.clone().with_home(json)?;
+        Ok(())
+    }
+
     /// Apply one event (`{ kind: "Move", x, y, pace }`, `{ kind: "Jump" }`, …). Returns effects.
     pub fn send(&mut self, event: JsValue) -> Result<JsValue, JsError> {
         let event: Event = serde_wasm_bindgen::from_value(event)?;

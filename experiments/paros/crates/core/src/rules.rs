@@ -24,10 +24,19 @@ pub fn init(seed: u64) -> State {
     }
 }
 
-/// A fresh stroll from the spawn point (your front door).
+/// A fresh day: you wake up in your bed, or without a home to wake up in, stand at the spawn point.
 pub fn start(world: &World) -> Explore {
-    Explore {
-        player: Player {
+    let player = match &world.home {
+        Some(home) => Player {
+            pos: home.bed.lie,
+            vel: Vec2::ZERO,
+            heading: home.bed.heading,
+            motion: Motion::Lying {
+                beside: home.bed.beside,
+                look: home.bed.look,
+            },
+        },
+        None => Player {
             pos: Vec3::new(
                 world.spawn.pos.x,
                 world.spawn.pos.y,
@@ -37,6 +46,9 @@ pub fn start(world: &World) -> Explore {
             heading: world.spawn.facing,
             motion: Motion::Grounded { gait: Gait::Idle },
         },
+    };
+    Explore {
+        player,
         activity: Activity::Roaming,
         intent: Intent::NONE,
         familiarity: world.people.iter().map(|_| Familiarity::Stranger).collect(),
@@ -97,7 +109,9 @@ pub fn update_all(
 fn explore_event(world: &World, explore: Explore, event: Event) -> (Explore, Vec<Effect>) {
     match (&explore.activity, event) {
         (_, Event::Tick { dt }) => tick(world, explore, sanitize_dt(dt)),
-        (_, Event::Teleport { x, y }) => (teleport(world, explore, x, y), vec![]),
+        (_, Event::Teleport { x, y, below }) => {
+            (teleport(world, explore, Vec2::new(x, y), below), vec![])
+        }
         (Activity::Talking { .. }, Event::Move { x, y, pace }) => {
             let intent = Intent {
                 dir: sanitize_dir(x, y),
@@ -191,15 +205,14 @@ fn tick(world: &World, explore: Explore, dt: f32) -> (Explore, Vec<Effect>) {
     (explore, moved.into_iter().chain(found).collect())
 }
 
-fn teleport(world: &World, explore: Explore, x: f32, y: f32) -> Explore {
-    let to = Vec2::new(x, y);
+fn teleport(world: &World, explore: Explore, to: Vec2, below: Option<f32>) -> Explore {
     if !to.is_finite() {
         return explore;
     }
     let to = to.clamp(world.min, world.max);
     // Drop in from just above the highest roof there, so nobody lands inside a wall.
     let z = world
-        .roof_under(to, f32::INFINITY)
+        .roof_under(to, below.unwrap_or(f32::INFINITY))
         .unwrap_or_else(|| world.land_height(to))
         + 0.5;
     Explore {

@@ -341,7 +341,15 @@ fn the_sea_is_for_swimming_and_the_quay_climbs_out() {
 fn teleporting_onto_a_roof_lands_on_it() {
     let world = test_world();
     let state = exploring_at(&world, -20.0, 0.0, 0.0);
-    let (state, _) = update(&world, state, Event::Teleport { x: 3.0, y: 3.0 });
+    let (state, _) = update(
+        &world,
+        state,
+        Event::Teleport {
+            x: 3.0,
+            y: 3.0,
+            below: None,
+        },
+    );
     let (state, _) = update_all(
         &world,
         state,

@@ -10,6 +10,9 @@ import type { Build, Look } from "../types";
 
 /** What the body is doing, as far as animation cares. Mirrors core `Motion` + activity. */
 export type Pose =
+  | { readonly kind: "Lie" }
+  /** Out of bed: sitting up, legs over the edge, standing (t from 0 to 1). */
+  | { readonly kind: "Rise"; readonly t: number }
   | { readonly kind: "Idle" }
   | { readonly kind: "Move"; readonly speed: number }
   | { readonly kind: "Air"; readonly rising: boolean }
@@ -273,8 +276,36 @@ const gaitTarget = (speed: number, phase: number): Target => {
   };
 };
 
+/** On one's back, pivoting about the heels as the whole body does (`bodyPitch`), arms by the sides. */
+const LYING: Target = {
+  ...NEUTRAL,
+  bodyPitch: -Math.PI / 2,
+  bodyLift: 0.07,
+  headPitch: 0.3,
+  spreadL: 0.16,
+  spreadR: 0.16,
+  kneeR: 0.12,
+  thighR: -0.1,
+};
+/** Sitting up in bed, legs still along it. */
+const SITTING_UP: Target = { ...LYING, spinePitch: 1.2, headPitch: 0.1, shoulderL: 0.5, shoulderR: 0.5, elbowL: 0.3, elbowR: 0.3 };
+
+const between = (a: Target, b: Target, k: number): Target =>
+  Object.fromEntries((Object.keys(a) as (keyof Target)[]).map((key) => [key, a[key] + (b[key] - a[key]) * k])) as Target;
+
+const rising = (t: number, hip: number): Target => {
+  // On the edge of the bed, feet on the floor.
+  const edge: Target = { ...NEUTRAL, bodyLift: -hip * 0.42, spinePitch: 0.25, thighL: -1.45, thighR: -1.45, kneeL: 1.45, kneeR: 1.45, shoulderL: 0.2, shoulderR: 0.2 };
+  const s = THREE.MathUtils.smoothstep;
+  return between(between(between(LYING, SITTING_UP, s(t, 0, 0.28)), edge, s(t, 0.28, 0.62)), NEUTRAL, s(t, 0.7, 1));
+};
+
 const targetFor = (pose: Pose, phase: number, time: number, hip: number): Target => {
   switch (pose.kind) {
+    case "Lie":
+      return { ...LYING, spinePitch: Math.sin(time * 1.1) * 0.012 };
+    case "Rise":
+      return rising(pose.t, hip);
     case "Idle":
       return { ...NEUTRAL, spinePitch: Math.sin(time * 1.3) * 0.015, headPitch: Math.sin(time * 0.4) * 0.05 };
     case "Move":
@@ -370,6 +401,8 @@ const phaseRate = (pose: Pose): number => {
       return Math.abs(pose.rate) * 5;
     case "Swim":
       return 4.5;
+    case "Lie":
+    case "Rise":
     case "Idle":
     case "Air":
     case "Mantle":
@@ -392,6 +425,8 @@ export const createAnimator = (hipHeight: number): Animator => {
     time += dt;
     const target = targetFor(pose, phase, time, hipHeight);
     const k = 1 - Math.exp(-dt * (pose.kind === "Move" || pose.kind === "Swim" ? 18 : 10));
+    // Nobody falls into the bed: the first frame lies in it already.
+    if (pose.kind === "Lie" && current === NEUTRAL) current = target;
     const blend = (a: number, b: number): number => a + (b - a) * k;
     // A swimmer's arms go round and round: easing towards the angle would unwind them.
     const whole = (key: keyof Target): boolean => pose.kind === "Swim" && (key === "shoulderL" || key === "shoulderR");

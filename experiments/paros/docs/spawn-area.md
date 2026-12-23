@@ -424,7 +424,8 @@ Read by the converter like spawn-area.json (`SURVEYS`); only `high` and `medium`
   its extent along the street inside); a balcony's `door` shifts its door along the wall; the lean-to is its
   rectangle less the house, sloping from `low` at the street to `high` at the back, with posts only where it
   does not rest on a wall; `plain` lists the footprint edges that take no generic shutters (the street wall
-  and the walls round the outside space).
+  and the walls round the outside space). The openings you can see or walk through into the home, and the stair
+  room on the roof, come from `home-interior.json` instead (`docs/home.md`).
 
 ### `harbours.json` (`schema: "harbours/1"`, 2026-12-12, surveyed lines 2026-12-20)
 
