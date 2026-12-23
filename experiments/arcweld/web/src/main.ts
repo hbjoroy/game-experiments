@@ -5,6 +5,7 @@ import { haptics } from "./haptics";
 import { createView } from "./scene";
 import { controller as gamepad, input } from "./input";
 import { byId, text, type Command, type Effect, type View } from "./types";
+import { registerOffline } from "./pwa";
 
 const names = ["Drift yard", "Ion foundry", "Ghost relay", "Ice terminal", "Nova core"];
 const digits = (n: number) => String(n).padStart(6, "0");
@@ -419,6 +420,7 @@ const run = async () => {
   requestAnimationFrame(frame);
 };
 
+registerOffline();
 run().catch((error: unknown) => {
   console.error(error);
   byId("intro").innerHTML =

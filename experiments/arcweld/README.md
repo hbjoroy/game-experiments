@@ -38,6 +38,7 @@ Target 60 simulation ticks per second with at most five catch-up ticks per frame
 
 ## Decisions
 
+- 2026-12-23 — **Installable app with offline play (PWA)**: `web/public/manifest.json` + icons, and `web/public/sw.js`, registered by `web/src/pwa.ts` in production builds only. Hashed `assets/` are cached first; everything else is network-first with a cache fallback, so a deploy shows up at once and one visit is enough to play offline. The cache is named after the worker's scope because all games share the games.bjoroy.me origin. `sw.js` and `pwa.ts` are identical copies in air-pocket, arcweld and paros: a candidate for `shared/`. The manifest and icons were already there; this adds the offline worker.
 - 2026-12-23 — Name each haptic cue once in `web/src/haptics.ts` and send it to the controller if it has a motor, or else to the phone. Browsers may refuse full screen from a controller button. Then ask for a press and keep the button, because that refusal is not final.
 - 2026-12-23 — Ask for full screen on the tap that starts a run, on Android only. A saved choice to leave wins. iPhone browsers have no full screen for pages, so a web app manifest and icons cover that case. There is no service worker, so the installed game still needs a connection.
 - 2026-12-23 — Let the touch pad trail the thumb on a 26 px leash instead of warning about its edge. Vibration was the other option, but iPhone browsers cannot vibrate, so it is only an extra. The maths is pure and lives in `web/src/stick.ts`.

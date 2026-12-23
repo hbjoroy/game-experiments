@@ -20,6 +20,7 @@ import init, { Game } from "./wasm/game";
 import { fetchBackdrop, fetchBase, fetchManifest } from "./world";
 // The home's neighbourhood is small and hand-written: it ships with the client, not the world server.
 import neighbourhoodText from "../../assets/source/neighbourhood.json?raw";
+import { registerOffline } from "./pwa";
 
 declare global {
   interface Window {
@@ -327,6 +328,7 @@ const main = async (): Promise<void> => {
   requestAnimationFrame(frame);
 };
 
+registerOffline();
 main().catch((err: unknown) => {
   console.error(err);
   element("hud").textContent = "Failed to start — see console.";
