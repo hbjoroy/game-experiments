@@ -1,5 +1,6 @@
 import init, { Game } from "./wasm/game";
 import { createSound } from "./audio";
+import { connectGames, type Games } from "./games";
 import { attachInput, type Toggle, type Zone } from "./input";
 import { SCREEN_H, SCREEN_W, render } from "./render";
 import type { Effect, View } from "./types";
@@ -42,6 +43,9 @@ const layout = (canvas: HTMLCanvasElement, touch: boolean): void => {
   body.classList.toggle("portrait", touch && portrait);
   body.classList.toggle("landscape", touch && !portrait);
   body.style.setProperty("--canvas-h", `${ch}px`);
+  // The canvas starts at the top in portrait, and is centred otherwise.
+  body.style.setProperty("--canvas-y", `${touch && portrait ? 0 : Math.max(0, (h - ch) / 2)}px`);
+  body.style.setProperty("--margin", `${Math.max(0, (w - cw) / 2)}px`);
   body.style.setProperty("--pad-h", portrait ? `${h - ch}px` : `${Math.round(h * 0.75)}px`);
   body.style.setProperty("--side", `${Math.floor((w - cw) / 2) - 16}px`);
 };
@@ -110,6 +114,31 @@ const main = async (): Promise<void> => {
 
   const handle = (effects: readonly Effect[]): void => effects.forEach(sound.play);
 
+  // The shared leaderboard. A run that starts in a later cavern (keys 2 and 3) is practice.
+  let games: Games | undefined;
+  let shown: View["kind"] = "Title";
+  let run: "Ranked" | "Practice" = "Practice";
+  const rank = (view: View): void => {
+    if (view.kind === shown) return;
+    const idle = shown === "Title" || shown === "GameOver";
+    shown = view.kind;
+    document.body.dataset.view = shown;
+    if (view.kind === "Playing" && idle) {
+      run = view.level === 0 && games ? "Ranked" : "Practice";
+      element("result").hidden = run === "Practice";
+      if (run === "Ranked") games?.started();
+    }
+    if (view.kind === "GameOver" && run === "Ranked") games?.finished(view.score);
+  };
+  document.body.dataset.view = shown;
+  void connectGames("air-pocket").then((connected) => {
+    games = connected;
+    if (!games) return;
+    document.body.classList.add("online");
+    element("scores").append(games.board());
+    element("result").append(games.result());
+  });
+
   const { pollPads } = attachInput(window, {
     onControls: (controls) => handle(game.input(controls) as Effect[]),
     onConfirm: () => handle(game.confirm() as Effect[]),
@@ -132,9 +161,10 @@ const main = async (): Promise<void> => {
   window.addEventListener("resize", () => layout(canvas, touch));
 
   const frame = (last: number) => (now: number): void => {
-    const gamepad = pollPads();
+    const gamepad = games?.busy() ? false : pollPads();
     handle(game.advance(Math.min((now - last) / 1000, 0.25)) as Effect[]);
     const view = game.view() as View;
+    rank(view);
     sound.setMusicActive(view.kind === "Playing");
     const score = view.kind === "Title" ? 0 : view.score;
     if (score > hiScore) {
