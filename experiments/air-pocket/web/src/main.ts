@@ -110,7 +110,7 @@ const main = async (): Promise<void> => {
 
   const handle = (effects: readonly Effect[]): void => effects.forEach(sound.play);
 
-  attachInput(window, {
+  const { pollPads } = attachInput(window, {
     onControls: (controls) => handle(game.input(controls) as Effect[]),
     onConfirm: () => handle(game.confirm() as Effect[]),
     onWarp: (level) => handle(game.warp(level) as Effect[]),
@@ -132,6 +132,7 @@ const main = async (): Promise<void> => {
   window.addEventListener("resize", () => layout(canvas, touch));
 
   const frame = (last: number) => (now: number): void => {
+    const gamepad = pollPads();
     handle(game.advance(Math.min((now - last) / 1000, 0.25)) as Effect[]);
     const view = game.view() as View;
     sound.setMusicActive(view.kind === "Playing");
@@ -140,7 +141,7 @@ const main = async (): Promise<void> => {
       hiScore = score;
       localStorage.setItem(HI_SCORE_KEY, String(hiScore));
     }
-    render(ctx, view, { now, hiScore, muted, music, touch });
+    render(ctx, view, { now, hiScore, muted, music, touch, gamepad });
     requestAnimationFrame(frame(now));
   };
   requestAnimationFrame(frame(performance.now()));

@@ -28,6 +28,9 @@ Controls: **←/→** or **A/D** move · **Space/↑/W** jump · **Space/Enter**
 **N** music on/off · **F** fullscreen · **T** on-screen touch controls.
 A faint bar in the top-right corner (it brightens on hover) holds the same switches: TOUCH, FULLSCREEN,
 SOUND and MUSIC. With TOUCH on, a mouse can also press the on-screen buttons.
+Game controllers (Xbox, PlayStation, Switch Pro, most USB/Bluetooth pads): **d-pad or left stick** move ·
+**A/B** (Cross/Circle) or **d-pad up** jump · **A** or **Start** start. Press a button once so the browser
+notices the controller; the title screen then shows controller hints.
 Touch (phones, tablets): on-screen buttons appear: **◀ ▶** for the left thumb and **JUMP** for the right.
 The whole screen counts, not only the buttons. Hold a direction and tap JUMP to jump sideways. SOUND and
 MUSIC buttons replace M/N; TOUCH turns the buttons off again, and the choice is remembered.
@@ -125,6 +128,10 @@ To see what is reachable:
   on-screen pad when touch mode is on. The touch choice is saved in `localStorage`; with nothing saved,
   a coarse pointer or the first touch turns it on, but a saved "off" wins. FULLSCREEN is hidden where the
   Fullscreen API is missing (iPhone Safari).
+- 2026-12-23 — **Game controllers** via the browser Gamepad API (`web/src/gamepad.ts`): pure `readPad`
+  maps the "standard" layout to the same left/right/jump as keys and touch, and the shell polls it once
+  per frame (the API has no button events). Several pads count as one. Stick dead zone 0.5. Browsers may
+  not treat a controller press as a user gesture, so sound can stay silent until a first key or click.
 
 ## Ideas / next steps
 
