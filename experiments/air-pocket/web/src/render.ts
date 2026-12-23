@@ -205,7 +205,7 @@ const drawTitle = (ctx: CanvasRenderingContext2D, levels: readonly string[], now
   levels.forEach((name, i) => drawText(ctx, `${i + 1}. ${name}`, SCREEN_W / 2, 96 + i * 9, "#9effa0", { align: "center" }));
   const help = touch
     ? ["LEFT THUMB: MOVE    RIGHT THUMB: JUMP", "HOLD A DIRECTION AND TAP JUMP", "TO JUMP SIDEWAYS", "TAP TO START"]
-    : ["ARROWS / A D: MOVE    SPACE / UP: JUMP", "PRACTICE: 1-3    M: SOUND    N: MUSIC", "", "PRESS SPACE TO START"];
+    : ["ARROWS / A D: MOVE    SPACE / UP: JUMP", "PRACTICE: 1-3    M: SOUND    N: MUSIC", "F: FULLSCREEN    T: TOUCH CONTROLS", "PRESS SPACE TO START"];
   help.slice(0, 3).forEach((line, i) => drawText(ctx, line, SCREEN_W / 2, 136 + i * 9, DIM, { align: "center" }));
   if (Math.floor(now / 500) % 2 === 0) drawText(ctx, help[3] ?? "", SCREEN_W / 2, 172, WHITE, { align: "center" });
 };
