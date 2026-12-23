@@ -3,7 +3,8 @@
 use serde::Serialize;
 
 use crate::day::{self, Cents, Choice, Day, Fact, Spot, Stage, Verdict};
-use crate::model::{Activity, Explore, Phase, State};
+use crate::home::Setting;
+use crate::model::{Activity, Explore, Motion, Phase, State};
 use crate::world::{PersonId, World};
 use crate::{script, social};
 
@@ -12,6 +13,8 @@ use crate::{script, social};
 #[serde(tag = "kind")]
 pub enum Prompt {
     Nothing,
+    /// Lying in bed: get up.
+    GetUp,
     Talk {
         person: PersonId,
     },
@@ -35,6 +38,8 @@ pub struct View<'a> {
     pub speech: Option<&'a str>,
     /// The day's errands, in words; `None` on the title card.
     pub day: Option<DayView>,
+    /// Out in the town, or in a room of the home: the camera and the light follow.
+    pub setting: Setting,
 }
 
 /// The first day as the HUD shows it. All the text comes from [`script`].
@@ -87,12 +92,14 @@ pub fn view<'a>(world: &'a World, state: &'a State) -> View<'a> {
             prompt: Prompt::Nothing,
             speech: None,
             day: None,
+            setting: Setting::Outdoors,
         },
         Phase::Exploring(explore) => View {
             phase: &state.phase,
             prompt: prompt(world, explore),
             speech: speech(world, explore),
             day: Some(day_view(explore)),
+            setting: world.setting(explore.player.pos),
         },
     }
 }
@@ -101,6 +108,7 @@ fn prompt(world: &World, explore: &Explore) -> Prompt {
     match explore.activity {
         Activity::Talking { person, .. } => Prompt::Continue { person },
         Activity::Choosing { .. } => Prompt::Choose,
+        Activity::Roaming if matches!(explore.player.motion, Motion::Lying { .. }) => Prompt::GetUp,
         Activity::Roaming => social::talk_target(world, &explore.player)
             .map(|person| Prompt::Talk { person })
             .or_else(|| {

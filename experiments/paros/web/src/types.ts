@@ -10,7 +10,12 @@ export type Gait = "Idle" | "Walk" | "Run" | "Sprint";
 export type Pace = "Walk" | "Run" | "Sprint";
 export type Familiarity = "Stranger" | "Acquainted" | "Friend";
 
+/** A change of heading (radians) made during a scripted move. */
+export type Turn = { readonly from: number; readonly to: number };
+
 export type Motion =
+  | { readonly kind: "Lying"; readonly beside: Vec3; readonly look: number }
+  | { readonly kind: "GettingUp"; readonly from: Vec3; readonly to: Vec3; readonly turn: Turn; readonly t: number }
   | { readonly kind: "Grounded"; readonly gait: Gait }
   | { readonly kind: "Airborne"; readonly velZ: number }
   | { readonly kind: "Climbing"; readonly normal: Vec2; readonly top: number }
@@ -73,6 +78,7 @@ export type Phase = { readonly kind: "Title" } | ({ readonly kind: "Exploring" }
 
 export type Prompt =
   | { readonly kind: "Nothing" }
+  | { readonly kind: "GetUp" }
   | { readonly kind: "Talk"; readonly person: number }
   | { readonly kind: "Continue"; readonly person: number }
   | { readonly kind: "Use"; readonly spot: Spot; readonly name: string }
@@ -96,12 +102,27 @@ export type DayView = {
   readonly summary?: Summary | null;
 };
 
+/** Mirrors core's `Room` (crates/core/src/home.rs). */
+export type Room =
+  | "Bedroom"
+  | "SecondBedroom"
+  | "Corridor"
+  | "Bathroom"
+  | "Kitchen"
+  | "LivingRoom"
+  | "EntranceHall"
+  | "Stairwell";
+
+/** Out in the town, or in a room of the home. */
+export type Setting = { readonly kind: "Outdoors" } | { readonly kind: "Indoors"; readonly room: Room };
+
 export type View = {
   readonly phase: Phase;
   readonly prompt: Prompt;
   /** The line being said, while talking. */
   readonly speech?: string | null;
   readonly day?: DayView | null;
+  readonly setting: Setting;
 };
 
 export type GameEvent =
@@ -112,13 +133,14 @@ export type GameEvent =
   | { readonly kind: "Interact" }
   | { readonly kind: "Choose"; readonly index: number }
   | { readonly kind: "Start" }
-  | { readonly kind: "Teleport"; readonly x: number; readonly y: number };
+  | { readonly kind: "Teleport"; readonly x: number; readonly y: number; readonly below?: number };
 
 export type Effect =
   | { readonly kind: "Started" }
   | { readonly kind: "Jumped" }
   | { readonly kind: "Landed"; readonly speed: number }
   | { readonly kind: "StartedClimbing" }
+  | { readonly kind: "GotUp" }
   | { readonly kind: "Splashed" }
   | { readonly kind: "Discovered"; readonly place: number }
   | { readonly kind: "ConversationStarted"; readonly person: number }
@@ -369,6 +391,14 @@ export type Landmark = { readonly kind: TreeKind; readonly pos: Vec2; readonly s
 export type Neighbourhood = {
   readonly kiosk: { readonly pos: Vec2; readonly facing: number };
   readonly people: readonly Person[];
+};
+
+/** `home.json`, as far as the client reads it (the core reads the rest): the house's own frame,
+ * the apartment's floor height, the bed the game begins in. Mirrors core's `Home`. */
+export type HomePlan = {
+  readonly frame: { readonly origin: Vec2; readonly x: Vec2; readonly y: Vec2 };
+  readonly floor: number;
+  readonly bed: { readonly lie: Vec3; readonly look: number };
 };
 
 export type BaseData = {

@@ -7,10 +7,13 @@
 use glam::{Vec2, Vec3, Vec3Swizzles};
 
 use crate::geom::{self, Contact};
-use crate::model::{Effect, Gait, Intent, Motion, Pace, Player};
+use crate::home::Setting;
+use crate::model::{Effect, Gait, Intent, Motion, Pace, Player, Turn};
 use crate::world::{Ground, SEA_LEVEL, World};
 
 pub const RADIUS: f32 = 0.32;
+/// Room for the head: lintels, ceilings and balconies lower than this over the feet are walked into.
+pub const HEIGHT: f32 = 1.75;
 /// Kerbs, steps and low thresholds are walked over without climbing.
 pub const STEP_UP: f32 = 0.55;
 pub const WALK_SPEED: f32 = 1.6;
@@ -41,6 +44,8 @@ const LEAP_DROP: f32 = 1.0;
 /// Where a mantle onto a thin wall puts the body's centre: this far behind the wall's face.
 const MANTLE_ON_WALL: f32 = 0.15;
 const PERSON_RADIUS: f32 = 0.35;
+/// Seconds from lying in bed to standing beside it.
+const GET_UP: f32 = 2.2;
 /// Steepest downhill slope (rise over run) walked without leaving the ground.
 const GROUND_SNAP_SLOPE: f32 = 0.8;
 
@@ -60,17 +65,87 @@ struct Hit {
 
 /// Advance the body by `dt` under the given intent.
 pub fn step(world: &World, player: Player, intent: Intent, dt: f32) -> (Player, Vec<Effect>) {
+    let setting = world.setting(player.pos);
     let intent = Intent {
         dir: intent.dir.clamp_length_max(1.0),
-        ..intent
+        pace: pace_in(setting, intent.pace),
     };
     match player.motion {
+        Motion::Lying { .. } if intent.dir.length() > 0.5 => (get_up(player), vec![]),
+        Motion::Lying { .. } => (player, vec![]),
+        Motion::GettingUp { from, to, turn, t } => getting_up(player, from, to, turn, t, dt),
         Motion::Grounded { .. } => grounded(world, player, intent, dt),
         Motion::Airborne { vel_z } => airborne(world, player, vel_z, intent, dt),
         Motion::Climbing { normal, top } => climbing(world, player, normal, top, intent, dt),
         Motion::Mantling { from, to, t } => (mantling(player, from, to, t, dt), vec![]),
         Motion::Swimming => swimming(world, player, intent, dt),
     }
+}
+
+/// Nobody free-runs between the kitchen and the sofa: indoors a jog is a walk, and a sprint a jog.
+const fn pace_in(setting: Setting, pace: Pace) -> Pace {
+    match (setting, pace) {
+        (Setting::Outdoors, pace) => pace,
+        (Setting::Indoors { .. }, Pace::Walk | Pace::Run) => Pace::Walk,
+        (Setting::Indoors { .. }, Pace::Sprint) => Pace::Run,
+    }
+}
+
+/// Start getting out of bed (nothing happens to someone who is up).
+pub fn get_up(player: Player) -> Player {
+    match player.motion {
+        Motion::Lying { beside, look } => Player {
+            motion: Motion::GettingUp {
+                from: player.pos,
+                to: beside,
+                turn: Turn {
+                    from: player.heading,
+                    to: player.heading + angle_between(player.heading, look),
+                },
+                t: 0.0,
+            },
+            ..player
+        },
+        Motion::GettingUp { .. }
+        | Motion::Grounded { .. }
+        | Motion::Airborne { .. }
+        | Motion::Climbing { .. }
+        | Motion::Mantling { .. }
+        | Motion::Swimming => player,
+    }
+}
+
+fn getting_up(
+    p: Player,
+    from: Vec3,
+    to: Vec3,
+    turn: Turn,
+    t: f32,
+    dt: f32,
+) -> (Player, Vec<Effect>) {
+    let t = t + dt / GET_UP;
+    if t >= 1.0 {
+        return (
+            Player {
+                pos: to,
+                vel: Vec2::ZERO,
+                heading: turn.to,
+                motion: Motion::Grounded { gait: Gait::Idle },
+            },
+            vec![Effect::GotUp],
+        );
+    }
+    // Sit up first, then swing round to the edge of the bed, then stand.
+    let swing = smoothstep(((t - 0.25) / 0.4).clamp(0.0, 1.0));
+    (
+        Player {
+            pos: from.lerp(to, swing),
+            heading: turn.from + (turn.to - turn.from) * swing,
+            motion: Motion::GettingUp { from, to, turn, t },
+            ..p
+        },
+        vec![],
+    )
 }
 
 /// Jump from the ground, or kick off a wall.
@@ -101,7 +176,11 @@ pub fn jump(player: Player, intent: Intent) -> (Player, Vec<Effect>) {
             },
             vec![Effect::Jumped],
         ),
-        Motion::Airborne { .. } | Motion::Mantling { .. } | Motion::Swimming => (player, vec![]),
+        Motion::Lying { .. } => (get_up(player), vec![]),
+        Motion::GettingUp { .. }
+        | Motion::Airborne { .. }
+        | Motion::Mantling { .. }
+        | Motion::Swimming => (player, vec![]),
     }
 }
 
@@ -113,7 +192,9 @@ pub fn drop(player: Player) -> Player {
             motion: Motion::Airborne { vel_z: 0.0 },
             ..player
         },
-        Motion::Grounded { .. }
+        Motion::Lying { .. }
+        | Motion::GettingUp { .. }
+        | Motion::Grounded { .. }
         | Motion::Airborne { .. }
         | Motion::Mantling { .. }
         | Motion::Swimming => player,
@@ -144,7 +225,11 @@ fn grounded(world: &World, p: Player, intent: Intent, dt: f32) -> (Player, Vec<E
     let z = p.pos.z;
     let (xy, hit) = collide(world, p.pos.xy() + vel * dt, z + STEP_UP, z);
     let into_wall = |h: &Hit| intent.dir.dot(-h.contact.normal) > 0.5;
-    let wall_move = hit.filter(into_wall).and_then(|h| {
+    let climbs = match world.setting(p.pos) {
+        Setting::Outdoors => hit.filter(into_wall),
+        Setting::Indoors { .. } => None,
+    };
+    let wall_move = climbs.and_then(|h| {
         let rise = h.top - z;
         match intent.pace {
             Pace::Run | Pace::Sprint if rise <= VAULT_HEIGHT => mantle_onto(world, p.pos, h),
@@ -210,7 +295,9 @@ fn airborne(
     let vel = approach(p.vel, control, AIR_ACCEL * dt);
     let z = p.pos.z;
     let (xy, hit) = collide(world, p.pos.xy() + vel * dt, z, z);
+    let outdoors = world.setting(p.pos) == Setting::Outdoors;
     let grab = hit
+        .filter(|_| outdoors)
         .filter(|h| intent.dir.dot(-h.contact.normal) > 0.3)
         .filter(|h| h.top - z <= LEDGE_REACH && h.top > z);
     if let Some(h) = grab {
@@ -227,8 +314,12 @@ fn airborne(
         );
     }
     let vel = hit.map_or(vel, |h| slide(vel, h.contact.normal));
-    let vel_z = vel_z - GRAVITY * dt;
-    let new_z = z + vel_z * dt;
+    let falling = vel_z - GRAVITY * dt;
+    // The head meets a ceiling: no higher, and down from there.
+    let (vel_z, new_z) = match world.ceiling_over(xy, z + 0.5 * HEIGHT) {
+        Some(c) if falling > 0.0 && z + falling * dt + HEIGHT > c => (0.0, z.min(c - HEIGHT)),
+        Some(_) | None => (falling, z + falling * dt),
+    };
     match surface(world, xy, z + 0.05) {
         Surface::Floor(f) if new_z <= f => (
             Player {
@@ -273,7 +364,11 @@ fn climbing(
     let tangent = normal.perp();
     let up = intent.dir.dot(-normal);
     let side = intent.dir.dot(tangent);
-    let z = (p.pos.z + up * CLIMB_SPEED * dt).min(top);
+    // Up to the top, or to where a balcony stops the head.
+    let ceiling = world
+        .ceiling_over(p.pos.xy(), p.pos.z + 0.5 * HEIGHT)
+        .map_or(f32::INFINITY, |c| (c - HEIGHT).max(p.pos.z));
+    let z = (p.pos.z + up * CLIMB_SPEED * dt).min(top).min(ceiling);
     let floor = floor_height(surface(world, p.pos.xy(), p.pos.z + 0.05));
     if up < 0.0 && z <= floor {
         return (
@@ -411,6 +506,9 @@ fn mantle_onto(world: &World, from: Vec3, h: Hit) -> Option<(Motion, Vec<Effect>
         world
             .roof_under(target, h.top + 0.01)
             .is_some_and(|roof| (roof - h.top).abs() < 0.05)
+            && world
+                .ceiling_over(target, h.top)
+                .is_none_or(|c| c >= h.top + HEIGHT)
     };
     [RADIUS + 0.45, RADIUS + MANTLE_ON_WALL]
         .into_iter()
@@ -428,14 +526,16 @@ fn mantle_onto(world: &World, from: Vec3, h: Hit) -> Option<(Motion, Vec<Effect>
         })
 }
 
-/// Move to `want`, pushed out of every building or vehicle taller than `solid_above`, every person and tree
+/// Move to `want`, pushed out of everything solid that is taller than `solid_above` and hangs lower
+/// than the head (walls, vehicles, lintels), every person and tree
 /// trunk (when low enough to meet them) and the map edge. Returns the first wall hit.
 fn collide(world: &World, want: Vec2, solid_above: f32, feet: f32) -> (Vec2, Option<Hit>) {
-    let resolve =
-        |(p, hit): (Vec2, Option<Hit>)| {
-            let (p, hit) = world.solids_near(p).filter(|s| s.top > solid_above).fold(
-                (p, hit),
-                |(p, hit), s| match geom::push_out(s.footprint, p, RADIUS) {
+    let resolve = |(p, hit): (Vec2, Option<Hit>)| {
+        let (p, hit) = world
+            .solids_near(p)
+            .filter(|s| s.top > solid_above && s.bottom < feet + HEIGHT)
+            .fold((p, hit), |(p, hit), s| {
+                match geom::push_out(s.footprint, p, RADIUS) {
                     Some(contact) => (
                         p + contact.push,
                         hit.or(Some(Hit {
@@ -444,23 +544,23 @@ fn collide(world: &World, want: Vec2, solid_above: f32, feet: f32) -> (Vec2, Opt
                         })),
                     ),
                     None => (p, hit),
-                },
-            );
-            let ground = world.land_height(p);
-            let p = if feet < ground + 1.0 {
-                world
-                    .people
-                    .iter()
-                    .fold(p, |p, person| push_off_circle(p, person.pos, PERSON_RADIUS))
-            } else {
-                p
-            };
-            let p = world
-                .trees_near(p)
-                .filter(|t| feet < ground + t.trunk_height())
-                .fold(p, |p, t| push_off_circle(p, t.pos, t.trunk));
-            (p.clamp(world.min, world.max), hit)
+                }
+            });
+        let ground = world.land_height(p);
+        let p = if feet < ground + 1.0 {
+            world
+                .people
+                .iter()
+                .fold(p, |p, person| push_off_circle(p, person.pos, PERSON_RADIUS))
+        } else {
+            p
         };
+        let p = world
+            .trees_near(p)
+            .filter(|t| feet < ground + t.trunk_height())
+            .fold(p, |p, t| push_off_circle(p, t.pos, t.trunk));
+        (p.clamp(world.min, world.max), hit)
+    };
     // Two passes settle corners where two walls meet.
     resolve(resolve((want, None)))
 }
@@ -480,7 +580,7 @@ fn probe_wall(world: &World, p: Vec2, z: f32, normal: Vec2) -> Option<Hit> {
     let reach = p - normal * 0.12;
     world
         .solids_near(reach)
-        .filter(|s| s.top > z)
+        .filter(|s| s.top > z && s.bottom < z + HEIGHT)
         .filter_map(|s| {
             geom::push_out(s.footprint, reach, RADIUS).map(|contact| Hit {
                 contact,
@@ -516,6 +616,11 @@ fn approach(v: Vec2, target: Vec2, k: f32) -> Vec2 {
     v + (target - v) * (1.0 - (-k).exp())
 }
 
+/// The shortest turn from one heading to another, in -PI..=PI.
+fn angle_between(from: f32, to: f32) -> f32 {
+    (to - from + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI
+}
+
 fn angle(v: Vec2) -> f32 {
     v.y.atan2(v.x)
 }
@@ -525,9 +630,7 @@ fn turn(heading: f32, dir: Vec2, max: f32) -> f32 {
     if dir.length_squared() < 0.01 {
         return heading;
     }
-    let target = angle(dir);
-    let diff = (target - heading + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU)
-        - std::f32::consts::PI;
+    let diff = angle_between(heading, angle(dir));
     heading + diff.clamp(-max, max)
 }
 

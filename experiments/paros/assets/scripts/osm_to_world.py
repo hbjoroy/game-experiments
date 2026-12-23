@@ -42,6 +42,8 @@ from pathlib import Path
 from shapely.geometry import LineString, MultiLineString, MultiPoint, Point, Polygon, box
 from shapely.ops import linemerge, nearest_points, polygonize, substring, unary_union, voronoi_diagram
 
+import home_interior
+
 HERE = Path(__file__).resolve().parent
 ASSETS = HERE.parent
 
@@ -2718,9 +2720,14 @@ def survey_details(surveys: list, buildings: list, elev: dict) -> list:
         ]
         # The terrace finishes: the bare side of the split line and the tiled rest.
         su = d["terrace"]["split_u"]
+        interior = home_interior.read_source()
+        frame = home_interior.frame_of(fp)
+        head = next(f["rect"] for f in interior["fills"] if f["z"][1] == interior["heights"]["stair_head"])
+        stair_head = Polygon([home_interior.to_world(frame, x, y) for x, y in ((head[0], head[1]), (head[2], head[1]), (head[2], head[3] + 1.0), (head[0], head[3] + 1.0))])
         far = 100.0
         bare_half = Polygon([xy(su - far, -far), xy(su, -far), xy(su, far), xy(su - far, far)])
-        inner = poly.buffer(-par["thickness"], join_style="mitre")
+        # the stair head (home-interior.json) stands on neither, and is open to the stairs below
+        inner = poly.buffer(-par["thickness"], join_style="mitre").difference(stair_head)
 
         def ring(g):
             g = max(parts(g, 0.5), key=lambda q: q.area) if g.geom_type != "Polygon" else g
@@ -2868,6 +2875,7 @@ def survey_details(surveys: list, buildings: list, elev: dict) -> list:
                     "awning": bl.get("awning"),
                     "blind": bl.get("blind"),
                     "door": door_offset(bl),
+                    "open": bl.get("open", False),
                 }
                 for bl in f["balconies"]
             ],
@@ -2878,6 +2886,7 @@ def survey_details(surveys: list, buildings: list, elev: dict) -> list:
                 "rafters": [[[*a, lean_z(a)], [*c, lean_z(c)]] for a, c in rafters],
             },
             "plain": plain,
+            "cuts": home_interior.facade_cuts(interior, fp, round(street, 2)),
             "downpipes": [on_wall({"at": q, "on": "Side"}) for q in f["downpipes"]],
             "items": [
                 {"kind": it["kind"], "pos": xy(*it["at"]), "z": item_z(it), "turn": round(face("+u") + it.get("turn", 0.0), 4), **({"height": it["height"]} if "height" in it else {}), **({"size": it["size"]} if "size" in it else {})}

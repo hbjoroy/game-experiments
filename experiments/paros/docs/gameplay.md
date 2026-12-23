@@ -175,7 +175,7 @@ playthrough, with the new unnamed place as the natural home for uncertainty.
 
 One day inside the circle, playable from start to terrace.
 
-**Morning.** You wake at home with €40 and no drinking water. Two ways to solve it:
+**Morning.** You wake in your own bed (`docs/home.md`) with €40 and no drinking water. Two ways to solve it:
 
 - *The tourist way*: Giorgos at the mini-market sells a six-pack for €4.50.
 - *The local way*: Kyria Katerina, the neighbour, tells you about the water machine on the sea road. Take the

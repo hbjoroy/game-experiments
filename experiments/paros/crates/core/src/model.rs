@@ -56,6 +56,18 @@ pub struct Player {
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all_fields = "camelCase")]
 pub enum Motion {
+    /// In bed, where the game begins. Any wish to move gets you up.
+    Lying {
+        beside: Vec3,
+        look: f32,
+    },
+    /// Sitting up, swinging the legs out and standing: a short scripted move.
+    GettingUp {
+        from: Vec3,
+        to: Vec3,
+        turn: Turn,
+        t: f32,
+    },
     /// Feet on a street, quay or roof.
     Grounded {
         gait: Gait,
@@ -76,6 +88,13 @@ pub enum Motion {
         t: f32,
     },
     Swimming,
+}
+
+/// A change of heading (radians) made during a scripted move.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct Turn {
+    pub from: f32,
+    pub to: f32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -159,7 +178,7 @@ pub enum Event {
     Jump,
     /// Let go of a wall.
     Drop,
-    /// Talk / continue a conversation / use the spot you stand at.
+    /// Get up / talk / continue a conversation / use the spot you stand at.
     Interact,
     /// Pick one of the choices on offer, counted from 0.
     Choose {
@@ -172,6 +191,10 @@ pub enum Event {
     Teleport {
         x: f32,
         y: f32,
+        /// Land on the highest floor no higher than this, metres above the sea: how to get into
+        /// a room. Without it, on the roof.
+        #[serde(default)]
+        below: Option<f32>,
     },
 }
 
@@ -185,6 +208,8 @@ pub enum Effect {
         speed: f32,
     },
     StartedClimbing,
+    /// Up and out of bed: the day begins.
+    GotUp,
     Splashed,
     Discovered {
         place: PlaceId,

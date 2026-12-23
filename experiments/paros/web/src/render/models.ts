@@ -11,6 +11,7 @@ import propsUrl from "../../../assets/export/models/props.glb?url";
 import treesUrl from "../../../assets/export/models/trees.glb?url";
 import vehiclesUrl from "../../../assets/export/models/vehicles.glb?url";
 import boatsUrl from "../../../assets/export/models/boats.glb?url";
+import homeUrl from "../../../assets/export/models/home.glb?url";
 import type { BoatKind, Tree } from "../types";
 
 /** A model's meshes by material name (glTF splits a mesh into one primitive per material). */
@@ -30,6 +31,10 @@ export type Models = {
    * Antifoul, Deck, Cabin, Glass, Trim, Wood, Canvas, Tube; and the Cradle (part Steel, Wood) a
    * hauled-out boat stands on. */
   readonly boats: Readonly<Record<BoatKind | "Cradle", Parts>>;
+  /** The inside of the home (blender_home.py), in world coordinates: parts Wall, Matte, Satin,
+   * Door, Terrazzo, FloorTile, Cloth, Metal, Glass; and the bed clothes over the sleeping player
+   * (part Cloth). */
+  readonly home: { readonly rooms: Parts; readonly cover: Parts };
 };
 
 export type VehicleModel = "Hatchback" | "Saloon" | "Van" | "Scooter";
@@ -58,12 +63,14 @@ const placed = (geometry: THREE.BufferGeometry, matrix: THREE.Matrix4): THREE.Bu
 };
 
 /** Geometries of the named node's primitives, in the node's own frame. */
-const parts = (root: THREE.Object3D, name: string): Parts => {
+export const parts = (root: THREE.Object3D, name: string): Parts => {
   const node = root.getObjectByName(name);
   if (!node) throw new Error(`no ${name} in the models`);
   node.updateMatrixWorld(true);
   return new Map(meshesOf(node).map((m) => [materialName(m), placed(m.geometry, m.matrixWorld)] as const));
 };
+
+export const homeParts = (scene: THREE.Object3D): Models["home"] => ({ rooms: parts(scene, "home"), cover: parts(scene, "cover") });
 
 /** Texture coordinates for a house body, 3 m to a tile: roofs are mapped from above, walls along
  * whichever horizontal axis they face across. Computed here rather than shipped in the .glb, which
@@ -100,11 +107,12 @@ export const parseBodies = async (glb: ArrayBuffer): Promise<Parts> => bodies((a
 /** `far` is the content of far.glb, fetched from the world server with the rest of the base
  * (a promise, so the bundled models load meanwhile). */
 export const loadModels = async (far: Promise<ArrayBuffer>): Promise<Models> => {
-  const [props, trees, vehicles, boats, town] = await Promise.all([
+  const [props, trees, vehicles, boats, home, town] = await Promise.all([
     loader.loadAsync(propsUrl),
     loader.loadAsync(treesUrl),
     loader.loadAsync(vehiclesUrl),
     loader.loadAsync(boatsUrl),
+    loader.loadAsync(homeUrl),
     far.then((b) => loader.parseAsync(b, "")),
   ]);
   const variants = (kind: Tree["kind"], count = VARIANTS): Parts[] => Array.from({ length: count }, (_, v) => parts(trees.scene, `${kind}${v}`));
@@ -139,5 +147,6 @@ export const loadModels = async (far: Promise<ArrayBuffer>): Promise<Models> => 
       Cruiser: parts(boats.scene, "Cruiser"),
       Cradle: parts(boats.scene, "Cradle"),
     },
+    home: homeParts(home.scene),
   };
 };
