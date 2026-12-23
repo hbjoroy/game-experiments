@@ -1,5 +1,6 @@
 import init, { Game } from "./wasm/game";
 import { audio } from "./audio";
+import { fullscreen, needsHomeScreen } from "./fullscreen";
 import { buzz } from "./haptics";
 import { createView } from "./scene";
 import { input } from "./input";
@@ -21,7 +22,7 @@ const instructions = (pad: boolean) =>
   `<p><b class="cyan">Follow the rail</b> with ${pad ? "the D-pad or left stick" : compact.matches ? "your thumb anywhere. The pad follows it" : "arrows or WASD"}. ${pad ? "Press A" : compact.matches ? "Tap Weld" : "Press Space"} once, then steer into the grid. Return to a lit rail to seal the side without the <b class="red">pink storm</b>.</p>
 <p><b class="amber">Guard the wire.</b> Crossing it or touching plasma costs a life. Reverse to reel it in. Trap small sparks for a bonus.</p>
 <p><b class="red">Outrun the mine.</b> It follows the rail after 12 seconds or your open wire after 4. Finish a weld to shake it off.</p>
-<p><b class="cyan">${!pad && compact.matches ? "Tap Pulse" : "Press X"}</b> to slow plasma for three seconds. Its arms fan out and grow on every deck. Gold cells restore Pulse. ${pad ? "Press B to pause or go back." : "Reach the target on all five decks."}</p>`;
+<p><b class="cyan">${!pad && compact.matches ? "Tap Pulse" : "Press X"}</b> to slow plasma for three seconds. Its arms fan out and grow on every deck. Gold cells restore Pulse. ${pad ? "Press B to pause or go back." : "Reach the target on all five decks."}</p>${needsHomeScreen ? "\n<p><b>Full screen on iPhone:</b> tap Share, then Add to Home Screen, and open Arcweld from its icon.</p>" : ""}`;
 
 const run = async () => {
   await init();
@@ -88,15 +89,10 @@ const run = async () => {
   applyCamera();
   if (muted) sound.mute(true);
   applySound();
-  const fullscreen = async () => {
-    try {
-      if (document.fullscreenElement) await document.exitFullscreen();
-      else await document.documentElement.requestFullscreen();
-    } catch {
-      byId("full").hidden = true;
-    }
-  };
-  byId("full").hidden = !document.fullscreenEnabled;
+  const display = fullscreen(storage, (state) => {
+    byId("full").hidden = byId("expand").hidden = state === "Hidden";
+    text("expand", state === "On" ? "Exit full screen" : "Full screen");
+  });
   const message = (title: string, subtitle: string, info: string, confirm: string, other: string) => {
     text("title", title);
     text("subtitle", subtitle);
@@ -104,7 +100,7 @@ const run = async () => {
     else text("info", info);
     text("confirm", confirm);
     text("other", other);
-    byId("camera").hidden = !(help || state.phase === "Paused");
+    byId("options").hidden = !(help || state.phase === "Paused");
     modal.showModal();
   };
   const hud = () => {
@@ -307,6 +303,7 @@ const run = async () => {
       if (finale.left < scene.finale() - 0.6) finale.left = 0;
       return;
     }
+    if (state.phase === "Title") display.start();
     if (state.phase === "Playing" && state.trail.length === 0 && !state.stun) buzz(14);
     send({ kind: state.phase === "Playing" ? "Arm" : "Confirm" });
   };
@@ -325,7 +322,8 @@ const run = async () => {
     escape();
   });
   bind("sound", mute);
-  bind("full", fullscreen);
+  bind("full", display.toggle);
+  bind("expand", display.toggle);
   bind("pause", escape);
   const pulse = () => {
     sound.wake();
@@ -351,7 +349,7 @@ const run = async () => {
     camera,
     escape,
     mute,
-    fullscreen,
+    fullscreen: display.toggle,
     pulse,
     secondary: () => {
       if (modal.open) back();
