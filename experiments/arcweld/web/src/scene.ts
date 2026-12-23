@@ -47,7 +47,9 @@ export const createView = () => {
     bloom.setSize((w * ratio) / 2, (h * ratio) / 2);
     hero.resize(w, h);
     const wide = h <= 530 && w > h;
-    const top = wide ? 49 : w <= 720 ? 112 : Math.min(104, Math.max(68, h * 0.1));
+    // Full screen can put the HUD under a camera cutout. The style sheet moves it down by as much.
+    const inset = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--safe-top")) || 0;
+    const top = inset + (wide ? 49 : w <= 720 ? 112 : Math.min(104, Math.max(68, h * 0.1)));
     const bottom =
       compact.matches && !wide ? Math.max(h * 0.28, 161) : wide ? 39 : Math.min(85, Math.max(55, h * 0.08));
     board.resize(w, h, top, bottom, wide && compact.matches ? w * 0.33 : 0);

@@ -9,6 +9,9 @@
   font-weight: 500;
 }
 :root {
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
   --amber: #ffb022;
   --cyan: #64faff;
   --pad: clamp(18px, 3.15vw, 68px);
@@ -326,19 +329,19 @@ nav button:hover {
 header,
 .strip {
   position: fixed;
-  left: var(--pad);
-  right: var(--pad);
+  left: max(var(--pad), var(--safe-left));
+  right: max(var(--pad), var(--safe-right));
   display: flex;
   align-items: center;
   gap: 3vw;
 }
 header {
-  top: 0;
+  top: var(--safe-top);
   height: clamp(68px, 10vh, 104px);
   padding-right: 175px;
 }
 #play:not([hidden]) ~ nav {
-  top: calc(clamp(68px, 10vh, 104px) / 2 - 22px);
+  top: calc(var(--safe-top) + clamp(68px, 10vh, 104px) / 2 - 22px);
 }
 .strip {
   bottom: 0;
@@ -518,7 +521,7 @@ kbd {
 }
 #toast {
   position: absolute;
-  top: clamp(56px, 8.8vh, 100px);
+  top: calc(var(--safe-top) + clamp(56px, 8.8vh, 100px));
   left: 50%;
   padding: 3px 15px;
   background: #030b18e6;
@@ -577,8 +580,13 @@ h2 {
 dialog .actions {
   margin-top: 28px;
 }
-#camera {
+#options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
   margin-top: 18px;
+}
+#options button {
   padding: 0 16px;
   height: 40px;
   font-size: 13px;
@@ -651,7 +659,7 @@ dialog .actions .primary {
 }
 @media (max-width: 720px) {
   #toast {
-    top: 99px;
+    top: calc(var(--safe-top) + 99px);
   }
   #level {
     min-width: unset;
@@ -662,7 +670,7 @@ dialog .actions .primary {
     justify-content: space-between;
   }
   #play:not([hidden]) ~ nav {
-    top: 16px;
+    top: calc(var(--safe-top) + 16px);
   }
   #play:not([hidden]) ~ nav #full {
     display: none;
@@ -811,7 +819,7 @@ dialog .actions .primary {
 }
 @media (max-height: 530px) and (orientation: landscape) {
   #toast {
-    top: 43px;
+    top: calc(var(--safe-top) + 43px);
     font-size: 12px;
   }
   header {
@@ -823,7 +831,7 @@ dialog .actions .primary {
     width: 32px;
   }
   #play:not([hidden]) ~ nav {
-    top: 5px;
+    top: calc(var(--safe-top) + 5px);
   }
   #play:not([hidden]) ~ nav #full {
     display: none;
