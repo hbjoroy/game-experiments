@@ -79,7 +79,11 @@
         </div>
       </div>
       <div id="stick" aria-label="Drag to steer">
-        <svg viewBox="0 0 100 100"><path d="m42 20 8-8 8 8M42 80l8 8 8-8M20 42l-8 8 8 8M80 42l8 8-8 8" /></svg
+        <svg viewBox="0 0 100 100">
+          <path class="up" d="m42 20 8-8 8 8" />
+          <path class="down" d="m42 80 8 8 8-8" />
+          <path class="left" d="m20 42-8 8 8 8" />
+          <path class="right" d="m80 42 8 8-8 8" /></svg
         ><i></i>
       </div>
       <div id="toast" role="status"></div>
@@ -102,6 +106,7 @@
       <div class="kicker"><i></i><span id="subtitle"></span></div>
       <h2 id="title"></h2>
       <div id="info"></div>
+      <button id="camera" hidden></button>
       <div class="actions">
         <button class="primary" id="confirm"></button>
         <button class="secondary" id="other"></button>

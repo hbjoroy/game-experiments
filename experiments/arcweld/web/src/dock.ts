@@ -216,7 +216,7 @@ export const dock = () => {
     sky.repeat.set(Math.min(1, a / 2), Math.min(1, 2 / a));
     sky.offset.set((1 - sky.repeat.x) * 0.64, (1 - sky.repeat.y) * 0.52);
   };
-  const render = (renderer: T.WebGLRenderer, t: number) => {
+  const render = (draw: (scene: T.Scene, camera: T.Camera) => void, t: number) => {
     camera.position.set(Math.sin(t * 0.29) * 0.31, 2.52 + 0.066 * Math.cos(t * 0.47), 7.65);
     camera.lookAt(0, 1.595, 0);
     sparks.forEach(([r, a, b, d], i) => {
@@ -237,7 +237,7 @@ export const dock = () => {
     });
     dots.instanceMatrix.needsUpdate = true;
     flecks.instanceMatrix.needsUpdate = true;
-    renderer.render(scene, camera);
+    draw(scene, camera);
   };
   return { rig, render, resize };
 };

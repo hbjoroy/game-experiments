@@ -43,10 +43,15 @@ export const audio = () => {
         break;
       case "Weld":
         chord(e.cores ? [440, 660, 880, 1320] : [330, 495, 660]);
+        // A deep hit, then a run of clicks as the plates turn over.
+        tone(128, 0.55, 0.2, "sine", 0, 34);
+        for (let i = 0; i < Math.min(12, 3 + e.points / 160); i++)
+          tone(1500 + i * 130, 0.03, 0.016, "square", 0.05 + i * 0.043, 700);
         break;
       case "Damage":
       case "MineHit":
         tone(171, 0.47, 0.14, "sawtooth", 0, 33);
+        tone(92, 0.7, 0.2, "sine", 0, 27);
         break;
       case "Pulse":
         tone(870, 0.61, 0.126, "sine", 0, 67);
