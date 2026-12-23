@@ -25,6 +25,8 @@ export type Hud = {
   readonly toggleJournal: () => void;
   /** Close the terrace card if it is up; whether there was one to close. */
   readonly dismiss: () => boolean;
+  /** Put the shared leaderboard on the title card, and what became of the day on the terrace card. */
+  readonly scores: (board: HTMLElement, result: HTMLElement) => void;
 };
 
 const euros = (cents: number): string => `€${(cents / 100).toFixed(2)}`;
@@ -158,6 +160,7 @@ export const createHud = (root: HTMLElement, world: BaseData, buildings: CanvasI
   let choicesKey = "";
   // The terrace card comes up once when the day ends; after that it lives in the journal.
   let terraceShown = false;
+  let dayResult: HTMLElement | null = null;
   let unannounced: readonly Fact[] = [];
 
   const dismiss = (): boolean => {
@@ -201,6 +204,7 @@ export const createHud = (root: HTMLElement, world: BaseData, buildings: CanvasI
     if (day.summary && !terraceShown) {
       terraceShown = true;
       terrace.innerHTML = `<h2>Evening on the terrace</h2>${summaryHtml(day.summary)}<p class="tomorrow">Tomorrow you will know a little more. The town is still yours to wander tonight.</p><button type="button">Good night</button>`;
+      if (dayResult) terrace.querySelector("button")?.before(dayResult);
       terrace.classList.add("open");
     }
   };
@@ -402,6 +406,10 @@ export const createHud = (root: HTMLElement, world: BaseData, buildings: CanvasI
     render,
     effect,
     dismiss,
+    scores: (board, result) => {
+      el("div", "scores", title).append(board);
+      dayResult = result;
+    },
     toggleJournal: () => {
       journalOpen = !journalOpen;
       journal.classList.toggle("open", journalOpen);

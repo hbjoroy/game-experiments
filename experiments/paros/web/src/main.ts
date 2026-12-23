@@ -2,6 +2,7 @@
 
 import * as THREE from "three";
 import { createCameraRig, type Shot } from "./camera";
+import { connectGames, type Games } from "./games";
 import { createHud } from "./hud";
 import { createInput } from "./input";
 import type { Pose } from "./render/character";
@@ -233,6 +234,17 @@ const main = async (): Promise<void> => {
   }
   const input = createInput(window, renderer.domElement);
 
+  // The shared leaderboard ranks the day: stars first, then the money left. A day that starts
+  // somewhere else than at home (`?at=`) is for development and does not count.
+  let games: Games | undefined;
+  let day: "Idle" | "Running" | "Over" = "Idle";
+  void connectGames("paros").then((connected) => {
+    if (!connected || teleport) return;
+    games = connected;
+    hud.scores(games.board(), games.result());
+    if (day === "Running") games.started();
+  });
+
   const send = (event: GameEvent): readonly Effect[] => {
     const effects = game.send(event) as Effect[];
     const started = effects.some((e) => e.kind === "Started");
@@ -248,11 +260,16 @@ const main = async (): Promise<void> => {
       env.light("Evening");
       home.light("Evening");
     }
+    if (e.kind === "Started") {
+      day = "Running";
+      games?.started();
+    }
     hud.effect(e);
   };
   const choose = (index: number): void => send({ kind: "Choose", index }).forEach(effect);
   input.onChoose(choose);
   input.onAction((action) => {
+    if (games?.busy()) return;
     switch (action) {
       case "Journal":
         hud.toggleJournal();
@@ -331,6 +348,10 @@ const main = async (): Promise<void> => {
     streaming.animate(clock);
     env.animate(clock);
     hud.render(view, yaw, game.ready());
+    if (day === "Running" && view.day?.summary) {
+      day = "Over";
+      games?.finished(view.day.summary.stars * 10_000 + view.day.purse);
+    }
     input.context(view);
     post.render();
     if (stats) {
