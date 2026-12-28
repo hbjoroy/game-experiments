@@ -31,14 +31,18 @@ never touched again) and the single Cloudflare route above.
    ```json
    { "name": "<name>", "title": "Nice Title", "blurb": "One or two sentences.", "controls": "←/→ move · Space jump" }
    ```
-4. **Check locally**:
+4. **Installable (PWA)**: copy `web/public/sw.js` and `web/src/pwa.ts` unchanged from `experiments/air-pocket`,
+   call `registerOffline()` in `main.ts`, and add `web/public/manifest.json` (relative `id`, `start_url`, `scope`:
+   `"./"`) with `icon-192.png`, `icon-512.png`, `icon-maskable.png` (art inside the middle 80%) and `icon-180.png`
+   for iPhone, linked from `index.html` (`<link rel="manifest">`, `<link rel="apple-touch-icon">`).
+5. **Check locally**:
    ```bash
    site/build.sh portal && site/build.sh <name>     # stages site/out/<site>/
    node site/smoke.mjs                              # portal → every game, fails on errors/404s
    ```
    Look at the screenshots in `site/out/smoke/`.
-5. **Note it** in the experiment README (Decisions: "published on games.bjoroy.me").
-6. **Merge to `main`.** A few minutes later it's live. Check with
+6. **Note it** in the experiment README (Decisions: "published on games.bjoroy.me").
+7. **Merge to `main`.** A few minutes later it's live. Check with
    `node site/smoke.mjs https://games.bjoroy.me`.
 
 ## A game with its own server

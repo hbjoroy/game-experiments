@@ -134,6 +134,7 @@ To see what is reachable:
   not treat a controller press as a user gesture, so sound can stay silent until a first key or click.
 - 2026-12-23 — **Shared leaderboard** (`services/api`), loaded at run time by `web/src/games.ts` and only on
   games.bjoroy.me. Runs that start in cavern 2 or 3 are practice and are not ranked.
+- 2026-12-23 — **Installable app with offline play (PWA)**: `web/public/manifest.json` + icons, and `web/public/sw.js`, registered by `web/src/pwa.ts` in production builds only. Hashed `assets/` are cached first; everything else is network-first with a cache fallback, so a deploy shows up at once and one visit is enough to play offline. The cache is named after the worker's scope because all games share the games.bjoroy.me origin. `sw.js` and `pwa.ts` are identical copies in air-pocket, arcweld and paros: a candidate for `shared/`. Icons are drawn from the game's own miner and crystal sprites.
 
 ## Ideas / next steps
 

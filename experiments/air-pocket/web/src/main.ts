@@ -4,6 +4,7 @@ import { connectGames, type Games } from "./games";
 import { attachInput, type Toggle, type Zone } from "./input";
 import { SCREEN_H, SCREEN_W, render } from "./render";
 import type { Effect, View } from "./types";
+import { registerOffline } from "./pwa";
 
 const HI_SCORE_KEY = "air-pocket.hi-score";
 /** "on" / "off" once chosen with the TOUCH button; unset means: decide by the device. */
@@ -177,6 +178,7 @@ const main = async (): Promise<void> => {
   requestAnimationFrame(frame(performance.now()));
 };
 
+registerOffline();
 main().catch((err: unknown) => {
   console.error(err);
   document.body.textContent = "Failed to start — see console.";

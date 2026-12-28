@@ -651,6 +651,7 @@ ML Building Footprints inside the bbox, cut from the Greece file for quadkey 122
   `web/src/games.ts`, so there is no new dependency.
 - 2026-12-23 — **The title card sits above the touch layer.** The layer covered the character portraits, so taps on them
   never arrived on a phone.
+- 2026-12-23 — **Installable app with offline play (PWA)**: `web/public/manifest.json` + icons, and `web/public/sw.js`, registered by `web/src/pwa.ts` in production builds only. Hashed `assets/` are cached first; everything else is network-first with a cache fallback, so a deploy shows up at once and one visit is enough to play offline. The cache is named after the worker's scope because all games share the games.bjoroy.me origin. `sw.js` and `pwa.ts` are identical copies in air-pocket, arcweld and paros: a candidate for `shared/`. World files are cached as they stream in, so offline play covers the parts of town already visited.
 
 ## Businesses
 
