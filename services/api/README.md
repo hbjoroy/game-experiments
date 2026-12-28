@@ -65,9 +65,11 @@ Do this **before** merging to `main`. Until the Secret exists the API pod waits,
 
 From a machine where `kubectl` reaches the cluster, in the root of this repository:
 
-```bash
-services/api/deploy/setup.sh
+```powershell
+powershell -ExecutionPolicy Bypass -File services/api/deploy/setup.ps1
 ```
+
+On Linux or macOS, use `pwsh services/api/deploy/setup.ps1`.
 
 It sets up three things: the sign-in in Authentik (`deploy/authentik-blueprint.yaml`), the database and role `games`, and the
 Secret `games-api`. Passwords are made up by the script and never shown. It can be run again, for example after a change
