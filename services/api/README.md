@@ -63,15 +63,16 @@ deploy           the Authentik blueprint
 
 Do this **before** merging to `main`. Until the Secret exists the API pod waits, and games show no board.
 
-1. **Authentik**: admin → Customization → Blueprints → Create → Internal. Paste `deploy/authentik-blueprint.yaml`,
-   save, and apply. There is no client secret to copy. The blueprint uses Authentik's default implicit-consent flow,
-   invalidation flow and self-signed certificate.
-2. **Cluster**: from a machine where `kubectl` reaches the cluster, in the root of this repository. It creates the
-   database, its role and the Secret, with passwords it makes up and never shows.
+From a machine where `kubectl` reaches the cluster, in the root of this repository:
 
-   ```bash
-   services/api/deploy/setup.sh
-   ```
+```bash
+services/api/deploy/setup.sh
+```
+
+It sets up three things: the sign-in in Authentik (`deploy/authentik-blueprint.yaml`), the database and role `games`, and the
+Secret `games-api`. Passwords are made up by the script and never shown. It can be run again, for example after a change
+to the blueprint. The blueprint uses Authentik's default implicit-consent flow, invalidation flow and self-signed certificate; if
+one is missing, Authentik refuses the blueprint and nothing is changed.
 
 The tables are created at start-up. The scores are the only data that cannot be rebuilt, so include
 the `games` database in the Postgres backups. Changing `SECRET_KEY` signs everybody out within a day.

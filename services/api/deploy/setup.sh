@@ -1,13 +1,30 @@
 #!/usr/bin/env bash
-# One-time setup in the cluster: the database "games" and the Secret "games-api".
+# One-time setup of the games API: sign-in in Authentik, the database "games" and the Secret "games-api".
 #   services/api/deploy/setup.sh
 #
-# Makes up the passwords itself and never prints them. Needs kubectl with access to the cluster.
-# Stops without changing anything if the Secret already exists. Safe to run again if it failed.
+# Needs kubectl with access to the cluster, and nothing else: passwords are made up here and never
+# shown. Safe to run again: Authentik is brought in line with authentik-blueprint.yaml, and the
+# database and Secret are left alone once the Secret exists.
 set -euo pipefail
 
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+# Checks the whole blueprint first and applies it in one transaction, so it is all or nothing.
+echo "Setting up sign-in in Authentik ..."
+kubectl -n authentik exec -i deploy/authentik-worker -- ak shell -v 0 -c '
+import sys
+from authentik.blueprints.v1.importer import Importer
+importer = Importer.from_string(sys.stdin.read())
+valid, logs = importer.validate()
+if not valid or not importer.apply():
+    for log in logs:
+        print(log.log_level, log.event, log.attributes, file=sys.stderr)
+    sys.exit("Authentik refused the blueprint. Nothing was changed.")
+print("Sign-in is ready.")
+' <"$here/authentik-blueprint.yaml" 2> >(grep -v '^{' >&2) # without Authentik's own start-up log
+
 if [[ -n "$(kubectl -n games get secret games-api --ignore-not-found -o name)" ]]; then
-  echo "Secret games-api already exists in namespace games. Nothing to do."
+  echo "Secret games-api already exists in namespace games: leaving the database and Secret alone."
   exit 0
 fi
 

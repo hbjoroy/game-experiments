@@ -1,5 +1,5 @@
 # Authentik client for games.bjoroy.me: one application ("games") and its OAuth2 provider.
-# Import once: Authentik admin → Customization → Blueprints → Create → Internal, paste, save, apply.
+# Applied by setup.sh. By hand: admin → Customization → Blueprints → Create → Internal, paste, save, apply.
 # There is no secret to copy: it is a public client, and PKCE protects the sign-in.
 version: 1
 metadata:
