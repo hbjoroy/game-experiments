@@ -34,7 +34,6 @@ impl Api {
                 "DATABASE_URL" => "postgres://unused",
                 "SECRET_KEY" => "a test key that is long enough to use",
                 "OIDC_ISSUER" => "https://id.example.test/application/o/games/",
-                "OIDC_CLIENT_SECRET" => "unused",
                 "PUBLIC_URL" => SITE,
                 _ => return None,
             };

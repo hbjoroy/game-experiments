@@ -1,6 +1,6 @@
 # Authentik client for games.bjoroy.me: one application ("games") and its OAuth2 provider.
 # Import once: Authentik admin → Customization → Blueprints → Create → Internal, paste, save, apply.
-# Then copy the generated client secret from the provider "Games" into the games-api Secret.
+# There is no secret to copy: it is a public client, and PKCE protects the sign-in.
 version: 1
 metadata:
   name: Games (games.bjoroy.me)
@@ -11,7 +11,7 @@ entries:
     identifiers:
       name: Games
     attrs:
-      client_type: confidential
+      client_type: public
       client_id: games
       # No consent screen: one press on "Sign in" is enough when the player already has a session.
       authorization_flow: !Find [authentik_flows.flow, [slug, default-provider-authorization-implicit-consent]]

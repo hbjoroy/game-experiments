@@ -14,7 +14,7 @@ const urlFor = (site) => `https://${catalogue.host}/${site === "portal" ? "" : `
 /** Values only some sites need, as extra lines under `valuesObject`. */
 const extras = {
   api: `
-        # Not in git: DATABASE_URL, SECRET_KEY and OIDC_CLIENT_SECRET. See services/api/README.md.
+        # Not in git: DATABASE_URL and SECRET_KEY, made by services/api/deploy/setup.sh.
         envFromSecret: games-api
         env:
           PUBLIC_URL: https://${catalogue.host}

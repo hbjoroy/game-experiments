@@ -109,7 +109,7 @@ impl Provider {
             CoreClient::from_provider_metadata(
                 metadata,
                 ClientId::new(self.config.client_id.clone()),
-                Some(ClientSecret::new(self.config.client_secret.clone())),
+                self.config.client_secret.clone().map(ClientSecret::new),
             )
             .set_redirect_uri(self.redirect.clone()),
         );

@@ -64,27 +64,13 @@ deploy           the Authentik blueprint
 Do this **before** merging to `main`. Until the Secret exists the API pod waits, and games show no board.
 
 1. **Authentik**: admin → Customization → Blueprints → Create → Internal. Paste `deploy/authentik-blueprint.yaml`,
-   save, and apply. Then open Applications → Providers → Games and copy the client secret. The blueprint uses
-   Authentik's default implicit-consent flow, invalidation flow and self-signed certificate.
-2. **Database**: open psql on the shared Postgres, then create the role and database with a password of your own
-   (letters and digits, so it fits in a URL).
+   save, and apply. There is no client secret to copy. The blueprint uses Authentik's default implicit-consent flow,
+   invalidation flow and self-signed certificate.
+2. **Cluster**: from a machine where `kubectl` reaches the cluster, in the root of this repository. It creates the
+   database, its role and the Secret, with passwords it makes up and never shows.
 
    ```bash
-   kubectl -n database exec -it postgres-postgresql-0 -- psql -U postgres
-   ```
-
-   ```sql
-   create role games login password 'PASSWORD' connection limit 10;
-   create database games owner games;
-   ```
-
-3. **Secret**: with the same password and the client secret from step 1.
-
-   ```bash
-   kubectl -n games create secret generic games-api \
-     --from-literal=DATABASE_URL='postgres://games:PASSWORD@postgres-postgresql.database.svc.cluster.local:5432/games' \
-     --from-literal=SECRET_KEY="$(openssl rand -hex 32)" \
-     --from-literal=OIDC_CLIENT_SECRET='CLIENT_SECRET'
+   services/api/deploy/setup.sh
    ```
 
 The tables are created at start-up. The scores are the only data that cannot be rebuilt, so include
@@ -115,6 +101,9 @@ proxy `/api/` to the server on one origin, and set `PUBLIC_URL` to that origin.
   therefore load one more page.
 - 2026-12-23 — **`max_age` besides `prompt=login`** after signing out. Authentik 2026.8 honours the prompt alone only
   every other time.
+- 2026-12-28 — **A public OIDC client**, so there is no client secret to look after. PKCE protects the sign-in, and refresh
+  tokens stay encrypted on the server and change on every use. A confidential client would also make a leaked refresh token useless
+  by itself; set `OIDC_CLIENT_SECRET` and `client_type: confidential` if that is ever wanted.
 - 2026-12-23 — **Postgres**, because the cluster already runs one. `sqlx` with plain SQL and embedded migrations, no ORM.
 - 2026-12-23 — **Libraries**: `axum`, `tower-http` and `tokio` (as in paros), `sqlx`, `openidconnect` (checks ID tokens
   properly), `chacha20poly1305` and `hmac`/`sha2` from RustCrypto for tokens and tickets, `uuid`, `chrono`, `tracing`.

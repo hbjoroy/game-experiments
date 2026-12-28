@@ -7,7 +7,7 @@
 //! | `SECRET_KEY` | required | 32 or more random characters; changing it signs everybody out within a day |
 //! | `OIDC_ISSUER` | required | e.g. `https://identity.example/application/o/games/` |
 //! | `OIDC_CLIENT_ID` | `games` | |
-//! | `OIDC_CLIENT_SECRET` | required | |
+//! | `OIDC_CLIENT_SECRET` | none | only if the provider is set to a confidential client |
 //! | `PUBLIC_URL` | `https://games.bjoroy.me` | origin the browser sees, without a path |
 //! | `PORT` | `8080` | |
 //! | `WEB_DIR` | `client/dist` | the built browser client |
@@ -29,7 +29,8 @@ pub struct Config {
 pub struct Oidc {
     pub issuer: String,
     pub client_id: String,
-    pub client_secret: String,
+    /// `None` for a public client, where PKCE alone protects the sign-in.
+    pub client_secret: Option<String>,
 }
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
@@ -71,7 +72,7 @@ pub fn from_env(var: impl Fn(&str) -> Option<String>) -> Result<Config, ConfigEr
         oidc: Oidc {
             issuer: required("OIDC_ISSUER")?,
             client_id: value("OIDC_CLIENT_ID").unwrap_or_else(|| "games".to_owned()),
-            client_secret: required("OIDC_CLIENT_SECRET")?,
+            client_secret: value("OIDC_CLIENT_SECRET"),
         },
     })
 }
@@ -87,7 +88,7 @@ mod tests {
                     "SECRET_KEY" => Some(secret.to_owned()),
                     "PUBLIC_URL" => Some("http://localhost:8090/".to_owned()),
                     "PORT" => Some("9000".to_owned()),
-                    "DATABASE_URL" | "OIDC_ISSUER" | "OIDC_CLIENT_SECRET" => Some("x".to_owned()),
+                    "DATABASE_URL" | "OIDC_ISSUER" => Some("x".to_owned()),
                     _ => None,
                 })
                 .flatten()
@@ -100,18 +101,14 @@ mod tests {
         assert_eq!(config.addr.port(), 9000);
         assert_eq!(config.public_url, "http://localhost:8090");
         assert_eq!(config.oidc.client_id, "games");
+        assert_eq!(config.oidc.client_secret, None);
     }
 
     #[test]
     fn says_what_is_missing() {
         let error = |without, secret: &str| read(without, secret).err().unwrap();
         assert_eq!(error("", "short"), ConfigError::ShortSecret);
-        for key in [
-            "DATABASE_URL",
-            "OIDC_ISSUER",
-            "OIDC_CLIENT_SECRET",
-            "SECRET_KEY",
-        ] {
+        for key in ["DATABASE_URL", "OIDC_ISSUER", "SECRET_KEY"] {
             assert_eq!(error(key, &"k".repeat(32)), ConfigError::Missing(key));
         }
     }
