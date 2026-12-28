@@ -70,6 +70,13 @@ portal's proxy route, the Service and the `static-site` chart stay as they are.
   requested / 64Mi limit); a game that needs more sets `resources` in its `site/deploy/<name>.yaml`
   `valuesObject`.
 
+## The shared API
+
+`services/api` is served at `/api/`: sign-in, gamer profiles and leaderboards for every game. It ships like a
+server game (`site/build.sh api`, `Dockerfile.server`, the same chart) but is not in `games.json`. Its route is
+built into `portal/build.mjs`, and its settings come from `gitops.mjs`. It needs the Secret `games-api` in namespace
+`games`. Design, setup and how to add a leaderboard to a game: `services/api/README.md`.
+
 ## Try it locally
 
 ```bash
@@ -86,5 +93,4 @@ node site/smoke.mjs https://games.bjoroy.me          # the same check against th
 ## Server features
 
 A game that needs a backend (world data, later multiplayer) gets its own server as above: one
-process per game, games stay separate. Features shared across games (for example scoreboards) could
-still become one shared service routed at `games.bjoroy.me/api/`, with its own image and Application.
+process per game, games stay separate. Features shared across games belong in the shared API.

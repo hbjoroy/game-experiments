@@ -33,6 +33,18 @@ spec:
           ports:
             - name: http
               containerPort: 8080
+          {{- with .Values.env }}
+          env:
+            {{- range $name, $value := . }}
+            - name: {{ $name }}
+              value: {{ $value | quote }}
+            {{- end }}
+          {{- end }}
+          {{- with .Values.envFromSecret }}
+          envFrom:
+            - secretRef:
+                name: {{ . }}
+          {{- end }}
           readinessProbe:
             httpGet:
               path: /healthz
