@@ -53,7 +53,8 @@ export const createSparks = (parent: T.Object3D) => {
       }
       if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     },
-    update: (dt: number): void => {
+    /** `place`: where something at `x` is seen, for caverns that go round. */
+    update: (dt: number, place: (x: number) => number): void => {
       bits.forEach((bit, i) => {
         bit.life = Math.max(0, bit.life - dt);
         if (bit.life > 0) {
@@ -62,7 +63,7 @@ export const createSparks = (parent: T.Object3D) => {
           bit.at.addScaledVector(bit.v, dt);
         }
         const fade = Math.min(1, (bit.life / bit.span) * 1.6) * bit.size;
-        pose.position.copy(bit.at);
+        pose.position.set(place(bit.at.x), bit.at.y, bit.at.z);
         if (bit.kind === "Chunk") {
           pose.rotation.set(bit.at.x * 3, bit.at.y * 2, bit.at.z * 3);
           pose.scale.setScalar(0.17 * fade);

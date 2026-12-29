@@ -1,8 +1,9 @@
 # Air Pocket
 
 > A single-screen platformer in the spirit of *Manic Miner* (1983): grab every crystal in the
-> cavern, then reach the lift before your air runs out. Four caverns, original art and levels.
-> The third one starts as pixels and unfolds into 3D; in the fourth the camera turns as you climb.
+> cavern, then reach the lift before your air runs out. Five caverns, original art and levels.
+> The third one starts as pixels and unfolds into 3D; in the fourth the camera turns as you climb; the fifth
+> rolls itself up into a tower that you walk round.
 
 **Status:** prototype · **Targets:** web (Rust → wasm, Canvas 2D and three.js), native (macroquad)
 
@@ -26,7 +27,7 @@ a minute or two.
 
 Controls: **←/→** or **A/D** move · **Space/↑/W** jump · **↓/S** hop off the front of a catwalk (3D caverns) ·
 **Space/Enter** start ·
-**1–4** on the title screen start a practice game at that cavern · **M** sound on/off ·
+**1–5** on the title screen start a practice game at that cavern · **M** sound on/off ·
 **N** music normal/low/off · **F** fullscreen · **T** on-screen touch controls.
 A faint bar in the top-right corner (it brightens on hover) holds the same switches: TOUCH, FULLSCREEN,
 SOUND and MUSIC. With TOUCH on, a mouse can also press the on-screen buttons.
@@ -42,7 +43,7 @@ MUSIC buttons replace M/N; TOUCH turns the buttons off again. That choice and th
 
 | Mechanic | Here | Original, for reference |
 |----------|------|-------------------------|
-| Cavern | 32×16 tiles of 8 px, one screen | 32×16 cells |
+| Cavern | 32×16 tiles of 8 px, one screen (the last one is 64 wide and joined at the ends) | 32×16 cells |
 | Walk | 1 px per tick | — |
 | Jump | fixed 32-tick arc, 26 px high, no steering mid-air | fixed 18-frame arc, ~20 px |
 | Fall | 3 px/tick straight down, no steering; walk off ≤ 4 tiles safe, 5 fatal; jump down ≤ 2 tiles below take-off safe, 3 fatal | 4 px/frame, no steering; walk-off fatal after ~40 px; jump-down fatal ~24 px below take-off |
@@ -56,7 +57,7 @@ MUSIC buttons replace M/N; TOUCH turns the buttons off again. That choice and th
 | Clearing | leftover air is counted into the score, 1 point per unit | 1 point per air unit |
 | Death | cavern resets (crystals, air, crumbled floors); score kept | same |
 | Lives | 3; extra life every 10,000 points | extra life every 10,000 |
-| After cavern 4 | victory screen, then another lap with score and lives kept | game loops |
+| After cavern 5 | victory screen, then another lap with score and lives kept | game loops |
 
 ### Furnace Deep: into the screen
 
@@ -84,27 +85,42 @@ No new buttons are needed to finish: the hop is a shortcut, and levers, gates an
 The horns are the only way to the top level (three crystals, the gate and the lift). They never hurt by themselves, but they
 do throw you into a moth if one happens to be there.
 
+### Malachite Shaft: round the tower
+
+| Mechanic | How it works |
+|----------|--------------|
+| Round cavern | 64 tiles, joined at the ends: walk on in one direction and you are back where you began. Catwalks, guardians, the cart and the cord all pass the joint. The player stays in the middle of the picture and the tower turns, so left is still left. The map at the top shows all of it, unrolled |
+| Plunger and cord | walk into the box and a spark runs along the cord to five powder barrels, one after the other, up and round the tower |
+| Powder barrels | the first goes off 1.5 to 3.1 s after the push, then one every 1.6 s: on the beat of the tune, with three ticks to count each one in. The blast is that of the dynamite, about four tiles to each side, and takes guardians and the player with it. The catwalks above and below are safe |
+| Frozen crystals | five of the ten are in blocks of ice. Each block stands beside a barrel, and only a blast breaks it |
+| Ore cart | goes round the foot of the tower, always to the left. Its bell rings and its lamp shows before it comes round the corner. Touching it is deadly; jump over it |
+
+The barrels can be set off first or last: the automatic player finishes both ways.
+
 ## Structure
 
 - `crates/core` — pure rules, no platform deps
   - `model.rs` — types and tuning constants (`Phase`, `Run`, `Cavern`, `Player`, `Motion`, `Tile`, `Event`, `Effect`)
   - `level.rs` — text-map format and parser (`LevelError` for bad maps)
-  - `levels.rs` — the four caverns
+  - `levels.rs` — the five caverns
   - `physics.rs` — movement, landing, conveyors, crumbling, guardians, collisions, depth,
-    horns, the crane
-  - `devices.rs` — levers, gates, dynamite, rubble
+    horns, the crane, the joint of a round cavern
+  - `devices.rs` — levers, gates, dynamite, rubble, powder barrels
   - `rules.rs` — the phase state machine: `update(State, Event) -> (State, Vec<Effect>)`
   - `view.rs` — serialisable `View` for renderers (tile codes, sprites, HUD values)
   - `tests.rs` — behaviour tests, property tests, a reachability search over every level, and an
-    automatic player that finishes both 3D caverns under the full rules
+    automatic player that finishes the 3D caverns under the full rules
 - `crates/web` — wasm-bindgen `Game` handle (`input`, `confirm`, `warp`, `advance`, `view`)
 - `crates/native` — macroquad shell drawing the same `View` with simple shapes
 - `web/` — Vite + strict TypeScript: Canvas 2D renderer at 256×192, pixel sprites, 3×5 bitmap font,
   WebAudio beeper effects, keyboard + touch input, hi-score in `localStorage`
   - `src/deep/` — the 3D caverns, a separate download: `stage.ts` (camera, light, the unfolding, glow),
     `cave.ts` (rock and ironwork built from the tile map), `props.ts` (crystals, levers, gates, dynamite,
-    lift), `foundry.ts` (horns, crane), `actors.ts` (miner, guardians), `sparks.ts`, `look.ts` (materials, lava), `hud.ts`,
-    `guide.ts` (where to go with the dynamite, where to stand for a horn), `decor.ts` (lanterns, arches, tiles, bridge, rugs)
+    lift), `foundry.ts` (horns, crane), `powder.ts` (barrels, cord, ice), `actors.ts` (miner, guardians), `sparks.ts`, `look.ts` (materials, lava), `hud.ts`,
+    `guide.ts` (where to go with the dynamite, where to stand for a horn, which barrel is next), `decor.ts` (lanterns,
+    arches, tiles, bridge, rugs)
+  - the round cavern: `bend.ts` (rolls the strip up), `tower.ts` (its stone, catwalks and windows), `hall.ts` (what stands
+    round it), `chart.ts` (the map)
   - `src/tune.ts` — the tunes and their chords; `src/audio.ts` plays them on the beeper, `src/deep/sound.ts` with a band
   - `src/decor.ts` — the pictures behind the pixel caverns, and the borders
 
@@ -118,6 +134,7 @@ Every cavern takes after a place (`Culture` in `level.rs`), which decides its tu
 | Belt Junction | Greece | "Sti stoa" (in the gallery): a sirtaki for bouzouki that starts slow and gets faster as the air runs out | a colonnade over a moonlit bay, olive twigs, amphorae, a meander |
 | Furnace Deep | the Arab world | "Fanous" (the lantern): mode hijaz, rhythm maqsum, for oud, darbuka and strings in the modern band | brass lanterns, horseshoe arches, star tiles |
 | Brass Foundry | the Balkans | "Truba" (the trumpet): a brass band dance in 9/8, mode hijaz, for two trumpets, small horns, tuba and a big drum | an old stone bridge, a wall of giant horns, woven rugs over the railings, strings of lamps |
+| Malachite Shaft | Russia | "Malakhit" (malachite): a deep choir alone, then balalaikas in a dance in D minor, at double speed while the cord burns | green stone with copper arches and chandeliers, carved window frames, flowers painted on black wood, snow over a frozen lake |
 
 A tune is text in `src/tune.ts`: eight-bar parts, one line per bar (`"D: D4 _ F#4 A4 _ F#4"`), and the order they are
 played in. A bar of the wrong length or an unknown note stops the game from starting, so the smoke test finds it.
@@ -125,14 +142,15 @@ played in. A bar of the wrong length or an unknown note stops the game from star
 ### Adding a cavern
 
 Add a `LevelDef` to `crates/core/src/levels.rs` (legend in `level.rs`), then run `cargo test`.
-`space: Space::Flat` gives a pixel cavern, `Space::Terraced { rise, step }` a 3D one: the web client builds
-the scenery from the same map (`?quality=high` keeps the glow on slow machines, for screenshots).
+`space: Space::Flat` gives a pixel cavern, `Space::Terraced { rise, step }` a 3D one, `Space::Round { rise, step }` a tower (its map
+is twice as wide): the web client builds the scenery from the same map (`?quality=high` keeps the glow on slow
+machines, for screenshots). Keep to seven lamps per 3D cavern (see Decisions).
 `every_level_is_completable` searches every input sequence and fails if any crystal can't be reached
 **or can't be left again** (from the crystal you must be able to get back to the start without dying,
 so crystals can be collected in any order), or if the lift is unreachable. It lists every problem at
 once. It ignores guardians and treats crumbling floors as permanent, so timing still needs a play test.
 Other tests check that every gate can be reached from a lever in half the time it stays open, and that every
-rubble wall can be blasted. To print the keys the automatic player pressed in caverns 3 and 4:
+rubble wall can be blasted. To print the keys the automatic player pressed in caverns 3 to 5:
 `cargo test -p air_pocket_core played -- --nocapture`.
 To see what is reachable:
 `cargo test -p air_pocket_core reach_map -- --ignored --nocapture`.
@@ -251,10 +269,25 @@ To see what is reachable:
   player managed, people could not. It now guards the way in, below a ledge you can watch it from, and the spikes there
   are gone. New test: every crystal, lever and horn in every cavern gets a quiet stretch with room to stand beside it.
 
+- 2026-12-29 — **Cavern 5, Malachite Shaft**: the catwalks run into the screen by going round. The rules know only a
+  strip whose ends meet (`Space::Round`), so left, right and jump work as everywhere else, and one search still proves
+  that every crystal can be fetched.
+- 2026-12-29 — **Rolled up on the graphics card**: the tower is built, lit and shadowed as a flat strip, and the last step
+  of the vertex shader bends it (`bend.ts` adds that to the materials of three.js, and stops the game if a new
+  version of three.js has nothing to add it to). So the same light and models serve every cavern, and the strip can
+  be seen rolling up. Things are cut into sectors that move to the side they are nearest to.
+- 2026-12-29 — **The barrels keep time with the tune**: like the horns, both follow the cavern's tick. The first barrel
+  waits for the start of a bar, so the wait is never quite the same but the count-in always is.
+- 2026-12-29 — **Frozen crystals: five, one per barrel**: the plan had four, which left a barrel with nothing to do.
+- 2026-12-29 — **Seven lamps in every 3D cavern**: shaders depend on the number of lamps. An eighth made the browser build
+  nearly all of them again at the entrance (1.9 s instead of 0.8 s without a graphics card), so the tower does without
+  the second glow. Dead guardians go out of sight with their lamps on for the same reason.
+- 2026-12-29 — **What the graphics card drew, it can lose**: phones take graphics memory back from pages out of sight. The
+  malachite and the reflections are drawn on the card, so the cavern is built anew when it comes back.
+
 ## Ideas / next steps
 
-- Cavern 5: Russia (balalaikas, a choir) or Germany (Ruhr mine, machines); catwalks that run into the screen;
-  several charges with chain reactions; gates on different timers.
+- Cavern 6: Germany (Ruhr mine, machines); gates on different timers; a cart to ride.
 
 - Sound and decoration in the native shell (`macroquad::audio`).
 - More tile types: keys that move, a light-beam that drains air.

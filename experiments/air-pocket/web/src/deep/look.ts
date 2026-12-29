@@ -139,21 +139,70 @@ const glowMap = () =>
     c.fillRect(0, 0, 128, 128);
   });
 
-/** What polished metal reflects: a hot floor, dark walls and a few cold work lamps. */
-const surroundings = (renderer: T.WebGLRenderer): T.Texture => {
+/** Banded green stone, the same on its left as on its right edge. Drawn by the graphics card, because there is a
+ *  lot of it. */
+const malachiteMap = (renderer: T.WebGLRenderer): T.Texture => {
+  const size = 1024;
+  const target = new T.WebGLRenderTarget(size, size, { colorSpace: T.SRGBColorSpace, generateMipmaps: true, minFilter: T.LinearMipmapLinearFilter, wrapS: T.RepeatWrapping, wrapT: T.RepeatWrapping, anisotropy: 8, depthBuffer: false });
+  const r = random(8);
+  const eyes = [...Array(11)].map(() => new T.Vector3(r(), r(), 0.6 + r() * 0.8));
+  const material = new T.ShaderMaterial({
+    uniforms: { eyes: { value: eyes } },
+    vertexShader: "varying vec2 at; void main() { at = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }",
+    fragmentShader: `uniform vec3 eyes[11]; varying vec2 at;
+      float hash(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
+      float noise(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); vec2 o = vec2(0, 1);
+        return mix(mix(mix(hash(i), hash(i + o.yxx), f.x), mix(hash(i + o.xyx), hash(i + o.yyx), f.x), f.y), mix(mix(hash(i + o.xxy), hash(i + o.yxy), f.x), mix(hash(i + o.xyy), hash(i + 1.0), f.x), f.y), f.z); }
+      void main() {
+        vec3 p = vec3(cos(at.x * 6.2832) * 2.2, at.y * 13.8, sin(at.x * 6.2832) * 2.2);
+        float warp = noise(p * 0.8 + 5.0) * 0.6 + noise(p * 2.0) * 0.28 + noise(p * 5.0) * 0.08;
+        float near = 100.0;
+        for (int i = 0; i < 11; i++) { float d = abs(at.x - eyes[i].x); near = min(near, length(vec2(min(d, 1.0 - d), at.y - eyes[i].y) * 16.0) * eyes[i].z); }
+        float t = near * 1.1 + warp * 5.2;
+        float s = clamp(0.42 + 0.34 * sin(t * 5.2) + 0.17 * sin(t * 17.0 + 1.0) + 0.1 * sin(t * 41.0), 0.0, 1.0);
+        vec3 deep = vec3(3, 30, 27), mid = vec3(8, 74, 58), pale = vec3(44, 138, 104);
+        vec3 c = (s < 0.55 ? mix(deep, mid, s / 0.55) : mix(mid, pale, (s - 0.55) / 0.45)) / 255.0;
+        gl_FragColor = vec4(pow(c, vec3(2.2)), 1.0);
+      }`,
+  });
+  const sheet = new T.Mesh(new T.PlaneGeometry(2, 2), material);
+  sheet.frustumCulled = false;
+  const before = renderer.getRenderTarget();
+  renderer.setRenderTarget(target);
+  renderer.render(sheet, new T.Camera());
+  renderer.setRenderTarget(before);
+  sheet.geometry.dispose();
+  material.dispose();
+  return target.texture;
+};
+
+type Panel = readonly [color: number, power: number, w: number, h: number, at: T.Vector3Tuple];
+/** What polished metal reflects: a hot floor, dark walls and a few cold work lamps; or, in the snow, a pale sky, green
+ *  walls and the light of windows. */
+const ROOMS: Readonly<Record<"Furnace" | "Snow", { readonly walls: number; readonly panels: readonly Panel[] }>> = {
+  Furnace: {
+    walls: 0x1a0a0a,
+    panels: [
+      [0xff5a18, 5, 14, 7, [0, -6, -3]], [0xff7a30, 2, 10, 5, [0, 1, -9]], [0xbcd4ff, 5, 5, 1.2, [-6, 7, 5]], [0xbcd4ff, 4, 4, 1.2, [6, 7, 4]], [0x7a3a2a, 1, 9, 9, [0, 2, 9]],
+    ],
+  },
+  Snow: {
+    walls: 0x0a1a1a,
+    panels: [
+      [0x2ab0a0, 2, 14, 7, [0, -6, -3]], [0xffa040, 3, 5, 5, [-7, 1, -6]], [0xffa040, 3, 5, 5, [7, 1, -6]], [0xbcd4ff, 5, 5, 1.2, [-6, 7, 5]],
+      [0xbcd4ff, 4, 4, 1.2, [6, 7, 4]], [0x3a7a6a, 1, 9, 9, [0, 2, 9]], [0xdff6ff, 7, 5, 5, [0, 9, 0]],
+    ],
+  },
+};
+const surroundings = (renderer: T.WebGLRenderer, { walls, panels }: (typeof ROOMS)["Snow"]): T.Texture => {
   const room = new T.Scene();
-  const panel = (color: number, power: number, w: number, h: number, at: T.Vector3Tuple) => {
+  panels.forEach(([color, power, w, h, at]) => {
     const m = new T.Mesh(new T.PlaneGeometry(w, h), new T.MeshBasicMaterial({ color: new T.Color(color).multiplyScalar(power), side: T.DoubleSide }));
     m.position.set(...at);
     m.lookAt(0, 0, 0);
     room.add(m);
-  };
-  room.background = new T.Color(0x1a0a0a);
-  panel(0xff5a18, 5, 14, 7, [0, -6, -3]);
-  panel(0xff7a30, 2, 10, 5, [0, 1, -9]);
-  panel(0xbcd4ff, 5, 5, 1.2, [-6, 7, 5]);
-  panel(0xbcd4ff, 4, 4, 1.2, [6, 7, 4]);
-  panel(0x7a3a2a, 1, 9, 9, [0, 2, 9]);
+  });
+  room.background = new T.Color(walls);
   const generator = new T.PMREMGenerator(renderer);
   const map = generator.fromScene(room, 0.03).texture;
   generator.dispose();
@@ -171,6 +220,15 @@ const guardColors = (): void => {
   if (!T.ShaderChunk.opaque_fragment.includes(guard)) T.ShaderChunk.opaque_fragment += guard;
 };
 
+/** Made the first time it is asked for, and then kept until told to forget it. */
+const once = <V,>(make: () => V) => {
+  let made: { readonly value: V } | undefined;
+  return { get: (): V => (made ??= { value: make() }).value, forget: (): void => void (made = undefined) };
+};
+
+/** The colour of painted iron in each cavern. */
+const PAINT: Readonly<Record<Theme, number>> = { Amber: COLOR.paint, Moss: COLOR.paint, Ember: COLOR.paint, Brass: 0xc98a3a, Malachite: 0xc87440 };
+
 export const createLook = (renderer: T.WebGLRenderer) => {
   guardColors();
   const steel = steelMap();
@@ -183,15 +241,19 @@ export const createLook = (renderer: T.WebGLRenderer) => {
   const glow = glowMap();
   const rock = standard({ color: 0xffffff, vertexColors: true, roughness: 0.94, metalness: 0, flatShading: true });
   const painted = standard({ color: COLOR.paint, map: steel, roughness: 0.5, metalness: 0.25, emissive: COLOR.paint, emissiveIntensity: 0.16 });
+  // Drawn by the graphics card, and nowhere else.
+  const drawn = { furnace: once(() => surroundings(renderer, ROOMS.Furnace)), snow: once(() => surroundings(renderer, ROOMS.Snow)), malachite: once(() => malachiteMap(renderer)) };
   return {
     /** The colours of rock and paint in a cavern. */
     dress: (theme: Theme): void => {
-      const brass = theme === "Brass";
-      if (brass) rock.color.setRGB(0.62, 0.85, 1.9);
+      if (theme === "Brass") rock.color.setRGB(0.62, 0.85, 1.9);
       else rock.color.setHex(0xffffff);
-      [painted.color, painted.emissive].forEach((c) => c.setHex(brass ? 0xc98a3a : COLOR.paint));
+      [painted.color, painted.emissive].forEach((c) => c.setHex(PAINT[theme]));
     },
-    environment: surroundings(renderer),
+    environment: (theme: Theme): T.Texture => (theme === "Malachite" ? drawn.snow : drawn.furnace).get(),
+    malachite: drawn.malachite.get,
+    /** The graphics card has lost all it had: what it drew itself has to be drawn again. */
+    redraw: (): void => Object.values(drawn).forEach(({ forget }) => forget()),
     rock,
     steel: metal(0x8d8a90),
     dark: metal(0x3c363a, 0.6, 0.7),

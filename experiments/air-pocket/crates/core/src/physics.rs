@@ -5,8 +5,8 @@ use std::ops::ControlFlow;
 
 use crate::level::Level;
 use crate::model::{
-    BUCKET_W, Breath, Bucket, Button, COLS, CRUMBLE_LIFE, Controls, DEPTH_REACH, DEPTH_SPEED, Dir,
-    Drift, FALL_SPEED, FATAL_DROP, Guardian, HOP_ARC, HORN_DEPTH_SPEED, JUMP_FALL_CREDIT, Motion,
+    BELL_AHEAD, BUCKET_W, Breath, Bucket, Button, CRUMBLE_LIFE, Controls, DEPTH_SPEED, Dir, Drift,
+    FALL_SPEED, FATAL_DROP, Grid, Guardian, HOP_ARC, HORN_DEPTH_SPEED, JUMP_FALL_CREDIT, Motion,
     PLAYER_H, PLAYER_W, Patrol, Player, Point, ROWS, Space, TILE, Thrust, Tile, Way,
 };
 
@@ -15,7 +15,7 @@ use crate::model::{
 /// The cavern at one moment, as far as moving about is concerned.
 #[derive(Debug, Clone, Copy)]
 pub struct Ground<'a> {
-    pub tiles: &'a [Tile],
+    pub tiles: &'a Grid,
     pub bucket: Option<Bucket>,
     pub breath: Breath,
 }
@@ -23,7 +23,7 @@ pub struct Ground<'a> {
 impl<'a> Ground<'a> {
     /// Only what is on the map.
     #[cfg(test)]
-    pub const fn still(tiles: &'a [Tile]) -> Self {
+    pub const fn still(tiles: &'a Grid) -> Self {
         Self {
             tiles,
             bucket: None,
@@ -31,7 +31,7 @@ impl<'a> Ground<'a> {
         }
     }
 
-    pub fn at(level: &Level, tiles: &'a [Tile], tick: u32) -> Self {
+    pub fn at(level: &Level, tiles: &'a Grid, tick: u32) -> Self {
         Self {
             tiles,
             bucket: level.crane.map(|crane| crane.bucket(tick)),
@@ -53,18 +53,6 @@ impl Bucket {
 
 // ── Tile queries ────────────────────────────────────────────────────────────
 
-/// Outside the map counts as wall, so nothing ever leaves the cavern.
-pub fn tile_at(tiles: &[Tile], col: i32, row: i32) -> Tile {
-    if (0..COLS).contains(&col) && (0..ROWS).contains(&row) {
-        tiles
-            .get((row * COLS + col) as usize)
-            .copied()
-            .unwrap_or(Tile::Wall)
-    } else {
-        Tile::Wall
-    }
-}
-
 fn span(start: i32, len: i32) -> std::ops::RangeInclusive<i32> {
     start.div_euclid(TILE)..=(start + len - 1).div_euclid(TILE)
 }
@@ -79,15 +67,14 @@ pub fn cells_of(r: Rect) -> impl Iterator<Item = (i32, i32)> {
 }
 
 /// Tiles directly under the feet of a player at `pos`, if the feet are exactly on a tile boundary.
-fn under_feet(tiles: &[Tile], pos: Point) -> impl Iterator<Item = (i32, i32, Tile)> + '_ {
+fn under_feet(tiles: &Grid, pos: Point) -> impl Iterator<Item = (i32, i32, Tile)> + '_ {
     let feet = pos.y + PLAYER_H;
     let row = (feet % TILE == 0).then_some(feet / TILE);
-    row.into_iter().flat_map(move |row| {
-        span(pos.x, PLAYER_W).map(move |col| (col, row, tile_at(tiles, col, row)))
-    })
+    row.into_iter()
+        .flat_map(move |row| span(pos.x, PLAYER_W).map(move |col| (col, row, tiles.at(col, row))))
 }
 
-fn on_tiles(tiles: &[Tile], pos: Point) -> bool {
+fn on_tiles(tiles: &Grid, pos: Point) -> bool {
     under_feet(tiles, pos).any(|(_, _, t)| t.is_standable())
 }
 
@@ -95,18 +82,18 @@ pub fn is_supported(ground: Ground, pos: Point) -> bool {
     on_tiles(ground.tiles, pos) || ground.bucket.is_some_and(|b| b.holds(pos))
 }
 
-fn hits_wall(tiles: &[Tile], pos: Point) -> bool {
-    cells(pos.x, pos.y, PLAYER_W, PLAYER_H).any(|(c, r)| tile_at(tiles, c, r).is_solid())
+fn hits_wall(tiles: &Grid, pos: Point) -> bool {
+    cells(pos.x, pos.y, PLAYER_W, PLAYER_H).any(|(c, r)| tiles.at(c, r).is_solid())
 }
 
 /// Standing on nothing but catwalk, so there is a front edge to hop off.
-fn on_catwalk(tiles: &[Tile], pos: Point) -> bool {
+fn on_catwalk(tiles: &Grid, pos: Point) -> bool {
     on_tiles(tiles, pos) && under_feet(tiles, pos).all(|(_, _, t)| !t.is_solid())
 }
 
 /// The first row at or below map row `from` that would hold a player at `x`.
-fn floor_below(tiles: &[Tile], x: i32, from: i32) -> Option<i32> {
-    (from..ROWS).find(|&row| span(x, PLAYER_W).any(|col| tile_at(tiles, col, row).is_standable()))
+fn floor_below(tiles: &Grid, x: i32, from: i32) -> Option<i32> {
+    (from..ROWS).find(|&row| span(x, PLAYER_W).any(|col| tiles.at(col, row).is_standable()))
 }
 
 /// The row under the feet, or the next one down when they are between two.
@@ -131,7 +118,8 @@ pub fn ground_under(ground: Ground, player: &Player) -> i32 {
 
 /// Move in or out of the screen towards the catwalk the player is over. A jump stays in front of a
 /// higher catwalk until the feet are above it, and does not lean out over a gap on the way.
-pub fn settle_depth(space: Space, ground: Ground, player: Player) -> Player {
+pub fn settle_depth(ground: Ground, player: Player) -> Player {
+    let space = ground.tiles.space();
     let ground = ground_under(ground, &player);
     let target = match player.motion {
         Motion::Jumping { take_off_y, .. } if ground > take_off_y + PLAYER_H => player.depth,
@@ -156,11 +144,7 @@ pub fn settle_depth(space: Space, ground: Ground, player: Player) -> Player {
     }
 }
 
-pub const fn within_reach(a: i32, b: i32) -> bool {
-    (a - b).abs() < DEPTH_REACH
-}
-
-fn conveyor_under(tiles: &[Tile], pos: Point) -> Option<Dir> {
+fn conveyor_under(tiles: &Grid, pos: Point) -> Option<Dir> {
     under_feet(tiles, pos).find_map(|(_, _, t)| match t {
         Tile::Conveyor(dir) => Some(dir),
         Tile::Empty
@@ -169,6 +153,7 @@ fn conveyor_under(tiles: &[Tile], pos: Point) -> Option<Dir> {
         | Tile::Crumble { .. }
         | Tile::Hazard
         | Tile::Rubble
+        | Tile::Ice
         | Tile::Gate(_)
         | Tile::Horn
         | Tile::Molten => None,
@@ -180,7 +165,7 @@ fn is_blown(ground: Ground, pos: Point) -> bool {
     let feet = pos.y + PLAYER_H;
     matches!(ground.breath, Breath::Blow(_))
         && feet % TILE == 0
-        && tile_at(ground.tiles, (pos.x + PLAYER_W / 2) / TILE, feet / TILE) == Tile::Horn
+        && ground.tiles.at((pos.x + PLAYER_W / 2) / TILE, feet / TILE) == Tile::Horn
 }
 
 /// Standing in the bucket as it was a tick ago takes the player along. Someone with one foot on a
@@ -233,6 +218,16 @@ impl Rect {
     }
 }
 
+/// Whether two boxes overlap in a cavern: in a round one also where the right edge meets the left.
+pub fn meet(space: Space, a: Rect, b: Rect) -> bool {
+    match space {
+        Space::Flat | Space::Terraced { .. } => a.overlaps(b),
+        Space::Round { .. } => [-space.width(), 0, space.width()]
+            .into_iter()
+            .any(|lap| a.overlaps(Rect { x: b.x + lap, ..b })),
+    }
+}
+
 pub const fn player_rect(p: &Player) -> Rect {
     Rect {
         x: p.pos.x,
@@ -242,10 +237,11 @@ pub const fn player_rect(p: &Player) -> Rect {
     }
 }
 
-pub fn touches_hazard(space: Space, tiles: &[Tile], p: &Player) -> bool {
+pub fn touches_hazard(tiles: &Grid, p: &Player) -> bool {
+    let space = tiles.space();
     let r = player_rect(p).inset(1);
-    cells(r.x, r.y, r.w, r.h).any(|(c, row)| match tile_at(tiles, c, row) {
-        Tile::Hazard => within_reach(space.depth_of_row(row), p.depth),
+    cells(r.x, r.y, r.w, r.h).any(|(c, row)| match tiles.at(c, row) {
+        Tile::Hazard => space.within_reach(space.depth_of_row(row), p.depth),
         Tile::Molten => true,
         _ => false,
     })
@@ -287,7 +283,7 @@ fn descend(ground: Ground, x: i32, y: i32, dy: i32) -> Descent {
 }
 
 /// Move up to `dy` pixels upwards (`dy > 0`); stops below a wall. Returns the new y and whether we bumped.
-fn ascend(tiles: &[Tile], x: i32, y: i32, dy: i32) -> (i32, Bump) {
+fn ascend(tiles: &Grid, x: i32, y: i32, dy: i32) -> (i32, Bump) {
     match (0..dy).try_fold(y, |y, _| {
         if hits_wall(tiles, Point { x, y: y - 1 }) {
             ControlFlow::Break(y)
@@ -305,9 +301,9 @@ enum Bump {
     Head,
 }
 
-fn slide(tiles: &[Tile], pos: Point, dx: i32) -> Point {
+fn slide(tiles: &Grid, pos: Point, dx: i32) -> Point {
     let moved = Point {
-        x: pos.x + dx,
+        x: tiles.space().wrap(pos.x + dx),
         ..pos
     };
     if dx == 0 || hits_wall(tiles, moved) {
@@ -533,28 +529,18 @@ fn step_fall(ground: Ground, player: Player, from_y: i32) -> (Player, Outcome) {
 // ── Crumbling floors ────────────────────────────────────────────────────────
 
 /// Wear down every crumbling tile the (grounded) player stands on; worn-out tiles vanish.
-pub fn wear_floor(tiles: Vec<Tile>, player: &Player) -> Vec<Tile> {
+pub fn wear_floor(tiles: Grid, player: &Player) -> Grid {
     if player.motion != Motion::Grounded {
         return tiles;
     }
-    let worn: Vec<usize> = under_feet(&tiles, player.pos)
-        .filter(|(_, _, t)| matches!(t, Tile::Crumble { .. }))
-        .map(|(c, r, _)| (r * COLS + c) as usize)
+    let worn: Vec<(i32, i32)> = under_feet(&tiles, player.pos)
+        .map(|(col, row, _)| (col, row))
         .collect();
-    tiles
-        .into_iter()
-        .enumerate()
-        .map(|(i, t)| match t {
-            Tile::Crumble { wear } if worn.contains(&i) => {
-                if wear + 1 >= CRUMBLE_LIFE {
-                    Tile::Empty
-                } else {
-                    Tile::Crumble { wear: wear + 1 }
-                }
-            }
-            other => other,
-        })
-        .collect()
+    tiles.map_at(&worn, |t| match t {
+        Tile::Crumble { wear } if wear + 1 >= CRUMBLE_LIFE => Tile::Empty,
+        Tile::Crumble { wear } => Tile::Crumble { wear: wear + 1 },
+        other => other,
+    })
 }
 
 // ── Guardians ───────────────────────────────────────────────────────────────
@@ -563,28 +549,37 @@ pub fn step_guardian(g: Guardian, tick: u32) -> Guardian {
     if !tick.is_multiple_of(u32::from(g.period.max(1))) {
         return g;
     }
-    let (min, max) = match g.patrol {
-        Patrol::Horizontal { min, max, .. } | Patrol::Vertical { min, max, .. } => (min, max),
+    let (way, at) = match g.patrol {
+        Patrol::Horizontal { min, max, .. } | Patrol::Vertical { min, max, .. } => {
+            let way = match g.way {
+                Way::Forward if g.at >= max => Way::Back,
+                Way::Back if g.at <= min => Way::Forward,
+                way => way,
+            };
+            (way, (g.at + way.step()).clamp(min, max))
+        }
+        Patrol::Round { lap, .. } => (g.way, (g.at + g.way.step()).rem_euclid(lap)),
     };
-    let way = match g.way {
-        Way::Forward if g.at >= max => Way::Back,
-        Way::Back if g.at <= min => Way::Forward,
-        way => way,
-    };
-    let at = match way {
-        Way::Forward => g.at + 1,
-        Way::Back => g.at - 1,
-    };
-    Guardian {
-        at: at.clamp(min, max),
-        way,
-        ..g
+    Guardian { at, way, ..g }
+}
+
+/// How far an ore cart still has to go to the player, in the direction it is rolling.
+fn on_its_way(space: Space, g: &Guardian, player: &Player) -> Option<i32> {
+    match g.patrol {
+        Patrol::Round { .. } => Some(space.wrap((player.pos.x - g.at) * g.way.step())),
+        Patrol::Horizontal { .. } | Patrol::Vertical { .. } => None,
     }
+}
+
+/// Whether an ore cart came within earshot on the way to the player during this tick.
+pub fn rings(space: Space, before: (&Guardian, &Player), after: (&Guardian, &Player)) -> bool {
+    let [far, near] = [before, after].map(|(g, player)| on_its_way(space, g, player));
+    far.is_some_and(|d| d > BELL_AHEAD) && near.is_some_and(|d| d <= BELL_AHEAD)
 }
 
 pub const fn guardian_pos(g: &Guardian) -> Point {
     match g.patrol {
-        Patrol::Horizontal { y, .. } => Point { x: g.at, y },
+        Patrol::Horizontal { y, .. } | Patrol::Round { y, .. } => Point { x: g.at, y },
         Patrol::Vertical { x, .. } => Point { x, y: g.at },
     }
 }
@@ -599,7 +594,7 @@ pub const fn guardian_rect(g: &Guardian) -> Rect {
 pub const fn guardian_depth(space: Space, g: &Guardian) -> i32 {
     let Rect { y, h, .. } = guardian_rect(g);
     match g.patrol {
-        Patrol::Horizontal { .. } => space.depth_of_row((y + h) / TILE),
+        Patrol::Horizontal { .. } | Patrol::Round { .. } => space.depth_of_row((y + h) / TILE),
         Patrol::Vertical { .. } => space.depth_of_flight(y + h),
     }
 }
@@ -607,7 +602,7 @@ pub const fn guardian_depth(space: Space, g: &Guardian) -> i32 {
 pub fn hits_guardian(space: Space, player: &Player, guardians: &[Guardian]) -> bool {
     let p = player_rect(player).inset(1);
     guardians.iter().any(|g| {
-        guardian_rect(g).inset(1).overlaps(p)
-            && within_reach(guardian_depth(space, g), player.depth)
+        meet(space, guardian_rect(g).inset(1), p)
+            && space.within_reach(guardian_depth(space, g), player.depth)
     })
 }

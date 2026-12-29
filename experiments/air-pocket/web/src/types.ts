@@ -4,10 +4,10 @@
 export type Dir = "Left" | "Right";
 export type Drift = "Left" | "Still" | "Right";
 export type Button = "Released" | "Held";
-export type Theme = "Amber" | "Moss" | "Ember" | "Brass";
+export type Theme = "Amber" | "Moss" | "Ember" | "Brass" | "Malachite";
 /** The place a cavern takes after, in its tune and its decoration. */
-export type Culture = "Norwegian" | "Greek" | "Arabic" | "Balkan";
-export type Look = "Rockling" | "Drillbot" | "Lampmoth";
+export type Culture = "Norwegian" | "Greek" | "Arabic" | "Balkan" | "Russian";
+export type Look = "Rockling" | "Drillbot" | "Lampmoth" | "Cart";
 export type Pose = "Stand" | "Walk" | "Air";
 
 export type Controls = { readonly drift: Drift; readonly jump: Button; readonly hop: Button };
@@ -19,6 +19,13 @@ export type Charge =
   | ({ readonly kind: "Stowed" } & Point)
   | { readonly kind: "Carried" }
   | ({ readonly kind: "Lit"; readonly fuse: number } & Point);
+
+/** Powder barrels in the order in which they go off. While the cord burns, `gone` of them have, and the spark
+ *  has come `spark` (0 to 1) of the way to the next. */
+export type Powder =
+  | { readonly kind: "None" }
+  | { readonly kind: "Laid"; readonly plunger: Point; readonly kegs: readonly Point[]; readonly cord: Cord };
+export type Cord = { readonly kind: "Whole" } | { readonly kind: "Burning"; readonly gone: number; readonly spark: number } | { readonly kind: "Burnt" };
 
 /** What the horns of a cavern are doing; `done` runs from 0 to 1. */
 export type Breath = { readonly kind: "Rest" } | { readonly kind: "Swell" | "Blow"; readonly done: number };
@@ -34,11 +41,14 @@ export type Scene = {
   readonly name: string;
   readonly theme: Theme;
   readonly culture: Culture;
-  readonly space: { readonly kind: "Flat" } | { readonly kind: "Terraced"; readonly rise: number; readonly step: number };
+  /** A round cavern goes on at its left edge where it ends on the right. */
+  readonly space: { readonly kind: "Flat" } | { readonly kind: "Terraced" | "Round"; readonly rise: number; readonly step: number };
+  /** Columns in a row of `tiles`. */
+  readonly cols: number;
   /** Distance into the screen of what is in each map row, in pixels. */
   readonly depths: readonly number[];
   /** Row-major tile codes: 0 empty, 1 floor, 2 wall, 3 belt ←, 4 belt →, 5 hazard, 6 rubble, 7 gate (shut),
-   *  8..15 crumble stage, 16 gate (open), 17 horn, 18 molten metal. */
+   *  8..15 crumble stage, 16 gate (open), 17 horn, 18 molten metal, 19 ice. */
   readonly tiles: readonly number[];
   readonly items: readonly Point[];
   readonly exit: Point & { readonly lock: "Locked" | "Open" };
@@ -49,6 +59,7 @@ export type Scene = {
   /** `left` runs from 1 to 0. */
   readonly latch: { readonly kind: "Shut" } | { readonly kind: "Open"; readonly left: number };
   readonly charges: readonly Charge[];
+  readonly powder: Powder;
   readonly breath: Breath;
   readonly crane: Crane;
   readonly air: number;
@@ -82,6 +93,9 @@ export type Effect =
   | { readonly kind: "GatesShut" }
   | { readonly kind: "ChargeTaken" }
   | { readonly kind: "FuseLit" }
+  | { readonly kind: "CordLit" }
+  | { readonly kind: "CordTick"; readonly beats: number }
+  | { readonly kind: "CartRang" }
   | { readonly kind: "Blast"; readonly at: Point }
   | { readonly kind: "Died" }
   | { readonly kind: "AirCounted"; readonly air: number }
@@ -92,6 +106,12 @@ export type Effect =
 
 /** The cavern on screen, if there is one. */
 export const sceneOf = (view: View): Scene | undefined => (view.kind === "Title" || view.kind === "GameOver" ? undefined : view);
+
+/** How far it is from `from` to `to` in pixels, going the shorter way round if the cavern is round. */
+export const across = ({ space, cols }: Scene, from: number, to: number): number => {
+  const width = cols * 8;
+  return space.kind === "Round" ? ((((to - from + width / 2) % width) + width) % width) - width / 2 : to - from;
+};
 
 export const assertNever = (value: never): never => {
   throw new Error(`Unhandled variant: ${JSON.stringify(value)}`);

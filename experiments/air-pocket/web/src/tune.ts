@@ -24,7 +24,7 @@ export type Bar = {
 /** Per step of a bar: "X" strong, "x" soft, "." nothing. */
 export type Drums = { readonly low: string; readonly high: string };
 
-/** Whether a tune keeps its speed, follows the clock of the cavern (its horns blow on the long beat), or
+/** Whether a tune keeps its speed, follows the clock of the cavern (its horns and barrels go off on the beat), or
  *  gets faster while the air runs out, `to` this many seconds per step. */
 export type Pace = { readonly kind: "Steady" } | { readonly kind: "Clocked" } | { readonly kind: "Quickening"; readonly to: number };
 
@@ -40,12 +40,12 @@ export type Song = {
   readonly ornament: "Turn" | "Tremolo" | "Slide";
   readonly drums: Drums;
   /** Who plays it where there is a whole band (deep/sound.ts). */
-  readonly band: "Oud" | "Brass";
+  readonly band: "Oud" | "Brass" | "Balalaika";
   readonly bars: readonly Bar[];
 };
 
 /** Every part of a tune is this many bars long. */
-export const PHRASE = 8;
+const PHRASE = 8;
 
 /** A song at the speed it has once a share of the air (0 to 1) is used up. */
 export const paced = (song: Song, used: number): Song =>
@@ -295,4 +295,63 @@ const BALKAN = song({
   order: [["call", "Full"], ["answer", "High"], ["song", "Full"], ["shout", "High"], ["slow", "Soft"], ["call", "Full"], ["song", "High"], ["shout", "High"]],
 });
 
-export const SONGS: Readonly<Record<Culture, Song>> = { Norwegian: NORWEGIAN, Greek: GREEK, Arabic: ARABIC, Balkan: BALKAN };
+// ── Russia ──────────────────────────────────────────────────────────────────
+
+/** "Malakhit" (malachite): a deep choir begins, slowly, and balalaikas join in for a dance. A bar lasts as long
+ *  as VOLLEY_TICKS in the core, so that the powder barrels go off on the first beat of one. */
+const MALAKHIT: Sheet = {
+  step: 12 / 60,
+  pace: { kind: "Clocked" },
+  meter: 8,
+  pattern: "1c5c1c5c",
+  ornament: "Tremolo",
+  drums: { low: "X...X...", high: "..x...x." },
+  band: "Balalaika",
+  chords: {
+    Dm: "D2 A2 F3 A3 D4", Gm: "G2 D3 G3 Bb3 D4", A: "A2 E3 G3 A3 C#4", C: "C3 G2 G3 C4 E4", F: "F2 C3 F3 A3 C4", Bb: "Bb2 F3 F3 Bb3 D4",
+  },
+  parts: {
+    chant: [
+      "Dm: D4 _ _ _ F4 _ E4 _", "Gm: G4 _ _ _ F4 _ E4 D4", "A: E4 _ _ _ _ _ C#4 _", "Dm: D4 _ _ _ _ _ - -",
+      "F: F4 _ _ _ A4 _ G4 _", "Bb: Bb4 _ _ _ A4 _ G4 F4", "A: G4 _ A4 _ G4 _ E4 _", "Dm: D4 _ _ _ _ _ - -",
+    ],
+    dance: [
+      "Dm: A4 _ D5 D5 C5 Bb4 A4 _", "Gm: Bb4 _ G4 G4 Bb4 A4 G4 _", "A: A4 G4 F4 E4 C#4 E4 A4 _", "Dm: F4 _ D4 D4 D4 _ - -",
+      "Dm: A4 _ D5 D5 F5 E5 D5 _", "C: E5 _ C5 C5 G4 _ C5 _", "A: C#5 D5 E5 C#5 A4 G4 F4 E4", "Dm: D4 _ D4 D4 D4 _ - -",
+    ],
+    answer: [
+      "F: C5 _ A4 C5 F5 _ C5 _", "C: E5 D5 C5 Bb4 G4 _ C5 _", "Dm: D5 _ A4 D5 F5 _ D5 _", "A: E5 D5 C#5 B4 A4~ _ _ _",
+      "Gm: D5 _ Bb4 D5 G5 _ D5 _", "Dm: F5 E5 D5 C5 A4 _ D5 _", "A: C#5 _ E5 _ G4 F4 E4 _", "Dm: D4 _ D5 _ D4 _ - -",
+    ],
+    stamp: [
+      "Dm: D5 D5 - D5 C5 D5 A4 _", "Gm: Bb4 Bb4 - Bb4 A4 Bb4 G4 _", "C: C5 C5 - C5 Bb4 C5 G4 _", "F: A4 _ F4 _ C5~ _ _ _",
+      "Bb: D5 D5 - D5 F5 D5 Bb4 _", "Gm: G4 A4 Bb4 D5 G5 _ D5 _", "A: E5 E5 C#5 C#5 A4 B4 C#5 E5", "Dm: D5 _ A4 _ D5 _ - -",
+    ],
+    lament: [
+      "Dm: A4~ _ _ _ F4 _ D4 _", "Bb: Bb4~ _ _ _ A4 _ F4 _", "Gm: G4 _ Bb4 _ D5 _ C5 Bb4", "A: A4~ _ _ _ _ _ - -",
+      "F: C5~ _ _ _ A4 _ F4 _", "Gm: D5~ _ _ _ Bb4 _ G4 _", "A: E4 _ G4 _ F4 _ E4 _", "Dm: D4 _ _ _ _ _ - -",
+    ],
+  },
+  order: [
+    ["chant", "Alone"], ["chant", "Soft"], ["dance", "Full"], ["answer", "High"], ["stamp", "Full"],
+    ["lament", "Soft"], ["dance", "High"], ["stamp", "High"], ["answer", "Full"],
+  ],
+};
+/** Twice as fast while the cord burns: two bars in the time of one. */
+const MALAKHIT_RUSH: Sheet = {
+  ...MALAKHIT,
+  step: MALAKHIT.step / 2,
+  pattern: "1.c.5.c.",
+  drums: { low: "X...X...", high: "..X.x.Xx" },
+  order: [["dance", "High"], ["stamp", "High"], ["answer", "High"]],
+};
+
+const SONGS: Readonly<Record<Culture, Song>> = { Norwegian: NORWEGIAN, Greek: GREEK, Arabic: ARABIC, Balkan: BALKAN, Russian: song(MALAKHIT) };
+
+/** How a tune is played: as it is, or rushed because something is about to go off. */
+export type Gear = "Walk" | "Rush";
+const RUSHES: Readonly<Partial<Record<Culture, Song>>> = { Russian: song(MALAKHIT_RUSH) };
+export const songOf = (culture: Culture, gear: Gear): Song => (gear === "Rush" ? RUSHES[culture] : undefined) ?? SONGS[culture];
+
+/** Steps in one part of a tune, and how long they last (seconds). */
+export const partSteps = (song: Song): number => PHRASE * song.meter;

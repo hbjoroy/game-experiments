@@ -6,6 +6,7 @@ import type { Point, Scene } from "../types";
 import { dynamite } from "./actors";
 import { HALF_DECK, runs, type Plan } from "./cave";
 import { createCrane, createHorns } from "./foundry";
+import { createIce, createPowder } from "./powder";
 import { add, clamp, ease, mix, noise3, random, solid, worldX, worldY, worldZ } from "./kit";
 import { COLOR, type Look } from "./look";
 import type { Sparks } from "./sparks";
@@ -14,7 +15,7 @@ export type Prop = { readonly update: (s: Scene, time: number, dt: number) => vo
 export type Context = { readonly parent: T.Object3D; readonly look: Look; readonly plan: Plan; readonly sparks: Sparks };
 
 /** Middle of the bottom of a tile. */
-const spot = (plan: Plan, { x, y }: Point): T.Vector3 => new T.Vector3(worldX(x) + 0.5, worldY(y + 8), plan.z(Math.floor(y / 8)));
+export const spot = (plan: Plan, { x, y }: Point): T.Vector3 => new T.Vector3(worldX(x) + 0.5, worldY(y + 8), plan.z(Math.floor(y / 8)));
 
 // ── Crystals ────────────────────────────────────────────────────────────────
 
@@ -139,7 +140,7 @@ const rubble = ({ parent, look, plan }: Context): Prop => {
       rock.rotation.set(r() * 6, r() * 6, r() * 6);
     });
     solid(root, new T.IcosahedronGeometry(0.42, 0), hot, 0, -0.1, front - 0.75);
-    return { root, index: row * 32 + col };
+    return { root, index: row * plan.cols + col };
   });
   // A sign on the rock above says what gets rid of it.
   runs(plan, (code, col, row) => code === 6 && plan.at(col, row - 1) === 2).forEach(({ row, from, to }) => {
@@ -157,6 +158,25 @@ const rubble = ({ parent, look, plan }: Context): Prop => {
   };
 };
 
+/** What a blast will reach: four tiles to each side. */
+export const dangerZone = (parent: T.Object3D, look: Look) => {
+  const root = add(parent, new T.Group());
+  const reach = look.light(0xff3018, 2.5);
+  reach.transparent = true;
+  [-1, 1].forEach((side) => solid(root, new T.BoxGeometry(0.07, 0.05, HALF_DECK * 2), reach, side * 3.75, 0.04));
+  // Everything within is in danger.
+  const danger = new T.MeshBasicMaterial({ color: 0xff2a10, transparent: true, depthWrite: false });
+  add(root, new T.Mesh(new T.PlaneGeometry(7.5, HALF_DECK * 2, 8, 1).rotateX(-Math.PI / 2), danger), 0, 0.06);
+  return {
+    root,
+    /** Between 0 and 1. */
+    pulse: (v: number): void => {
+      reach.opacity = 0.25 + v * 0.75;
+      danger.opacity = 0.12 + v * 0.22;
+    },
+  };
+};
+
 const charges = ({ parent, look, plan, sparks }: Context, s: Scene): Prop => {
   const sticks = s.charges.map(() => {
     const root = add(parent, new T.Group());
@@ -165,33 +185,24 @@ const charges = ({ parent, look, plan, sparks }: Context, s: Scene): Prop => {
     solid(crate, new T.PlaneGeometry(0.9, 0.4), look.tnt, 0, 0, 0.356);
     const halo = add(root, new T.Sprite(look.halo(0xff5a30, 0.4)), 0, 0.5, 0.2);
     halo.scale.setScalar(2.2);
-    // How far the blast reaches: four tiles to each side.
-    const reach = look.light(0xff3018, 2.5);
-    reach.transparent = true;
-    const edges = [-1, 1].map((side) => solid(root, new T.BoxGeometry(0.07, 0.05, HALF_DECK * 2), reach, side * 3.75, 0.04));
-    // Everything within is in danger.
-    const danger = new T.MeshBasicMaterial({ color: 0xff2a10, transparent: true, depthWrite: false });
-    const zone = add(root, new T.Mesh(new T.PlaneGeometry(7.5, HALF_DECK * 2).rotateX(-Math.PI / 2), danger), 0, 0.06);
-    return { root, bundle, crate, halo, reach, edges, danger, zone };
+    return { root, bundle, crate, halo, zone: dangerZone(root, look) };
   });
   return {
     update: (now, time) =>
-      sticks.forEach(({ root, bundle, crate, halo, reach, edges, danger, zone }, i) => {
+      sticks.forEach(({ root, bundle, crate, halo, zone }, i) => {
         const charge = now.charges[i];
         root.visible = charge !== undefined && charge.kind !== "Carried";
         if (charge === undefined || charge.kind === "Carried") return;
         root.position.copy(spot(plan, charge));
         const lit = charge.kind === "Lit";
         crate.visible = !lit;
-        edges.forEach((edge) => (edge.visible = lit));
-        zone.visible = lit;
+        zone.root.visible = lit;
         bundle.position.y = lit ? 0.12 : 0.72 + Math.sin(time * 2.6) * 0.05;
         bundle.rotation.y = lit ? 0.5 : time * 0.8;
         halo.scale.setScalar(lit ? 2.4 + Math.sin(time * 30) * 0.4 : 2.2);
         if (!lit) return;
         const pulse = 0.5 + 0.5 * Math.sin(time * mix(34, 9, charge.fuse));
-        reach.opacity = 0.25 + pulse * 0.75;
-        danger.opacity = 0.12 + pulse * 0.22;
+        zone.pulse(pulse);
         bundle.scale.setScalar(0.82 + pulse * 0.07);
         sparks.burst(root.position.clone().add(new T.Vector3(0.12, 0.55, 0.15)), { count: 2, speed: 3.2, color: 0xffd890, life: 0.25, spread: 0.03 });
       }),
@@ -212,7 +223,7 @@ const crumbling = ({ parent, look, plan, sparks }: Context): Prop => {
         const board = solid(root, new T.BoxGeometry(0.97, 0.13, 0.43), look.wood, 0, -0.065, z);
         return { board, tilt: (r() - 0.5) * 0.5, sink: 0.4 + r() * 0.6 };
       });
-      return { root, boards, index: row * 32 + col, phase: r() * 9 };
+      return { root, boards, index: row * plan.cols + col, phase: r() * 9 };
     }),
   );
   let before: readonly number[] = plan.tiles;
@@ -225,7 +236,7 @@ const crumbling = ({ parent, look, plan, sparks }: Context): Prop => {
           sparks.burst(root.position, { count: 9, speed: 2.4, color: 0x9a5a34, heat: 0.7, size: 1.1, life: 0.8, kind: "Chunk", spread: 0.4 });
         root.visible = whole;
         const wear = whole ? (code - 8) / 8 : 0;
-        root.position.x = plan.left(index % 32) + 0.5 + (wear > 0 ? Math.sin(time * 60 + phase) * 0.02 : 0);
+        root.position.x = plan.left(index % plan.cols) + 0.5 + (wear > 0 ? Math.sin(time * 60 + phase) * 0.02 : 0);
         boards.forEach(({ board, tilt, sink }) => {
           board.position.y = -0.065 - wear * sink * 0.5;
           board.rotation.set(tilt * wear * 0.6, 0, tilt * wear);
@@ -302,7 +313,7 @@ const footprint = ({ parent, look }: Context): Prop => {
 
 export const createProps = (context: Context, s: Scene, leaving: () => boolean): Lift => {
   const cage = lift(context, s, leaving);
-  const all: readonly Prop[] = [crystals(context, s), levers(context, s), gates(context), rubble(context), charges(context, s), crumbling(context), createHorns(context), createCrane(context, s), footprint(context), cage];
+  const all: readonly Prop[] = [crystals(context, s), levers(context, s), gates(context), rubble(context), charges(context, s), crumbling(context), createHorns(context), createCrane(context, s), createPowder(context, s), createIce(context), footprint(context), cage];
   return { rise: cage.rise, update: (now, time, dt) => all.forEach((p) => p.update(now, time, dt)) };
 };
 

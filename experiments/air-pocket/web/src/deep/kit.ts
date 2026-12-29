@@ -6,11 +6,12 @@ import { clamp, noise3 } from "./kit-math";
 export * from "./kit-math";
 
 export const TILE = 8;
+/** Of the caverns that fit on one screen. */
 export const COLS = 32;
 export const ROWS = 16;
 
-// One world unit is one tile. The floor of the cavern is y = 0, its middle x = 0, and z runs from
-// the front (0) into the screen (negative).
+// One world unit is one tile. The floor of the cavern is y = 0, its middle x = 0 (a round cavern has no
+// middle, there it is column 16), and z runs from the front (0) into the screen (negative).
 export const worldX = (px: number): number => px / TILE - COLS / 2;
 export const worldY = (py: number): number => ROWS - 1 - py / TILE;
 export const worldZ = (depth: number): number => -depth / TILE;
@@ -80,6 +81,8 @@ export const createBatch = () => {
       const mid = from.addScaledVector(span, 0.5);
       add(m, g, mid.x, mid.y, mid.z);
     },
+    /** What has been collected for each material, for those who put it up themselves. */
+    merged: (): readonly (readonly [T.Material, T.BufferGeometry])[] => [...parts].map(([material, geometries]) => [material, mergeGeometries(geometries)] as const),
     build: (parent: T.Object3D): void =>
       parts.forEach((geometries, material) => {
         const mesh = new T.Mesh(mergeGeometries(geometries), material);
@@ -90,20 +93,23 @@ export const createBatch = () => {
 };
 export type Batch = ReturnType<typeof createBatch>;
 
+export type Bump = (x: number, y: number, z: number, seed: number) => number;
+const bumpy: Bump = (x, y, z, seed) => noise3(x * 1.3 + seed, y * 1.3 - seed, z * 1.3 + 2 * seed);
 /** Rough rock filling a box. Its top stays level, because someone may stand on it. */
 export const rockGeometry = (
   [x0, x1]: readonly [number, number],
   [y0, y1]: readonly [number, number],
   [z0, z1]: readonly [number, number],
   rough = 0.22,
+  noise: Bump = bumpy,
 ): T.BufferGeometry => {
-  const cells = (len: number) => clamp(Math.round(len / 0.55), 1, 44);
+  const cells = (len: number) => clamp(Math.round(len / 0.55), 1, noise === bumpy ? 44 : 120);
   const g = new T.BoxGeometry(x1 - x0, y1 - y0, z1 - z0, cells(x1 - x0), cells(y1 - y0), cells(z1 - z0)).toNonIndexed();
   g.translate((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
   const p = g.getAttribute("position");
   for (let i = 0; i < p.count; i++) {
     const [x, y, z] = [p.getX(i), p.getY(i), p.getZ(i)];
-    const bump = (k: number) => (noise3(x * 1.3 + k, y * 1.3 - k, z * 1.3 + 2 * k) - 0.5) * 2 * rough;
+    const bump = (k: number) => (noise(x, y, z, k) - 0.5) * 2 * rough;
     const top = y > y1 - 0.01;
     p.setXYZ(i, x + bump(3) * (top ? 0.3 : 1), top ? y : y + bump(11), z + bump(23));
   }

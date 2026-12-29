@@ -1,13 +1,13 @@
 //! The caverns. Original designs for this experiment.
 
-use crate::level::{Culture, LevelDef, Theme, crane, flyer, from_end, walker};
+use crate::level::{Culture, LevelDef, Theme, cart, crane, flyer, from_end, walker};
 use crate::model::{Look, Space, TICKS_PER_SECOND};
 
 const fn seconds(s: u32) -> u32 {
     s * TICKS_PER_SECOND
 }
 
-pub const LEVELS: [LevelDef; 4] = [
+pub const LEVELS: [LevelDef; 5] = [
     LevelDef {
         name: "Lantern Gallery",
         theme: Theme::Amber,
@@ -137,6 +137,43 @@ pub const LEVELS: [LevelDef; 4] = [
             from_end(flyer(Look::Lampmoth, 15, (4, 8), 2)),
             walker(Look::Drillbot, 8, (27, 29), 3),
             from_end(walker(Look::Rockling, 14, (21, 24), 2)),
+        ],
+    },
+    LevelDef {
+        name: "Malachite Shaft",
+        theme: Theme::Malachite,
+        culture: Culture::Russian,
+        // A tower: the catwalks go all the way round. The barrels go off one by one, up and round it.
+        space: Space::Round { rise: 3, step: 4 },
+        air: seconds(150),
+        #[rustfmt::skip]
+        map: [
+            "................................................................",
+            "........................XX......................................",
+            ".........c..5...........XX......................*...............",
+            "....==========......============...================....========.",
+            "................................................................",
+            "...c..4..........................*..............................",
+            "==========.....===========....============....=============.....",
+            "................................................................",
+            "............*...........*....................................3.c",
+            "==....=============....=========~~~==...==============....======",
+            "................................................................",
+            "..................*.................c..1...........2..c.........",
+            ".==========.....========...==============......=============....",
+            "................................................................",
+            "................................P.....T.........................",
+            "################################################################",
+        ],
+        crane: None,
+        guardians: &[
+            cart(26),
+            flyer(Look::Lampmoth, 43, (10, 12), 2),
+            walker(Look::Rockling, 8, (27, 31), 2),
+            walker(Look::Drillbot, 5, (36, 40), 3),
+            from_end(walker(Look::Drillbot, 5, (17, 23), 3)),
+            from_end(flyer(Look::Lampmoth, 54, (4, 8), 2)),
+            walker(Look::Rockling, 5, (47, 52), 2),
         ],
     },
 ];

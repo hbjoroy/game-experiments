@@ -19,6 +19,6 @@ pub use levels::LEVELS;
 pub use model::*;
 pub use rules::{enter, exit_rect, init, update, update_all};
 pub use view::{
-    BreathView, ChargeView, CraneView, ExitView, GuardianView, LatchView, Lock, PlayerView, Pose,
-    Scene, View, tile_code, view,
+    BreathView, ChargeView, CordView, CraneView, ExitView, GuardianView, LatchView, Lock,
+    PlayerView, Pose, PowderView, Scene, View, tile_code, view,
 };
