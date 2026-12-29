@@ -9,10 +9,10 @@ use crate::devices::blast_rect;
 use crate::level::{Culture, Level, LevelDef, Theme, parse};
 use crate::levels::LEVELS;
 use crate::model::{
-    BAR_TICKS, BLOW_FROM, BLOW_UNTIL, BUCKET_W, Button, CRUMBLE_LIFE, Cavern, Charge, Controls,
-    DYING_TICKS, Dir, Door, Drift, EXTRA_LIFE_EVERY, Effect, Event, FUSE_TICKS, JUMP_ARC,
-    JUMP_HEIGHT, LATCH_TICKS, Latch, Look, Motion, PLAYER_H, PLAYER_W, Patrol, Phase, Player,
-    Point, Run, START_LIVES, Space, State, TILE, Tile,
+    BAR_TICKS, BLOW_FROM, BLOW_UNTIL, BUCKET_W, Button, COLS, CRUMBLE_LIFE, Cavern, Charge,
+    Controls, DYING_TICKS, Dir, Door, Drift, EXTRA_LIFE_EVERY, Effect, Event, FUSE_TICKS, Guardian,
+    JUMP_ARC, JUMP_HEIGHT, LATCH_TICKS, Latch, Look, Motion, PLAYER_H, PLAYER_W, Patrol, Phase,
+    Player, Point, ROWS, Run, START_LIVES, Space, State, TILE, Tile,
 };
 use crate::physics::{
     Ground, Outcome, Rect, guardian_rect, hits_guardian, is_supported, player_rect, settle_depth,
@@ -332,6 +332,61 @@ fn walkers_can_be_jumped_over() {
         "no room to jump over:\n{}",
         problems.join("\n")
     );
+}
+
+/// The longest time, in ticks, that a guardian leaves room to stand beside the tile at `spot`.
+fn left_alone(g: Guardian, spot: Point) -> usize {
+    let beside = Rect {
+        x: spot.x - PLAYER_W,
+        y: spot.y - PLAYER_H + TILE,
+        w: TILE + 2 * PLAYER_W,
+        h: PLAYER_H,
+    };
+    // A few rounds, so that the longest quiet stretch is in there whole.
+    let clear: Vec<bool> = (0..4_000)
+        .scan(g, |g, tick| {
+            *g = step_guardian(*g, tick);
+            Some(!guardian_rect(g).overlaps(beside))
+        })
+        .collect();
+    clear
+        .chunk_by(|a, b| a == b)
+        .filter(|stretch| stretch[0])
+        .map(<[bool]>::len)
+        .max()
+        .unwrap_or(0)
+}
+
+/// Play-testing Brass Foundry: a rockling that paced to and fro over a crystal could be beaten by the
+/// automatic player, but hardly by anyone else. Whatever has to be touched needs a quiet moment.
+#[test]
+fn guardians_give_you_time_at_everything_you_need() {
+    const QUIET: usize = 45;
+    let problems: Vec<String> = LEVELS
+        .iter()
+        .map(|def| parse(def).unwrap())
+        .flat_map(|level| {
+            let horns = (0..COLS * ROWS)
+                .map(|i| (i % COLS, i / COLS))
+                .filter(|&(col, row)| tile_at(&level.tiles, col, row) == Tile::Horn)
+                .map(|(col, row)| Point {
+                    x: col * TILE,
+                    y: (row - 1) * TILE,
+                });
+            let spots = level.items.iter().chain(&level.levers).copied();
+            spots
+                .chain(horns)
+                .flat_map(|spot| level.guardians.iter().map(move |&g| (spot, g)))
+                .map(|(spot, g)| (spot, g, left_alone(g, spot)))
+                .filter(|&(_, _, quiet)| quiet < QUIET)
+                .map(|(spot, g, quiet)| {
+                    let name = &level.name;
+                    format!("{name}: {:?} leaves {spot:?} for {quiet} ticks", g.look)
+                })
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
 }
 
 #[test]
@@ -1585,7 +1640,6 @@ fn the_foundry_gate_is_made_by_horn_and_in_no_other_way() {
             let run = fresh(&levels, 3);
             let run = Run {
                 cavern: Cavern {
-                    guardians: vec![],
                     player: start,
                     tick,
                     ..run.cavern

@@ -128,7 +128,7 @@ pub const LEVELS: [LevelDef; 4] = [
             "#..............................#",
             "#........==..........==........#",
             "#....==........................#",
-            "#P.....................^....*.o#",
+            "#P..........................*.o#",
             "###UU######wwwwwwwwww####UU#####",
         ],
         crane: Some(crane(12, (11, 18))),
@@ -136,7 +136,7 @@ pub const LEVELS: [LevelDef; 4] = [
             flyer(Look::Lampmoth, 3, (3, 5), 2),
             from_end(flyer(Look::Lampmoth, 15, (4, 8), 2)),
             walker(Look::Drillbot, 8, (27, 29), 3),
-            from_end(walker(Look::Rockling, 14, (27, 29), 2)),
+            from_end(walker(Look::Rockling, 14, (21, 24), 2)),
         ],
     },
 ];
