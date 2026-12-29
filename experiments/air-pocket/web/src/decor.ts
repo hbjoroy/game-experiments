@@ -283,15 +283,84 @@ const snowfall = (c: Ctx, tick: number): void =>
     rect(c, scatter(i + 7) > 0.6 ? "#5a7674" : "#33504e", 10 + ((scatter(i + 20) * 236 + Math.sin(tick * 0.012 + i) * 5 + 236) % 236), y, 1, 1);
   });
 
+// ── Germany: a machine hall on top of its mine ──────────────────────────────
+
+/** Where the floor of the hall is, and the end of the picture. */
+const [HALL_FLOOR, DEEP] = [96, 224];
+
+const gear = (c: Ctx, x: number, y: number, r: number, color: string, trim: string): void => {
+  c.lineWidth = 3;
+  c.strokeStyle = color;
+  c.beginPath();
+  c.arc(x, y, r, 0, 7);
+  c.stroke();
+  c.lineWidth = 1;
+  range(4).forEach((i) => {
+    const [dx, dy] = [Math.cos((i * Math.PI) / 4) * r, Math.sin((i * Math.PI) / 4) * r];
+    c.beginPath();
+    c.moveTo(x - dx, y - dy);
+    c.lineTo(x + dx, y + dy);
+    c.stroke();
+  });
+  c.strokeStyle = trim;
+  c.beginPath();
+  c.arc(x, y, r - 3, 0, 7);
+  c.stroke();
+  rect(c, trim, x - 2, y - 2, 4, 4);
+};
+
+const hammerHall = (c: Ctx): void => {
+  // Brick, and windows with the last of the evening in them.
+  rect(c, "#1e0f0d", 8, 8, W - 16, HALL_FLOOR - 8);
+  range(22).forEach((row) =>
+    range(20).forEach((i) => rect(c, scatter(row * 20 + i) > 0.5 ? "#281412" : "#221110", 8 + i * 12 + (row % 2) * 6, 8 + row * 4, 11, 3)));
+  [34, 78, 128, 178, 222].forEach((x) => {
+    range(62).forEach((i) => {
+      const half = i < 12 ? Math.round(Math.sqrt(144 - (12 - i) ** 2)) : 12;
+      rect(c, i < 14 ? "#2a3350" : i < 30 ? "#4a3a4e" : i < 46 ? "#6a4638" : "#7a5030", x - half, 20 + i, half * 2, 1);
+    });
+    [-8, -3, 3, 8].forEach((dx) => rect(c, "#120c10", x + dx, 20, 1, 62));
+    [34, 46, 58, 70].forEach((y) => rect(c, "#120c10", x - 12, y, 24, 1));
+  });
+  gear(c, 200, 62, 26, "#12402f", "#6a5020");
+  gear(c, 52, 70, 18, "#12402f", "#6a5020");
+  rect(c, "#2a2e36", 8, HALL_FLOOR, W - 16, 2);
+  // Below: layers of rock, seams of coal and timber.
+  range(DEEP - HALL_FLOOR).forEach((i) => {
+    const y = HALL_FLOOR + 2 + i;
+    range(32).forEach((k) => {
+      const seam = ((y + k * 0.4 + scatter(Math.floor(k / 3)) * 5) % 34) < 6;
+      rect(c, seam ? "#030406" : scatter(Math.floor(y / 5) * 32 + k) > 0.6 ? "#12151c" : "#0e1016", k * 8, y, 8, 1);
+    });
+  });
+  [120, 144, 168, 192, 216].forEach((y) =>
+    [30, 78, 178, 226].forEach((x) => {
+      rect(c, "#2c1c12", x, y - 20, 3, 20);
+      rect(c, "#2c1c12", x - 6, y - 21, 15, 3);
+      if (scatter(x + y) > 0.5) rect(c, "#7a5420", x + 5, y - 17, 2, 3);
+    }));
+};
+
+/** Steam that drifts up under the roof. */
+const steam = (c: Ctx, tick: number): void => {
+  c.globalAlpha = 0.12;
+  range(14).forEach((i) => {
+    const t = (scatter(i) + tick * 0.0016) % 1;
+    rect(c, "#c8d0dc", 40 + scatter(i + 30) * 170 + Math.sin(tick * 0.01 + i) * 6, 90 - t * 76, 6 + t * 8, 3 + t * 3);
+  });
+  c.globalAlpha = 1;
+};
+
 // ── Borders ─────────────────────────────────────────────────────────────────
 
 /** Repeating borders, seven pixels high: the Selbu star of knitted mittens, the meander, the eight-pointed
- *  star of tiles, and berries between leaves. */
+ *  star of tiles, berries between leaves, and the links of a chain. */
 const BORDERS: Readonly<Record<Culture, Sprite>> = {
   Norwegian: ["..#...#.......", ".##...##...#..", "..##.##...#.#.", "....#....#...#", "..##.##...#.#.", ".##...##...#..", "..#...#......."],
   Greek: ["#######.", "#.....#.", "#.###.#.", "#.#...#.", "#.#####.", "#.......", "########"],
   Balkan: ["#.....#.....", ".#...#.#...#", "..#.#...#.#.", "...#..#..#..", "..#.#...#.#.", ".#...#.#...#", "#.....#....."],
   Arabic: ["...#........", ".##.##......", ".#...#...#..", "#..#..#.#.#.", ".#...#...#..", ".##.##......", "...#........"],
+  German: ["..##....", ".####...", "##..##..", "#....###", "##..##..", ".####...", "..##...."],
   Russian: ["..#.......#.", ".#.#..#..#..", "#...#.##.#..", "..##...##...", "..#.##.#...#", "..#..#..#.#.", ".#.......#.."],
 };
 
@@ -306,7 +375,7 @@ export const border = (c: Ctx, culture: Culture, x: number, y: number, width: nu
 
 // ── All together ────────────────────────────────────────────────────────────
 
-const still = (culture: Culture): ((c: Ctx) => void) => ({ Norwegian: fjord, Greek: temple, Arabic: arcade, Balkan: bridge, Russian: snowHall })[culture];
+const still = (culture: Culture): ((c: Ctx) => void) => ({ Norwegian: fjord, Greek: temple, Arabic: arcade, Balkan: bridge, Russian: snowHall, German: hammerHall })[culture];
 const painted = new Map<Culture, HTMLCanvasElement>();
 
 /** The part that does not move is painted once and kept. */
@@ -315,7 +384,7 @@ const backdrop = (culture: Culture): HTMLCanvasElement => {
   if (known) return known;
   const canvas = document.createElement("canvas");
   canvas.width = W;
-  canvas.height = H;
+  canvas.height = culture === "German" ? DEEP : H;
   const c = canvas.getContext("2d");
   if (c) still(culture)(c);
   painted.set(culture, canvas);
@@ -339,6 +408,9 @@ export const drawDecor = (ctx: Ctx, culture: Culture, tick: number): void => {
       return;
     case "Russian":
       snowfall(ctx, tick);
+      return;
+    case "German":
+      steam(ctx, tick);
       return;
     default:
       assertNever(culture);

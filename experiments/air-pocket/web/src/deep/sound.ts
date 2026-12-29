@@ -13,6 +13,8 @@ export type Mood = {
   readonly pressure: "Calm" | "Urgent";
   /** What explosions break here. */
   readonly charges: "Rock" | "Ice";
+  /** How far down a mine this is, 0 to 1: the deeper, the duller the music. */
+  readonly depth: number;
 };
 
 type Env = { readonly at: number; readonly level: number; readonly attack?: number; readonly decay: number };
@@ -361,7 +363,23 @@ export const createKit = (ac: BaseAudioContext, out: AudioNode, volume: number) 
     hiss(band, { filter: "bandpass", hz: 9500, q: 6, at: at + 0.012, level: level * 0.8, decay: 0.14, pan: -0.3 });
   };
 
-  type Moment = { readonly song: Song; readonly bar: Bar; readonly beat: number; readonly round: number; readonly at: number; readonly open: number; readonly urgent: boolean };
+  /** The voice of the machines: two hard tones, almost the same, that open and close quickly. */
+  const synth = (hz: number, at: number, level: number, seconds: number, pan: number): void =>
+    note(band, { type: "square", hz, detune: [-6, 7], cutoff: [Math.min(8000, hz * 9), hz * 2.4], bite: 3, at, level, attack: 0.006, decay: 0.1 + seconds * 0.9, pan, room: 0.18, echo: 0.22 });
+  /** Its bass, short and always the same. */
+  const pulse = (hz: number, at: number, level: number, seconds: number): void => {
+    note(pumped, { type: "sawtooth", hz: hz * 2, detune: [-4, 5], cutoff: [1500, 190], bite: 7, at, level: level * 0.6, decay: seconds });
+    note(pumped, { type: "sine", hz, at, level, decay: seconds });
+  };
+  /** Steam let out of a valve, for a cymbal. */
+  const valve = (at: number, level: number, decay: number, pan: number): void => hiss(band, { filter: "bandpass", hz: 6800, slide: 4200, q: 0.9, at, level, decay, pan, room: 0.12 });
+  /** A plate of iron, for a snare. */
+  const plate = (at: number, level: number): void => {
+    clank(band, 290, { at, level: level * 0.55, decay: 0.16, room: 0.3, pan: -0.15 });
+    hiss(band, { filter: "bandpass", hz: 2400, q: 0.8, at, level, decay: 0.12, room: 0.3, pan: -0.15 });
+  };
+
+  type Moment = { readonly song: Song; readonly bar: Bar; readonly beat: number; readonly round: number; readonly at: number; readonly open: number; readonly urgent: boolean; readonly depth: number };
 
   const oudBand = ({ song, bar: { melody: line, chord, section }, beat, round, at, open, urgent }: Moment): void => {
     const melody = line[beat];
@@ -479,24 +497,66 @@ export const createKit = (ac: BaseAudioContext, out: AudioNode, volume: number) 
     if (round % 4 === 3 && beat >= 4) [0, 0.5].slice(0, quick ? 1 : 2).forEach((half) => tek(at + half * song.step, 0.1 * open));
   };
 
+  /** Machines that keep time, and a brass band of miners that joins them half-way. */
+  const machineBand = ({ song, bar: { melody: line, chord, section }, beat, round, at, open, urgent, depth }: Moment): void => {
+    const melody = line[beat];
+    const [alone, miners] = [section === "Alone", section === "Soft"];
+    /** The tune stays behind in the hall; the pulse goes all the way down. */
+    const tune = open * (1 - 0.55 * depth);
+    if (melody) {
+      const seconds = melody.steps * song.step;
+      if (miners || section === "High") {
+        const breath = seconds - 0.05;
+        const level = miners ? 1 : 0.8;
+        brass(melody.hz, at, breath, { level: 0.1 * tune * level, shine: 6, soft: 0.03, pan: -0.25, room: 0.35 });
+        brass(below(melody.hz, chord), at, breath, { level: 0.07 * tune * level, shine: 5, soft: 0.03, pan: 0.3, room: 0.35 });
+        brass(melody.hz / 2, at, breath, { level: 0.05 * tune * level, shine: 5, soft: 0.04, pan: 0.05, room: 0.35 });
+      }
+      if (!miners) {
+        synth(melody.hz, at, (alone ? 0.07 : 0.095) * tune, seconds, -0.1);
+        if (alone) bell(band, melody.hz * 2, { at, level: 0.03 * open, decay: 1.4, room: 0.6, echo: 0.4, pan: 0.3 });
+      }
+    }
+    if (open < 0.12) return;
+    if (beat === 0) pad(chord.notes, at, (miners ? 0.014 : 0.022) * open, song.meter * song.step * 1.05);
+    const play = song.pattern[beat];
+    if (miners) {
+      // The tuba walks in step with the machines.
+      if (beat % 8 === 0) tuba(beat === 0 ? chord.bass * 2 : chord.fifth * 1.5, at, 0.2 * open, song.step * 3);
+      if (beat % 8 === 4) chord.notes.forEach((hz, i) => brass(hz, at + i * 0.004, song.step * 1.2, { level: 0.028 * open, shine: 5, pan: 0.45 - i * 0.4, room: 0.2 }));
+    }
+    if (play === "1" || play === "5") pulse(play === "1" ? chord.bass : chord.fifth, at, (miners ? 0.1 : 0.17) * open, song.step * 1.7);
+    // A small wheel that turns three times while the great one turns twice.
+    if (!alone && !miners && round % 8 >= 4) {
+      const hz = chord.notes[(round * song.meter + beat) % 3] ?? chord.bass * 4;
+      note(band, { type: "square", hz: hz * 2, cutoff: [3200, 900], at, level: 0.018 * open, decay: 0.07, pan: 0.4, echo: 0.25 });
+    }
+    const [deep, sharp] = [song.drums.low[beat], song.drums.high[beat]];
+    if (deep === "X") kick(at, (alone ? 0.28 : 0.36) * open);
+    if (alone && round % song.bars.length < 4) return;
+    if (sharp === "X") plate(at, 0.15 * open);
+    if (sharp === "x" || urgent) valve(at, (beat % 4 === 2 ? 0.06 : 0.035) * open, beat === 14 ? 0.16 : 0.05, beat % 8 === 2 ? 0.35 : -0.35);
+  };
+
   /** How loud each band plays, so that all caverns are equally loud. */
-  const LEVELS: Readonly<Record<Song["band"], number>> = { Oud: 0.8, Brass: 0.62, Balalaika: 0.62 };
+  const LEVELS: Readonly<Record<Song["band"], number>> = { Oud: 0.8, Brass: 0.62, Balalaika: 0.62, Machine: 0.66 };
 
   /** One step of the music, `index` steps into the song. */
-  const step = (song: Song, index: number, at: number, { open, pressure }: Mood): void => {
+  const step = (song: Song, index: number, at: number, { open, pressure, depth }: Mood): void => {
     const beat = index % song.meter;
     const round = Math.floor(index / song.meter);
     const bar = song.bars[round % song.bars.length];
     if (bar === undefined) return;
     const urgent = pressure === "Urgent";
     const melody = bar.melody[beat];
-    tone.frequency.setTargetAtTime(mix(500, urgent ? 9000 : 16000, open * open), at, 0.1);
+    // Rock swallows the high notes first.
+    tone.frequency.setTargetAtTime(mix(500, urgent ? 9000 : 16000, open * open) * Math.pow(0.055, depth), at, 0.1);
     retime(song.step * 3, at);
     band.gain.setTargetAtTime(LEVELS[song.band], at, 0.02);
     // The beeper hands over to the band, but never leaves entirely.
-    const old = mix(0.07, bar.section === "Soft" || song.band === "Balalaika" ? 0 : 0.009, smooth(0.15, 0.8, open));
+    const old = mix(0.07, bar.section === "Soft" || song.band === "Balalaika" || song.band === "Machine" ? 0 : 0.009, smooth(0.15, 0.8, open));
     if (melody && old > 0) beep(melody.hz, at, old, melody.steps * song.step * 0.7);
-    const now: Moment = { song, bar, beat, round, at, open, urgent };
+    const now: Moment = { song, bar, beat, round, at, open, urgent, depth };
     switch (song.band) {
       case "Oud":
         oudBand(now);
@@ -506,6 +566,9 @@ export const createKit = (ac: BaseAudioContext, out: AudioNode, volume: number) 
         return;
       case "Balalaika":
         balalaikaBand(now);
+        return;
+      case "Machine":
+        machineBand(now);
         return;
       default:
         assertNever(song.band);
@@ -572,7 +635,7 @@ export const createKit = (ac: BaseAudioContext, out: AudioNode, volume: number) 
   const thud = (at: number, hz: number, level: number, decay: number, pan: number): void =>
     note(cues, { type: "sine", hz, slide: hz * 0.38, slideTime: decay * 0.5, at, level, decay, pan, room: 0.12 });
 
-  const cue = (e: Effect, at: number, pan: number, { charges }: Mood): void => {
+  const cue = (e: Effect, at: number, { pan, near }: { readonly pan: number; readonly near: number }, { charges }: Mood): void => {
     switch (e.kind) {
       case "Jumped":
         hiss(cues, { filter: "bandpass", hz: 700, slide: 2200, at, level: 0.07, attack: 0.02, decay: 0.12, pan });
@@ -624,6 +687,25 @@ export const createKit = (ac: BaseAudioContext, out: AudioNode, volume: number) 
         thud(at, 120, 0.55, 0.35, 0);
         clank(cues, 170, { at, level: 0.24, decay: 0.8, room: 0.6 });
         hiss(cues, { filter: "lowpass", hz: 1800, slide: 200, at, level: 0.2, decay: 0.18, room: 0.4 });
+        return;
+      case "BeltsTurned":
+      case "BeltsBack": {
+        // The lever, and the motor: slower and slower, and off again the other way.
+        const [from, to] = e.kind === "BeltsTurned" ? [150, 210] : [210, 150];
+        clank(cues, 260, { at, level: 0.13, decay: 0.3, pan, room: 0.4 });
+        note(cues, { type: "sawtooth", hz: from, slide: 45, slideTime: 0.22, detune: [-9, 9], cutoff: [900, 300], bite: 3, at, level: 0.1, decay: 0.26, room: 0.3 });
+        note(cues, { type: "sawtooth", hz: 45, slide: to, slideTime: 0.4, detune: [-9, 9], cutoff: [300, 1400], bite: 3, at: at + 0.24, level: 0.11, attack: 0.03, decay: 0.5, room: 0.3 });
+        return;
+      }
+      case "EngineMoved":
+        // Timber that takes a load, and a rod that slides past.
+        [0, 0.09].forEach((later, i) => note(cues, { type: "sawtooth", hz: 88 + i * 21, slide: 71 + i * 17, detune: [0, 31], cutoff: [700, 260], bite: 6, at: at + later, level: 0.05 * near, attack: 0.02, decay: 0.16, pan, room: 0.35 }));
+        hiss(cues, { filter: "bandpass", hz: 260, slide: 520, q: 1.3, at, level: 0.13 * near, attack: 0.3, decay: 0.7, pan, room: 0.2 });
+        return;
+      case "HammerFell":
+        thud(at, 118, 0.36 * near, 0.24, pan);
+        clank(cues, 196, { at, level: 0.11 * near, decay: 0.32, pan, room: 0.45 });
+        hiss(cues, { filter: "highpass", hz: 2600, slide: 5200, at: at + 0.05, level: 0.06 * near * near, attack: 0.02, decay: 0.3, pan, room: 0.2 });
         return;
       case "ChargeTaken":
         clank(cues, 520, { at, level: 0.07, decay: 0.2, pan, room: 0.3 });

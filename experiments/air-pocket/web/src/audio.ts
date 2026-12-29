@@ -56,6 +56,14 @@ const effectSteps = (effect: Effect): Steps => {
       return [[700 + (3 - effect.beats) * 250, 0.03]];
     case "GatesShut":
       return arpeggio([160, 110, 80], 0.04);
+    case "BeltsTurned":
+      return arpeggio([330, 262, 196, 262, 330, 392], 0.03);
+    case "BeltsBack":
+      return arpeggio([392, 330, 262, 196], 0.03);
+    case "EngineMoved":
+      return [];
+    case "HammerFell":
+      return [[120, 0.012], [80, 0.014], [55, 0.03]];
     case "ChargeTaken":
       return arpeggio([440, 587, 880], 0.04);
     case "FuseLit":
@@ -127,11 +135,13 @@ export type MusicLevel = "Normal" | "Low" | "Off";
 export const nextMusicLevel = (level: MusicLevel): MusicLevel => (level === "Normal" ? "Low" : level === "Low" ? "Off" : "Normal");
 const VOLUME: Readonly<Record<MusicLevel, number>> = { Normal: 0.5, Low: 0.2, Off: 0 };
 
+/** Where something is heard: `pan` from -1 (left) to 1 (right), `near` from 0 (hardly to be heard) to 1. */
+export type Heard = { readonly pan: number; readonly near: number };
+
 export type Sound = {
   /** Call from a user gesture (key/touch): browsers only start audio after one. */
   readonly unlock: () => void;
-  /** `pan` is where it is heard: -1 left, 1 right. */
-  readonly play: (effect: Effect, pan: number) => void;
+  readonly play: (effect: Effect, heard: Heard) => void;
   readonly setStyle: (style: Style) => void;
   /** Which tune belongs to where the player is, how much of the air there is used up (0 to 1), how many
    *  ticks the cavern has run, and how the tune should go. */
@@ -271,7 +281,7 @@ export const createSound = (level: MusicLevel): Sound => {
       const a = audio();
       if (a !== undefined && a.ac.state === "suspended") void a.ac.resume();
     },
-    play: (effect, pan) => {
+    play: (effect, { pan, near }) => {
       if (effect.kind === "CavernEntered") {
         // A new try goes on with the next part, so that a hard cavern is not always the same few bars.
         origin = position = nextPart(gear === "Walk" ? position : resume, songOf(culture, "Walk"));
@@ -279,8 +289,8 @@ export const createSound = (level: MusicLevel): Sound => {
       }
       const a = audio();
       if (a === undefined) return;
-      if (style.kind === "Modern") modern()?.cue(effect, a.ac.currentTime, pan, style);
-      else voice(effectSteps(effect), a.ac.currentTime, 0.12, a.out);
+      if (style.kind === "Modern") modern()?.cue(effect, a.ac.currentTime, { pan, near }, style);
+      else voice(effectSteps(effect), a.ac.currentTime, 0.12 * near, a.out);
     },
     setStyle: (next) => {
       style = next;

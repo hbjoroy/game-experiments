@@ -28,7 +28,11 @@ body.touch.landscape { --shade: 90px; }
 .hud-map { position: absolute; left: 50%; top: max(10px, env(safe-area-inset-top)); transform: translateX(-50%); display: none; border-radius: 6px; image-rendering: pixelated;
            background: rgba(4, 16, 14, 0.92); box-shadow: 0 0 0 1px rgba(111, 216, 176, 0.35); }
 .hud-map.shown { display: block; }
-.hud-map.shown ~ .hud-toast { margin-top: var(--map); }
+.hud-map.shown:not(.beside) ~ .hud-toast { margin-top: var(--map); }
+/* A tall one, from top to bottom, beside the picture. */
+.hud-map.beside { left: auto; right: 12px; top: max(52px, calc(env(safe-area-inset-top) + 42px)); transform: none; background: rgba(8, 9, 16, 0.86); box-shadow: 0 0 0 1px rgba(127, 159, 216, 0.4); }
+body.touch.landscape .hud-map.beside { right: auto; left: max(10px, env(safe-area-inset-left)); top: max(10px, env(safe-area-inset-top)); }
+body.touch.portrait .hud-map.beside { right: 8px; top: max(8px, env(safe-area-inset-top)); }
 .hud-toast { position: absolute; left: 50%; top: max(12px, env(safe-area-inset-top)); transform: translate(-50%, -10px); width: max-content; max-width: calc(100% - 32px); box-sizing: border-box; padding: 8px 18px;
              border-radius: 8px; background: rgba(28, 8, 5, 0.86); font-size: 20px; text-align: center; opacity: 0; transition: opacity 0.3s, transform 0.3s; }
 .hud-toast.shown { opacity: 1; transform: translate(-50%, 0); }
@@ -74,3 +78,7 @@ body.touch.landscape .hud-label { font-size: 11px; }
 body.touch.landscape .hud-toast { font-size: 15px; left: 36%; max-width: 52%; }
 body.touch.portrait .hud-panel { bottom: calc(var(--floor) + 4px); }
 body.touch .hud-sound { display: none; }
+/* What is said, next to the map. */
+body.touch .hud-map.beside.shown ~ .hud-toast { left: 8px; max-width: calc(100% - 96px - 28px); transform: translate(0, -10px); }
+body.touch.landscape .hud-map.beside.shown ~ .hud-toast { left: calc(max(10px, env(safe-area-inset-left)) + 106px); max-width: 48%; }
+body.touch .hud-map.beside.shown ~ .hud-toast.shown { transform: none; }

@@ -31,7 +31,7 @@ import {
   drawSprite,
   type Sprite,
 } from "./sprites";
-import { across, assertNever, type Point, type Scene, type Theme, type View } from "./types";
+import { across, assertNever, scrollOf, type Hammer, type Point, type Scene, type Theme, type View } from "./types";
 
 export const SCREEN_W = 256;
 export const SCREEN_H = 192;
@@ -72,6 +72,10 @@ const THEMES: Readonly<Record<Theme, Colors>> = {
   Malachite: {
     bg: "#04100e", floor: "#e08a48", floorDark: "#7a4020", wall: "#2a7a60", mortar: "#0e3a2e",
     crumble: "#b87a4a", belt: "#b8d0c8", beltDark: "#2e4a44", hazard: "#ff5a30", accent: "#7dffd0", band: "#1c5a48",
+  },
+  Brick: {
+    bg: "#0a0a10", floor: "#4f98f0", floorDark: "#27508a", wall: "#6e3426", mortar: "#2c1410",
+    crumble: "#a8804e", belt: "#b0b8c4", beltDark: "#3a424e", hazard: "#ff6a30", accent: "#ffc62e", band: "#24503e",
   },
 };
 
@@ -155,6 +159,10 @@ const drawTile = (ctx: CanvasRenderingContext2D, code: number, x: number, y: num
     }
     case 19:
       drawSprite(ctx, ICE, ICE_PALETTE, x, y);
+      return;
+    case 20: // cylinder of a steam hammer
+      rect(ctx, "#1a644c", x, y, TILE, TILE);
+      rect(ctx, "#2f8a6a", x + (home % 16 === 8 ? 2 : 6), y, 1, TILE);
       return;
     default: {
       if (code >= 8 && code <= 15) {
@@ -247,6 +255,36 @@ const drawCrane = (ctx: CanvasRenderingContext2D, crane: Scene["crane"], c: Colo
   range(4).forEach((i) => rect(ctx, c.beltDark, x + 1 + i, y + 2 + i, 22 - 2 * i, 1));
 };
 
+/** The steps of the man engine. An arrow on each shows where it goes next: gold for up, blue for down. */
+const drawEngine = (ctx: CanvasRenderingContext2D, engine: Scene["engine"], c: Colors): void => {
+  if (engine.kind === "None") return;
+  const { x, top, bottom, wide, stroke, raised, left } = engine;
+  const rods = [
+    { at: x, up: raised, way: left },
+    { at: x + wide, up: stroke - raised, way: left === "Up" ? "Down" : "Up" },
+  ] as const;
+  rods.forEach(({ at, up, way }) => {
+    rect(ctx, "#5a3a22", at + 7, top - 8, 2, bottom - top + 8);
+    range((bottom - top) / stroke).forEach((k) => {
+      const y = Math.round(bottom - k * stroke - up);
+      rect(ctx, "#a8703c", at + 1, y, wide - 2, 2);
+      rect(ctx, c.floorDark, at + 1, y + 2, wide - 2, 1);
+      const color = way === "Up" ? c.accent : "#4fb4ff";
+      range(3).forEach((i) => rect(ctx, color, at + 7 - i, y + (way === "Up" ? 4 + i : 6 - i), 2 + 2 * i, 1));
+    });
+  });
+};
+
+/** The head of a steam hammer. The floor glows before it falls. */
+const drawHammer = (ctx: CanvasRenderingContext2D, { x, y, lift, blow }: Hammer, c: Colors, tick: number): void => {
+  const hot = blow.kind === "Fall" || blow.kind === "Down" || (blow.kind === "Warn" && Math.floor(tick / 4) % 2 === 0);
+  if (hot) rect(ctx, "#ff3018", x, y, 16, 3);
+  rect(ctx, c.beltDark, x + 7, y - 28, 2, 18 - lift);
+  rect(ctx, c.belt, x, y - lift - 10, 16, 8);
+  rect(ctx, c.beltDark, x, y - lift - 4, 16, 1);
+  range(4).forEach((i) => rect(ctx, i % 2 === 0 ? c.accent : "#1a1510", x + i * 4, y - lift - 2, 4, 2));
+};
+
 // ── Screens ─────────────────────────────────────────────────────────────────
 
 const drawHud = (ctx: CanvasRenderingContext2D, s: Scene, c: Colors, hiScore: number, sound: string): void => {
@@ -270,6 +308,7 @@ const drawHud = (ctx: CanvasRenderingContext2D, s: Scene, c: Colors, hiScore: nu
   const charge = s.charges.find((c) => c.kind !== "Stowed");
   if (s.powder.kind === "Laid" && s.powder.cord.kind !== "Burnt")
     drawText(ctx, s.powder.cord.kind === "Whole" ? "PUSH THE BOX TO SET OFF THE BARRELS" : "KEEP AWAY FROM THE BARRELS!", SCREEN_W / 2, PLAY_H + 42, "#ffd23f", { align: "center" });
+  if (s.engine.kind === "Running") drawText(ctx, "STEP ACROSS EACH TIME THE STEPS STOP", SCREEN_W / 2, PLAY_H + 42, "#ffd23f", { align: "center" });
   if (charge) drawText(ctx, charge.kind === "Lit" ? "FUSE LIT: RUN!" : "DYNAMITE: WALK INTO THE RUBBLE", SCREEN_W / 2, PLAY_H + 42, "#ffd23f", { align: "center" });
   drawText(ctx, sound, SCREEN_W - 6, SCREEN_H - 8, DIM, { align: "right" });
 };
@@ -295,12 +334,17 @@ const drawScene = (ctx: CanvasRenderingContext2D, turned: Scene): void => {
   const s = centred(turned);
   const column = (col: number): number => (s.space.kind === "Round" ? (SCREEN_W - TILE) / 2 + across(turned, turned.player.x, col * TILE) : col * TILE);
   rect(ctx, c.bg, 0, 0, SCREEN_W, PLAY_H);
+  // A tall cavern scrolls behind the score panel, which is drawn afterwards.
+  ctx.save();
+  ctx.translate(0, -scrollOf(turned));
   drawDecor(ctx, s.culture, s.tick);
   s.tiles.forEach((code, i) => {
     const x = column(i % s.cols);
     if (x > -TILE && x < SCREEN_W) drawTile(ctx, code, x, Math.floor(i / s.cols) * TILE, (i % s.cols) * TILE, c, s);
   });
   drawCrane(ctx, s.crane, c);
+  drawEngine(ctx, s.engine, c);
+  s.hammers.forEach((h) => drawHammer(ctx, h, c, s.tick));
   drawExit(ctx, s.exit, c, s.tick);
   s.items.forEach((item, i) => {
     const color = CRYSTAL_COLORS[(Math.floor(s.tick / 8) + i) % CRYSTAL_COLORS.length] ?? WHITE;
@@ -310,6 +354,7 @@ const drawScene = (ctx: CanvasRenderingContext2D, turned: Scene): void => {
   drawPowder(ctx, s);
   s.guardians.forEach((g) => drawGuardian(ctx, g, s.tick));
   drawPlayer(ctx, s.player);
+  ctx.restore();
 };
 
 const panel = (ctx: CanvasRenderingContext2D, lines: readonly (readonly [string, string])[], y: number): void => {
@@ -325,8 +370,8 @@ export const hintsFor = ({ touch, gamepad }: RenderContext): Hints => (touch ? "
 
 const HELP: Readonly<Record<Hints, readonly string[]>> = {
   touch: ["LEFT THUMB: MOVE    RIGHT THUMB: JUMP", "HOLD A DIRECTION AND TAP JUMP", "TO JUMP SIDEWAYS", "TAP TO START"],
-  keys: ["ARROWS / A D: MOVE    SPACE / UP: JUMP", "PRACTICE: 1-5    M: SOUND    N: MUSIC", "F: FULLSCREEN    T: TOUCH CONTROLS", "PRESS SPACE TO START"],
-  pad: ["D-PAD / STICK: MOVE    A / B: JUMP", "PRACTICE: 1-5    M: SOUND    N: MUSIC", "F: FULLSCREEN    T: TOUCH CONTROLS", "PRESS A OR START"],
+  keys: ["ARROWS / A D: MOVE    SPACE / UP: JUMP", "PRACTICE: 1-6    M: SOUND    N: MUSIC", "F: FULLSCREEN    T: TOUCH CONTROLS", "PRESS SPACE TO START"],
+  pad: ["D-PAD / STICK: MOVE    A / B: JUMP", "PRACTICE: 1-6    M: SOUND    N: MUSIC", "F: FULLSCREEN    T: TOUCH CONTROLS", "PRESS A OR START"],
 };
 
 /** The button that continues, for short prompts. */
@@ -335,14 +380,14 @@ const PRESS: Readonly<Record<Hints, string>> = { touch: "TAP", keys: "SPACE", pa
 const drawTitle = (ctx: CanvasRenderingContext2D, levels: readonly string[], now: number, hints: Hints): void => {
   rect(ctx, "#0b0d14", 0, 0, SCREEN_W, SCREEN_H);
   drawText(ctx, "AIR POCKET", SCREEN_W / 2, 18, "#ffd23f", { scale: 3, align: "center" });
-  drawText(ctx, "A SHIFT IN FIVE CAVERNS", SCREEN_W / 2, 40, DIM, { align: "center" });
+  drawText(ctx, "A SHIFT IN SIX CAVERNS", SCREEN_W / 2, 40, DIM, { align: "center" });
   drawSprite(ctx, MINER.stand, MINER_PALETTE, 40, 56);
   drawSprite(ctx, CRYSTAL, { c: "#7dfcff", C: WHITE }, 60, 64);
   drawSprite(ctx, LAMPMOTH[Math.floor(now / 200) % 2] ?? LAMPMOTH[0], LAMPMOTH_PALETTE, 200, 60);
   drawText(ctx, "GRAB EVERY CRYSTAL, THEN", SCREEN_W / 2, 60, WHITE, { align: "center" });
   drawText(ctx, "RIDE THE LIFT OUT", SCREEN_W / 2, 68, WHITE, { align: "center" });
   drawText(ctx, "BEFORE YOUR AIR RUNS OUT.", SCREEN_W / 2, 76, WHITE, { align: "center" });
-  levels.forEach((name, i) => drawText(ctx, `${i + 1}. ${name}`, SCREEN_W / 2, 90 + i * 8, "#9effa0", { align: "center" }));
+  levels.forEach((name, i) => drawText(ctx, `${i + 1}. ${name}`, SCREEN_W / 2, 87 + i * 8, "#9effa0", { align: "center" }));
   const help = HELP[hints];
   help.slice(0, 3).forEach((line, i) => drawText(ctx, line, SCREEN_W / 2, 136 + i * 9, DIM, { align: "center" }));
   if (Math.floor(now / 500) % 2 === 0) drawText(ctx, help[3] ?? "", SCREEN_W / 2, 172, WHITE, { align: "center" });
