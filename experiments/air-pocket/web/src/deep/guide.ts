@@ -16,7 +16,7 @@ export type Guide =
   | { readonly kind: "Run"; readonly at: Point; readonly left: number }
   /** Nobody has been thrown by a horn yet: this is the nearest. */
   | { readonly kind: "Stand"; readonly at: Point }
-  /** The man engine stands still: this is the step to get on, or to step across to. */
+  /** The man engine stands still: this is the step to get on, or to step across to so as not to be carried back. */
   | { readonly kind: "Ride" | "Cross"; readonly at: Point }
   /** Walking against a belt gets nowhere: this lever turns it round. */
   | { readonly kind: "Turn"; readonly at: Point }
@@ -50,17 +50,36 @@ export const rodUnder = ({ player: p, engine }: Scene): "None" | "Left" | "Right
   return at < 0 || at >= 2 * engine.wide ? "None" : at < engine.wide ? "Left" : "Right";
 };
 
-/** While the steps stand still, the next one to stand on. */
-const riding = (s: Scene): Guide | undefined => {
-  const { player: p, engine } = s;
-  if (engine.kind === "None" || p.pose === "Air" || (engine.raised > 0 && engine.raised < engine.stroke)) return undefined;
-  const { x, wide } = engine;
-  const above = (left: number): Point => ({ x: left + wide / 2 - 4, y: p.y + 2 });
+export type Way = "Up" | "Down";
+/** Where the step the player stands on is going, or goes next. */
+export const wayUnder = (s: Scene): Way | "None" => {
   const rod = rodUnder(s);
-  if (rod !== "None") return { kind: "Cross", at: above(rod === "Left" ? x + wide : x) };
+  if (s.engine.kind === "None" || rod === "None") return "None";
+  const { left } = s.engine;
+  return rod === "Left" ? left : left === "Up" ? "Down" : "Up";
+};
+export const isStill = ({ engine }: Scene): boolean => engine.kind === "None" || engine.raised <= 0 || engine.raised >= engine.stroke;
+
+/** While the steps stand still, the next one to stand on. `carried`: which way the player was taken last. */
+const riding = (s: Scene, carried: Way | "None"): Guide | undefined => {
+  const { player: p, engine } = s;
+  if (engine.kind === "None" || p.pose === "Air" || !isStill(s)) return undefined;
+  const { x, wide, top, bottom, stroke, raised } = engine;
+  /** The step of a rod that is level with the player, if it has one there: at the ends only one of them does. */
+  const level = (which: "Left" | "Right"): Point | undefined => {
+    const k = (bottom - (which === "Left" ? raised : stroke - raised) - p.y - 16) / stroke;
+    const near = Math.round(k);
+    return Math.abs(k - near) < 0.3 && near >= 0 && near < (bottom - top) / stroke ? { x: (which === "Left" ? x : x + wide) + wide / 2 - 4, y: p.y + 2 } : undefined;
+  };
+  const rod = rodUnder(s);
+  if (rod !== "None") {
+    const other = carried === "None" || carried === wayUnder(s) ? undefined : level(rod === "Left" ? "Right" : "Left");
+    return other && { kind: "Cross", at: other };
+  }
   const [before, after] = [x - p.x - 8, p.x - x - 2 * wide];
   if (Math.min(Math.abs(before), Math.abs(after)) > 28) return undefined;
-  return { kind: "Ride", at: above(before > after ? x : x + wide) };
+  const first = level(before > after ? "Left" : "Right");
+  return first && { kind: "Ride", at: first };
 };
 
 /** Pushing against a belt that is as fast as the player. */
@@ -76,11 +95,11 @@ const tilesOf = (s: Scene, wanted: number): readonly Point[] =>
   s.tiles.flatMap((code, i) => (code === wanted ? [{ x: (i % s.cols) * TILE, y: Math.floor(i / s.cols) * TILE }] : []));
 
 /** What the player has found out: what horns do, and how to ride the man engine. */
-export type Known = { readonly horns: "New" | "Known"; readonly engine: "New" | "Known" };
+export type Known = { readonly horns: "New" | "Known"; readonly engine: "New" | "Known"; readonly carried: Way | "None" };
 
 export const guideFor = (s: Scene, known: Known): Guide | undefined => {
   const p = s.player;
-  const machine = stuck(s) ?? (known.engine === "New" ? riding(s) : undefined);
+  const machine = stuck(s) ?? (known.engine === "New" ? riding(s, known.carried) : undefined);
   if (machine) return machine;
   if (known.horns === "New") {
     // The left tile of each horn on the player's level. The marker goes between its two tiles.

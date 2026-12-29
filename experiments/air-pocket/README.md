@@ -1,9 +1,9 @@
 # Air Pocket
 
 > A single-screen platformer in the spirit of *Manic Miner* (1983): grab every crystal in the
-> cavern, then reach the lift before your air runs out. Five caverns, original art and levels.
+> cavern, then reach the lift before your air runs out. Six caverns, original art and levels.
 > The third one starts as pixels and unfolds into 3D; in the fourth the camera turns as you climb; the fifth
-> rolls itself up into a tower that you walk round.
+> rolls itself up into a tower that you walk round; the sixth goes down into a mine two screens deep.
 
 **Status:** prototype · **Targets:** web (Rust → wasm, Canvas 2D and three.js), native (macroquad)
 
@@ -27,7 +27,7 @@ a minute or two.
 
 Controls: **←/→** or **A/D** move · **Space/↑/W** jump · **↓/S** hop off the front of a catwalk (3D caverns) ·
 **Space/Enter** start ·
-**1–5** on the title screen start a practice game at that cavern · **M** sound on/off ·
+**1–6** on the title screen start a practice game at that cavern · **M** sound on/off ·
 **N** music normal/low/off · **F** fullscreen · **T** on-screen touch controls.
 A faint bar in the top-right corner (it brightens on hover) holds the same switches: TOUCH, FULLSCREEN,
 SOUND and MUSIC. With TOUCH on, a mouse can also press the on-screen buttons.
@@ -43,7 +43,7 @@ MUSIC buttons replace M/N; TOUCH turns the buttons off again. That choice and th
 
 | Mechanic | Here | Original, for reference |
 |----------|------|-------------------------|
-| Cavern | 32×16 tiles of 8 px, one screen (the last one is 64 wide and joined at the ends) | 32×16 cells |
+| Cavern | 32×16 tiles of 8 px, one screen (the fifth is 64 wide and joined at the ends, the sixth 28 rows high) | 32×16 cells |
 | Walk | 1 px per tick | — |
 | Jump | fixed 32-tick arc, 26 px high, no steering mid-air | fixed 18-frame arc, ~20 px |
 | Fall | 3 px/tick straight down, no steering; walk off ≤ 4 tiles safe, 5 fatal; jump down ≤ 2 tiles below take-off safe, 3 fatal | 4 px/frame, no steering; walk-off fatal after ~40 px; jump-down fatal ~24 px below take-off |
@@ -57,7 +57,7 @@ MUSIC buttons replace M/N; TOUCH turns the buttons off again. That choice and th
 | Clearing | leftover air is counted into the score, 1 point per unit | 1 point per air unit |
 | Death | cavern resets (crystals, air, crumbled floors); score kept | same |
 | Lives | 3; extra life every 10,000 points | extra life every 10,000 |
-| After cavern 5 | victory screen, then another lap with score and lives kept | game loops |
+| After cavern 6 | victory screen, then another lap with score and lives kept | game loops |
 
 ### Furnace Deep: into the screen
 
@@ -97,15 +97,26 @@ do throw you into a moth if one happens to be there.
 
 The barrels can be set off first or last: the automatic player finishes both ways.
 
+### Hammer Hall: down into the mine
+
+| Mechanic | How it works |
+|----------|--------------|
+| Tall cavern | 28 rows: a machine hall on top of its coal mine. It opens with all of it in the picture, then the camera dives in to the player and follows up and down. A map at the side shows the whole mine |
+| Man engine | two rods with steps, side by side in the shaft, as in the mines of the Harz from the 1830s. One goes up three tiles while the other goes down; then both stand still for a second. Stay on a step and it takes you back; step across at every stop and you keep going the same way. Arrows on the steps show where each goes next: gold up, blue down. It never hurts by itself |
+| Steam hammers | four, in two pairs. Each strikes once in a bar of 1.9 s, on its own beat, and the floor under it glows red for half a second before. There is a safe spot between the two of a pair |
+| Belts and lever | the conveyors of Belt Junction, with coal on them. Two belts run against you on the way to a crystal, one of them under a roof too low to jump; the lever turns both round for six seconds after you let go |
+
+Everything keeps time with the tune: a hammer on every beat, the man engine sets off on the third.
+
 ## Structure
 
 - `crates/core` — pure rules, no platform deps
   - `model.rs` — types and tuning constants (`Phase`, `Run`, `Cavern`, `Player`, `Motion`, `Tile`, `Event`, `Effect`)
   - `level.rs` — text-map format and parser (`LevelError` for bad maps)
-  - `levels.rs` — the five caverns
+  - `levels.rs` — the six caverns
   - `physics.rs` — movement, landing, conveyors, crumbling, guardians, collisions, depth,
-    horns, the crane, the joint of a round cavern
-  - `devices.rs` — levers, gates, dynamite, rubble, powder barrels
+    horns, the crane, the man engine, steam hammers, the joint of a round cavern
+  - `devices.rs` — levers, gates, belts that turn, dynamite, rubble, powder barrels
   - `rules.rs` — the phase state machine: `update(State, Event) -> (State, Vec<Effect>)`
   - `view.rs` — serialisable `View` for renderers (tile codes, sprites, HUD values)
   - `tests.rs` — behaviour tests, property tests, a reachability search over every level, and an
@@ -117,10 +128,12 @@ The barrels can be set off first or last: the automatic player finishes both way
   - `src/deep/` — the 3D caverns, a separate download: `stage.ts` (camera, light, the unfolding, glow),
     `cave.ts` (rock and ironwork built from the tile map), `props.ts` (crystals, levers, gates, dynamite,
     lift), `foundry.ts` (horns, crane), `powder.ts` (barrels, cord, ice), `actors.ts` (miner, guardians), `sparks.ts`, `look.ts` (materials, lava), `hud.ts`,
-    `guide.ts` (where to go with the dynamite, where to stand for a horn, which barrel is next), `decor.ts` (lanterns,
+    `guide.ts` (where to go with the dynamite, where to stand for a horn, which barrel or step is next), `decor.ts` (lanterns,
     arches, tiles, bridge, rugs)
   - the round cavern: `bend.ts` (rolls the strip up), `tower.ts` (its stone, catwalks and windows), `hall.ts` (what stands
-    round it), `chart.ts` (the map)
+    round it), `chart.ts` (the map, also of the tall one)
+  - the tall cavern: `works.ts` (the machine hall and the evening outside), `mine.ts` (rock, coal seams, timber, belts),
+    `engine.ts` (the man engine and the steam hammers)
   - `src/tune.ts` — the tunes and their chords; `src/audio.ts` plays them on the beeper, `src/deep/sound.ts` with a band
   - `src/decor.ts` — the pictures behind the pixel caverns, and the borders
 
@@ -135,6 +148,7 @@ Every cavern takes after a place (`Culture` in `level.rs`), which decides its tu
 | Furnace Deep | the Arab world | "Fanous" (the lantern): mode hijaz, rhythm maqsum, for oud, darbuka and strings in the modern band | brass lanterns, horseshoe arches, star tiles |
 | Brass Foundry | the Balkans | "Truba" (the trumpet): a brass band dance in 9/8, mode hijaz, for two trumpets, small horns, tuba and a big drum | an old stone bridge, a wall of giant horns, woven rugs over the railings, strings of lamps |
 | Malachite Shaft | Russia | "Malakhit" (malachite): a deep choir alone, then balalaikas in a dance in D minor, at double speed while the cord burns | green stone with copper arches and chandeliers, carved window frames, flowers painted on black wood, snow over a frozen lake |
+| Hammer Hall | Germany | "Fahrkunst" (the man engine): a tune for machines with a pulse that never changes, in the manner of the 1970s; half-way the brass band of the miners joins in. The deeper you are, the duller it gets, until mostly the pulse is left | a brick machine hall with arched windows, green and gold wheels, steam; the skyline of the Ruhr; coal seams, timber and lamps |
 
 A tune is text in `src/tune.ts`: eight-bar parts, one line per bar (`"D: D4 _ F#4 A4 _ F#4"`), and the order they are
 played in. A bar of the wrong length or an unknown note stops the game from starting, so the smoke test finds it.
@@ -143,14 +157,14 @@ played in. A bar of the wrong length or an unknown note stops the game from star
 
 Add a `LevelDef` to `crates/core/src/levels.rs` (legend in `level.rs`), then run `cargo test`.
 `space: Space::Flat` gives a pixel cavern, `Space::Terraced { rise, step }` a 3D one, `Space::Round { rise, step }` a tower (its map
-is twice as wide): the web client builds the scenery from the same map (`?quality=high` keeps the glow on slow
+is twice as wide), `Space::Tall { rise, step }` one of 28 rows: the web client builds the scenery from the same map (`?quality=high` keeps the glow on slow
 machines, for screenshots). Keep to seven lamps per 3D cavern (see Decisions).
 `every_level_is_completable` searches every input sequence and fails if any crystal can't be reached
 **or can't be left again** (from the crystal you must be able to get back to the start without dying,
 so crystals can be collected in any order), or if the lift is unreachable. It lists every problem at
 once. It ignores guardians and treats crumbling floors as permanent, so timing still needs a play test.
 Other tests check that every gate can be reached from a lever in half the time it stays open, and that every
-rubble wall can be blasted. To print the keys the automatic player pressed in caverns 3 to 5:
+rubble wall can be blasted. To print the keys the automatic player pressed in caverns 3 to 6:
 `cargo test -p air_pocket_core played -- --nocapture`.
 To see what is reachable:
 `cargo test -p air_pocket_core reach_map -- --ignored --nocapture`.
@@ -285,9 +299,22 @@ To see what is reachable:
 - 2026-12-29 — **What the graphics card drew, it can lose**: phones take graphics memory back from pages out of sight. The
   malachite and the reflections are drawn on the card, so the cavern is built anew when it comes back.
 
+- 2026-12-29 — **Cavern 6, Hammer Hall**: up and down instead of round. The rules know only that this map has more rows
+  (`Space::Tall`), so the same search proves it can be done, and the pixel view and the native shell simply scroll.
+- 2026-12-29 — **The man engine is a pair of ledges that move** (`Engine::steps` gives them for any tick), like the bucket of
+  Brass Foundry but upwards: it carries whoever stands on it, catches whoever it rises under, and landing on it is never
+  fatal. A test rides it with every input at every moment and nobody dies.
+- 2026-12-29 — **A hint only when it is the right thing to do**: "Step across" appears once you have been carried and your
+  step is about to go back, not as soon as you stand on one, and never where the other rod has no step.
+- 2026-12-29 — **One lamp that goes along**: with three moths there is only one of the seven left for the scene, so it stays
+  with the player, and the light of the mine's own lamps is painted onto the rock when it is built.
+- 2026-12-29 — **The opening shot gives way**: whoever starts walking at once gets the camera at once. With
+  `prefers-reduced-motion` there is no dive.
+
 ## Ideas / next steps
 
-- Cavern 6: Germany (Ruhr mine, machines); gates on different timers; a cart to ride.
+- Hammer Hall after play-testing: speed of the man engine, how dark the bottom is, how dull the music gets there.
+- Gates on different timers; a cart to ride.
 
 - Sound and decoration in the native shell (`macroquad::audio`).
 - More tile types: keys that move, a light-beam that drains air.

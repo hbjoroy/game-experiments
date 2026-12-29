@@ -11,7 +11,7 @@ import { bendable, createTurntable, nearest, rolled, setBend } from "./bend";
 import { createCave, planOf, type Plan } from "./cave";
 import { createDecor } from "./decor";
 import { swayOf } from "./engine";
-import { guideFor, rodUnder, type Guide } from "./guide";
+import { guideFor, isStill, rodUnder, wayUnder, type Guide, type Way } from "./guide";
 import { createHall } from "./hall";
 import { createHud, type HudContext, type Marker } from "./hud";
 import { clamp, ease, mix, smooth, worldX, worldY, worldZ } from "./kit";
@@ -157,6 +157,7 @@ export const createStage = (container: HTMLElement, untouched: (level: number) =
   const ENOUGH = 4;
   let crossed = 0;
   let rod: ReturnType<typeof rodUnder> = "None";
+  let carried: Way | "None" = "None";
   let quality: "Full" | "NoGlow" = "Full";
   let resolution = 1;
   let slow = 0;
@@ -406,8 +407,11 @@ export const createStage = (container: HTMLElement, untouched: (level: number) =
   const guideNow = (s: Scene): Guide | undefined => {
     const now = rodUnder(s);
     if (now !== "None" && rod !== "None" && now !== rod) crossed += 1;
-    if (s.player.pose !== "Air") rod = now;
-    const guide = guideFor(s, { horns, engine: crossed < ENOUGH ? "New" : "Known" });
+    if (s.player.pose !== "Air") {
+      rod = now;
+      if (now === "None" || !isStill(s)) carried = wayUnder(s);
+    }
+    const guide = guideFor(s, { horns, engine: crossed < ENOUGH ? "New" : "Known", carried });
     if (guide?.kind === "Fetch") fetch = { guide, until: clock + 6 };
     const wanted = s.charges.some((c) => c.kind === "Stowed") && fetch !== undefined && clock < fetch.until;
     return guide ?? (wanted ? fetch?.guide : undefined);

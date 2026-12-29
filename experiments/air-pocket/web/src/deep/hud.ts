@@ -61,7 +61,7 @@ const EXPLAIN: Readonly<Record<Guide["kind"], string>> = {
   Next: "The barrels go off one after the other, on the beat",
   Flee: "This barrel goes off next. Get away from it!",
   Ride: "Get on when the steps stand still. Gold arrows go up next, blue ones down",
-  Cross: "Step across each time they stop, and you keep going the same way",
+  Cross: "This step goes back now. Step across, and you keep going the same way",
   Turn: "The belt is as fast as you are. The lever turns it round",
 };
 /** A guide and where it is on the page (CSS px). */
