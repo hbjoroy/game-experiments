@@ -1,10 +1,12 @@
-//! Things in a cavern that react to the player: levers and gates on a timed latch, and dynamite.
+//! Things in a cavern that react to the player: levers and gates on a timed latch, dynamite,
+//! and powder barrels on a cord.
 
 use crate::model::{
-    BLAST_REACH, Charge, Controls, Door, Effect, FUSE_TICKS, Guardian, LATCH_TICKS, Latch, Motion,
-    Player, Point, Space, TICKS_PER_SECOND, TILE, Tile,
+    BLAST_REACH, CORD_TICKS, Charge, Controls, Cord, Door, Effect, FUSE_TICKS, Grid, Guardian,
+    LATCH_TICKS, Latch, Motion, Player, Point, Powder, Space, TICKS_PER_SECOND, TILE, Tile,
+    VOLLEY_TICKS,
 };
-use crate::physics::{Rect, cells_of, guardian_rect, player_rect, tile_at, within_reach};
+use crate::physics::{Rect, cells_of, guardian_rect, meet, player_rect};
 
 pub const fn tile_rect(p: Point) -> Rect {
     Rect {
@@ -20,23 +22,20 @@ pub const fn tile_rect(p: Point) -> Rect {
 
 fn touches_lever(space: Space, levers: &[Point], player: &Player) -> bool {
     levers.iter().any(|&lever| {
-        tile_rect(lever).overlaps(player_rect(player))
-            && within_reach(space.depth_of_row(lever.y / TILE), player.depth)
+        meet(space, tile_rect(lever), player_rect(player))
+            && space.within_reach(space.depth_of_row(lever.y / TILE), player.depth)
     })
 }
 
-fn set_gates(tiles: Vec<Tile>, door: Door) -> Vec<Tile> {
-    tiles
-        .into_iter()
-        .map(|t| match t {
-            Tile::Gate(_) => Tile::Gate(door),
-            other => other,
-        })
-        .collect()
+fn set_gates(tiles: Grid, door: Door) -> Grid {
+    tiles.map(|t| match t {
+        Tile::Gate(_) => Tile::Gate(door),
+        other => other,
+    })
 }
 
-fn overlaps_tile(tiles: &[Tile], rect: Rect, wanted: fn(Tile) -> bool) -> bool {
-    cells_of(rect).any(|(col, row)| wanted(tile_at(tiles, col, row)))
+fn overlaps_tile(tiles: &Grid, rect: Rect, wanted: fn(Tile) -> bool) -> bool {
+    cells_of(rect).any(|(col, row)| wanted(tiles.at(col, row)))
 }
 
 /// Once a second, then four times a second for the last two.
@@ -54,15 +53,14 @@ fn latch_tick(left: u32) -> Option<Effect> {
 /// is in it.
 pub fn step_latch(
     latch: Latch,
-    tiles: Vec<Tile>,
-    space: Space,
+    tiles: Grid,
     levers: &[Point],
     player: &Player,
-) -> (Latch, Vec<Tile>, Option<Effect>) {
+) -> (Latch, Grid, Option<Effect>) {
     let full = Latch::Open {
         ticks_left: LATCH_TICKS,
     };
-    match (touches_lever(space, levers, player), latch) {
+    match (touches_lever(tiles.space(), levers, player), latch) {
         (true, Latch::Shut) => (
             full,
             set_gates(tiles, Door::Open),
@@ -99,7 +97,7 @@ pub const fn blast_rect(at: Point) -> Rect {
     }
 }
 
-fn pushes_rubble(tiles: &[Tile], player: &Player, controls: Controls) -> bool {
+fn pushes_rubble(tiles: &Grid, player: &Player, controls: Controls) -> bool {
     let body = player_rect(player);
     let ahead = Rect {
         x: body.x + controls.drift.dx(),
@@ -111,12 +109,12 @@ fn pushes_rubble(tiles: &[Tile], player: &Player, controls: Controls) -> bool {
 /// One tick for one stick of dynamite: what becomes of it, and what to tell the world.
 fn step_charge(
     charge: Charge,
-    tiles: &[Tile],
+    tiles: &Grid,
     player: &Player,
     controls: Controls,
 ) -> (Option<Charge>, Option<Effect>) {
     match charge {
-        Charge::Stowed(at) if tile_rect(at).overlaps(player_rect(player)) => {
+        Charge::Stowed(at) if meet(tiles.space(), tile_rect(at), player_rect(player)) => {
             (Some(Charge::Carried), Some(Effect::ChargeTaken))
         }
         Charge::Carried if pushes_rubble(tiles, player, controls) => {
@@ -138,7 +136,7 @@ fn step_charge(
 
 pub fn step_charges(
     charges: Vec<Charge>,
-    tiles: &[Tile],
+    tiles: &Grid,
     player: &Player,
     controls: Controls,
 ) -> (Vec<Charge>, Vec<Effect>) {
@@ -152,6 +150,46 @@ pub fn step_charges(
     )
 }
 
+// ── Powder barrels ──────────────────────────────────────────────────────────
+
+/// How many barrels have gone off by `tick`, if the first does at tick `first`.
+pub const fn gone_off(first: u32, tick: u32) -> usize {
+    if tick < first {
+        0
+    } else {
+        ((tick - first) / VOLLEY_TICKS) as usize + 1
+    }
+}
+
+/// Touching the plunger lights the cord. From then on the barrels go off by themselves, on the beat.
+pub fn step_cord(
+    cord: Cord,
+    tick: u32,
+    space: Space,
+    powder: Option<&Powder>,
+    player: &Player,
+) -> (Cord, Option<Effect>) {
+    let Some(Powder { plunger, kegs }) = powder else {
+        return (cord, None);
+    };
+    match cord {
+        Cord::Whole if meet(space, tile_rect(*plunger), player_rect(player)) => {
+            let first = (tick + CORD_TICKS).next_multiple_of(VOLLEY_TICKS);
+            (Cord::Burning { lit: tick, first }, Some(Effect::CordLit))
+        }
+        Cord::Burning { first, .. }
+            if tick >= first && (tick - first).is_multiple_of(VOLLEY_TICKS) =>
+        {
+            let gone = gone_off(first, tick);
+            let left = if gone < kegs.len() { cord } else { Cord::Burnt };
+            (left, kegs.get(gone - 1).map(|&at| Effect::Blast { at }))
+        }
+        Cord::Whole | Cord::Burning { .. } | Cord::Burnt => (cord, None),
+    }
+}
+
+// ── Blasts ──────────────────────────────────────────────────────────────────
+
 /// What this tick's effects blew up.
 pub fn blasts(effects: &[Effect]) -> Vec<Rect> {
     effects
@@ -163,32 +201,25 @@ pub fn blasts(effects: &[Effect]) -> Vec<Rect> {
         .collect()
 }
 
-pub fn in_blast(blasts: &[Rect], rect: Rect) -> bool {
-    blasts.iter().any(|b| b.overlaps(rect))
+pub fn in_blast(space: Space, blasts: &[Rect], rect: Rect) -> bool {
+    blasts.iter().any(|&b| meet(space, b, rect))
 }
 
-pub fn clear_rubble(tiles: Vec<Tile>, blasts: &[Rect]) -> Vec<Tile> {
+/// Blow up the rubble and the ice that the blasts reach.
+pub fn clear_rubble(tiles: Grid, blasts: &[Rect]) -> Grid {
     if blasts.is_empty() {
         return tiles;
     }
     let blown: Vec<(i32, i32)> = blasts.iter().copied().flat_map(cells_of).collect();
-    let gone = |i: usize| {
-        let (col, row) = (i as i32 % crate::model::COLS, i as i32 / crate::model::COLS);
-        blown.contains(&(col, row))
-    };
-    tiles
-        .into_iter()
-        .enumerate()
-        .map(|(i, t)| match t {
-            Tile::Rubble if gone(i) => Tile::Empty,
-            other => other,
-        })
-        .collect()
+    tiles.map_at(&blown, |t| match t {
+        Tile::Rubble | Tile::Ice => Tile::Empty,
+        other => other,
+    })
 }
 
-pub fn clear_guardians(guardians: Vec<Guardian>, blasts: &[Rect]) -> Vec<Guardian> {
+pub fn clear_guardians(space: Space, guardians: Vec<Guardian>, blasts: &[Rect]) -> Vec<Guardian> {
     guardians
         .into_iter()
-        .filter(|g| !in_blast(blasts, guardian_rect(g)))
+        .filter(|g| !in_blast(space, blasts, guardian_rect(g)))
         .collect()
 }
