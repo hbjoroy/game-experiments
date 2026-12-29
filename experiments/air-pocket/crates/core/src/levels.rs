@@ -1,13 +1,13 @@
 //! The caverns. Original designs for this experiment.
 
-use crate::level::{Culture, LevelDef, Theme, cart, crane, flyer, from_end, walker};
+use crate::level::{Culture, LevelDef, Theme, cart, crane, engine, flyer, from_end, walker};
 use crate::model::{Look, Space, TICKS_PER_SECOND};
 
 const fn seconds(s: u32) -> u32 {
     s * TICKS_PER_SECOND
 }
 
-pub const LEVELS: [LevelDef; 5] = [
+pub const LEVELS: [LevelDef; 6] = [
     LevelDef {
         name: "Lantern Gallery",
         theme: Theme::Amber,
@@ -15,7 +15,7 @@ pub const LEVELS: [LevelDef; 5] = [
         space: Space::Flat,
         air: seconds(75),
         #[rustfmt::skip]
-        map: [
+        map: &[
             "################################",
             "#..............................#",
             "#.*.......................*....#",
@@ -34,6 +34,7 @@ pub const LEVELS: [LevelDef; 5] = [
             "################################",
         ],
         crane: None,
+        engine: None,
         guardians: &[
             walker(Look::Rockling, 14, (14, 26), 2),
             walker(Look::Drillbot, 8, (8, 15), 3),
@@ -46,7 +47,7 @@ pub const LEVELS: [LevelDef; 5] = [
         space: Space::Flat,
         air: seconds(80),
         #[rustfmt::skip]
-        map: [
+        map: &[
             "################################",
             "#*.............#..............*#",
             "#..............#...............#",
@@ -65,6 +66,7 @@ pub const LEVELS: [LevelDef; 5] = [
             "################################",
         ],
         crane: None,
+        engine: None,
         guardians: &[
             walker(Look::Rockling, 14, (3, 12), 2),
             from_end(walker(Look::Drillbot, 11, (21, 26), 2)),
@@ -79,7 +81,7 @@ pub const LEVELS: [LevelDef; 5] = [
         space: Space::Terraced { rise: 3, step: 16 },
         air: seconds(120),
         #[rustfmt::skip]
-        map: [
+        map: &[
             "################################",
             "#.........#....XX....#.........#",
             "#o.*......#....XX....#......*..#",
@@ -98,6 +100,7 @@ pub const LEVELS: [LevelDef; 5] = [
             "################################",
         ],
         crane: None,
+        engine: None,
         guardians: &[
             from_end(walker(Look::Rockling, 14, (20, 26), 2)),
             walker(Look::Drillbot, 14, (7, 13), 2),
@@ -113,7 +116,7 @@ pub const LEVELS: [LevelDef; 5] = [
         space: Space::Terraced { rise: 3, step: 16 },
         air: seconds(130),
         #[rustfmt::skip]
-        map: [
+        map: &[
             "################################",
             "#......................|....XX.#",
             "#*.........*...........|o...XX.#",
@@ -132,6 +135,7 @@ pub const LEVELS: [LevelDef; 5] = [
             "###UU######wwwwwwwwww####UU#####",
         ],
         crane: Some(crane(12, (11, 18))),
+        engine: None,
         guardians: &[
             flyer(Look::Lampmoth, 3, (3, 5), 2),
             from_end(flyer(Look::Lampmoth, 15, (4, 8), 2)),
@@ -147,7 +151,7 @@ pub const LEVELS: [LevelDef; 5] = [
         space: Space::Round { rise: 3, step: 4 },
         air: seconds(150),
         #[rustfmt::skip]
-        map: [
+        map: &[
             "................................................................",
             "........................XX......................................",
             ".........c..5...........XX......................*...............",
@@ -166,6 +170,7 @@ pub const LEVELS: [LevelDef; 5] = [
             "################################################################",
         ],
         crane: None,
+        engine: None,
         guardians: &[
             cart(26),
             flyer(Look::Lampmoth, 43, (10, 12), 2),
@@ -174,6 +179,57 @@ pub const LEVELS: [LevelDef; 5] = [
             from_end(walker(Look::Drillbot, 5, (17, 23), 3)),
             from_end(flyer(Look::Lampmoth, 54, (4, 8), 2)),
             walker(Look::Rockling, 5, (47, 52), 2),
+        ],
+    },
+    LevelDef {
+        name: "Hammer Hall",
+        theme: Theme::Brick,
+        culture: Culture::German,
+        // A machine hall on top of its mine. Its floor is solid: the only way up and down is the man
+        // engine in the shaft, which keeps time with the steam hammers and the music.
+        space: Space::Tall { rise: 3, step: 16 },
+        air: seconds(180),
+        #[rustfmt::skip]
+        map: &[
+            "################################",
+            "#....................BB..DD....#",
+            "#..*.................BB..DD....#",
+            "#.==~~~~======.......BB..DD....#",
+            "#...........................XX.#",
+            "#*..........................XX.#",
+            "#=============....=============#",
+            "#....AA...CC...................#",
+            "#....AA...CC..............*....#",
+            "#....AA...CC==....==....=====..#",
+            "#..............................#",
+            "#.P..........................*.#",
+            "##############....##############",
+            "#..............................#",
+            "#*............................*#",
+            "#=====~~~=====....====...======#",
+            "#..............................#",
+            "#.......*......................#",
+            "#....=====..==....====##########",
+            "#..............................#",
+            "#..........s.................*.#",
+            "#=====..======....====<<<<<<<==#",
+            "#..............................#",
+            "#*.............................#",
+            "#=>>>>>>>>>>==....====.........#",
+            "#..............................#",
+            "#............................*.#",
+            "################################",
+        ],
+        crane: None,
+        engine: Some(engine(14, (3, 27))),
+        guardians: &[
+            flyer(Look::Lampmoth, 9, (1, 5), 2),
+            from_end(walker(Look::Drillbot, 11, (20, 26), 3)),
+            flyer(Look::Lampmoth, 21, (7, 10), 2),
+            flyer(Look::Lampmoth, 23, (13, 16), 2),
+            from_end(flyer(Look::Lampmoth, 6, (16, 22), 2)),
+            walker(Look::Rockling, 26, (4, 11), 2),
+            from_end(walker(Look::Drillbot, 26, (20, 26), 2)),
         ],
     },
 ];

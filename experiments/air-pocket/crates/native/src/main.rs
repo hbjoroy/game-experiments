@@ -7,8 +7,9 @@
 
 use air_pocket_core::level::Theme;
 use air_pocket_core::{
-    self as game, BreathView, Button, ChargeView, Controls, CordView, CraneView, Drift, Event,
-    FixedStep, LatchView, Lock, Look, PowderView, Scene, State, TICKS_PER_SECOND, View,
+    self as game, BlowView, BreathView, Button, ChargeView, Controls, CordView, CraneView, Drift,
+    EngineView, Event, FixedStep, HAMMER_H, HAMMER_W, HammerView, LatchView, Lock, Look,
+    PowderView, Scene, State, TICKS_PER_SECOND, View, Works,
 };
 use macroquad::prelude::*;
 
@@ -18,12 +19,13 @@ const SCREEN_H: f32 = 192.0;
 const PLAY_H: f32 = 128.0;
 const MAX_STEPS_PER_FRAME: u32 = 5;
 /// Practice: the first cavern, the second, …
-const CAVERN_KEYS: [KeyCode; 5] = [
+const CAVERN_KEYS: [KeyCode; 6] = [
     KeyCode::Key1,
     KeyCode::Key2,
     KeyCode::Key3,
     KeyCode::Key4,
     KeyCode::Key5,
+    KeyCode::Key6,
 ];
 
 fn window_conf() -> Conf {
@@ -160,6 +162,15 @@ fn colors(theme: Theme) -> Colors {
             hazard: c(0xff_5a30),
             band: c(0x1c_5a48),
         },
+        Theme::Brick => Colors {
+            bg: c(0x0c_0b0f),
+            floor: c(0xd8_a838),
+            wall: c(0x6a_3024),
+            crumble: c(0x9a_7a50),
+            belt: c(0xb0_b8c4),
+            hazard: c(0xff_6a30),
+            band: c(0x24_5040),
+        },
     }
 }
 
@@ -177,6 +188,12 @@ fn screen_x(s: &Scene, x: i32) -> f32 {
     } else {
         x as f32
     }
+}
+
+/// The same for up and down: a tall cavern scrolls with the player.
+fn screen_y(s: &Scene, y: i32) -> f32 {
+    let play = PLAY_H as i32;
+    (y - (s.player.y + 8 - play / 2).clamp(0, (s.rows * 8 - play).max(0))) as f32
 }
 
 fn text(s: &str, x: f32, y: f32, size: f32, color: Color) {
@@ -214,7 +231,7 @@ fn draw(view: &View) {
                 );
             });
             centred(
-                "Arrows/A D move, Space/Up jump, Down hop, 1-5 practice",
+                "Arrows/A D move, Space/Up jump, Down hop, 1-6 practice",
                 150.0,
                 8.0,
                 GRAY,
@@ -253,19 +270,27 @@ fn draw(view: &View) {
 
 /// Levers, dynamite, powder barrels and the crane.
 fn draw_devices(s: &Scene, c: &Colors) {
-    let lever = match s.latch {
-        LatchView::Shut => RED,
-        LatchView::Open { .. } => GREEN,
+    let lever = match (s.latch, s.works) {
+        (LatchView::Shut, Works::Gates) => RED,
+        (LatchView::Shut, Works::Belts) => ORANGE,
+        (LatchView::Open { .. }, Works::Gates | Works::Belts) => GREEN,
     };
-    s.levers
-        .iter()
-        .for_each(|p| block(screen_x(s, p.x) + 3.0, p.y as f32 + 1.0, 2.0, 7.0, lever));
+    s.levers.iter().for_each(|p| {
+        let (x, y) = (screen_x(s, p.x), screen_y(s, p.y));
+        block(x + 3.0, y + 1.0, 2.0, 7.0, lever);
+    });
     s.charges.iter().for_each(|charge| {
         let (x, y) = match *charge {
             ChargeView::Stowed { x, y } | ChargeView::Lit { x, y, .. } => (x, y),
             ChargeView::Carried => (s.player.x, s.player.y + 6),
         };
-        block(screen_x(s, x) + 1.0, y as f32 + 4.0, 6.0, 4.0, c.hazard);
+        block(
+            screen_x(s, x) + 1.0,
+            screen_y(s, y) + 4.0,
+            6.0,
+            4.0,
+            c.hazard,
+        );
     });
     if let PowderView::Laid {
         plunger,
@@ -278,24 +303,64 @@ fn draw_devices(s: &Scene, c: &Colors) {
             CordView::Burning { gone, .. } => (gone, 3.0),
             CordView::Burnt => (kegs.len(), 3.0),
         };
-        let (x, y) = (screen_x(s, plunger.x), plunger.y as f32);
+        let (x, y) = (screen_x(s, plunger.x), screen_y(s, plunger.y));
         block(x + 1.0, y + 4.0, 6.0, 4.0, RED);
         block(x + 2.0, y + handle, 4.0, 1.0, WHITE);
         kegs.iter().enumerate().skip(gone).for_each(|(i, keg)| {
             let burning = matches!(cord, CordView::Burning { .. });
             let next = burning && i == gone && (s.tick / 6).is_multiple_of(2);
             let color = if next { WHITE } else { c.hazard };
-            block(screen_x(s, keg.x) + 1.0, keg.y as f32, 6.0, 8.0, color);
+            block(
+                screen_x(s, keg.x) + 1.0,
+                screen_y(s, keg.y),
+                6.0,
+                8.0,
+                color,
+            );
         });
     }
     if let CraneView::Running { x, y, .. } = s.crane {
-        block(screen_x(s, x), y as f32, 24.0, 4.0, c.belt);
+        block(screen_x(s, x), screen_y(s, y), 24.0, 4.0, c.belt);
+    }
+    draw_engine(s, c);
+    s.hammers.iter().for_each(|h| draw_hammer(s, h, c));
+}
+
+fn draw_engine(s: &Scene, c: &Colors) {
+    if let EngineView::Running {
+        x,
+        top,
+        bottom,
+        wide,
+        stroke,
+        raised,
+        ..
+    } = s.engine
+    {
+        for (x, up) in [(x, raised), (x + wide, stroke as f32 - raised)] {
+            let left = screen_x(s, x);
+            let long = (bottom - top) as f32;
+            block(left + 7.0, screen_y(s, top), 2.0, long, DARKBROWN);
+            (0..(bottom - top) / stroke).for_each(|k| {
+                let y = screen_y(s, bottom - k * stroke) - up;
+                block(left, y, wide as f32, 3.0, c.floor);
+            });
+        }
+    }
+}
+
+fn draw_hammer(s: &Scene, hammer: &HammerView, c: &Colors) {
+    let (left, floor) = (screen_x(s, hammer.x), screen_y(s, hammer.y));
+    let (wide, high) = (HAMMER_W as f32, HAMMER_H as f32);
+    block(left, floor - hammer.lift as f32 - high, wide, high, c.belt);
+    if let BlowView::Warn { .. } | BlowView::Fall { .. } = hammer.blow {
+        block(left, floor, wide, 3.0, RED);
     }
 }
 
 fn draw_tiles(s: &Scene, c: &Colors) {
     s.tiles.iter().zip(0..).for_each(|(&code, i)| {
-        let (x, y) = (screen_x(s, i % s.cols * 8), (i / s.cols * 8) as f32);
+        let (x, y) = (screen_x(s, i % s.cols * 8), screen_y(s, i / s.cols * 8));
         match code {
             1 => block(x, y, 8.0, 3.0, c.floor),
             2 => block(x, y, 8.0, 8.0, c.wall),
@@ -319,6 +384,7 @@ fn draw_tiles(s: &Scene, c: &Colors) {
             }
             18 => block(x, y, 8.0, 8.0, ORANGE),
             19 => block(x, y, 8.0, 8.0, Color::new(0.6, 0.9, 1.0, 0.4)),
+            20 => block(x, y, 8.0, 8.0, c.belt),
             8..=15 => block(x, y, 8.0 - f32::from(code - 8), 3.0, c.crumble),
             _ => {}
         }
@@ -337,7 +403,7 @@ fn draw_scene(s: &Scene) {
     };
     draw_rectangle_lines(
         screen_x(s, s.exit.x) * SCALE,
-        s.exit.y as f32 * SCALE,
+        screen_y(s, s.exit.y) * SCALE,
         16.0 * SCALE,
         16.0 * SCALE,
         2.0 * SCALE,
@@ -346,7 +412,7 @@ fn draw_scene(s: &Scene) {
     s.items.iter().for_each(|p| {
         draw_poly(
             (screen_x(s, p.x) + 4.0) * SCALE,
-            (p.y as f32 + 4.0) * SCALE,
+            (screen_y(s, p.y) + 4.0) * SCALE,
             4,
             3.0 * SCALE,
             45.0,
@@ -365,14 +431,21 @@ fn draw_scene(s: &Scene) {
             Look::Lampmoth => VIOLET,
             Look::Cart => DARKBROWN,
         };
-        block(screen_x(s, g.x), g.y as f32, w as f32, h as f32, color);
+        block(
+            screen_x(s, g.x),
+            screen_y(s, g.y),
+            w as f32,
+            h as f32,
+            color,
+        );
     });
-    let (px, py) = (screen_x(s, s.player.x), s.player.y as f32);
+    let (px, py) = (screen_x(s, s.player.x), screen_y(s, s.player.y));
     block(px + 1.0, py + 6.0, 6.0, 10.0, BLUE);
     block(px + 2.0, py + 2.0, 4.0, 4.0, BEIGE);
     block(px + 1.0, py, 6.0, 2.0, YELLOW);
 
-    // HUD
+    // HUD, over what a tall cavern has below the picture
+    block(0.0, PLAY_H, SCREEN_W, SCREEN_H - PLAY_H, BLACK);
     block(0.0, PLAY_H, SCREEN_W, 9.0, c.band);
     centred(
         &format!("{}/{}  {}", s.level + 1, s.level_count, s.name),
