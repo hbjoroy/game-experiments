@@ -1,8 +1,8 @@
-// The sound of the 3D caverns: the same tune and the same cues as the beeper, played by a band in a
-// large metal room. Everything is synthesised. It works on any audio context, so it can also be
+// The sound of the 3D caverns: the same kind of tune and the same cues as the beeper, played by a band in
+// a large metal room. Everything is synthesised. It works on any audio context, so it can also be
 // rendered to a file and looked at.
 import { assertNever, type Effect } from "../types";
-import { BAR, BARS, HARMONY, TUNE, EIGHTH } from "../tune";
+import { strokes, type Song } from "../tune";
 import { clamp, mix, random, smooth } from "./kit-math";
 
 /** What the music should feel like right now. */
@@ -80,7 +80,7 @@ export const createKit = (ac: BaseAudioContext, out: AudioNode, volume: number) 
   const echo = ac.createGain();
   const [left, right] = [-0.7, 0.7].map((pan) => {
     const d = ac.createDelay(1);
-    d.delayTime.value = EIGHTH * 3;
+    d.delayTime.value = 0.336; // three steps of "Fanous"
     const p = ac.createStereoPanner();
     p.pan.value = pan;
     d.connect(p).connect(bus(band, 0.5));
@@ -210,64 +210,82 @@ export const createKit = (ac: BaseAudioContext, out: AudioNode, volume: number) 
   };
   const hat = (at: number, level: number, decay: number): void => hiss(band, { filter: "highpass", hz: 8200, at, level, decay, pan: 0.18 });
 
-  const pad = (chord: readonly number[], at: number, level: number): void =>
+  const pad = (chord: readonly number[], at: number, level: number, seconds: number): void =>
     chord.forEach((hz, i) =>
-      note(pumped, { type: "sawtooth", hz, detune: [-9, 8], cutoff: [420, 1250], at, level, attack: 0.3, decay: EIGHTH * 13, pan: (i / 1.5 - 1) * 0.6, room: 0.3 }));
+      note(pumped, { type: "sawtooth", hz, detune: [-9, 8], cutoff: [420, 1250], at, level, attack: 0.3, decay: seconds, pan: (i - 1) * 0.6, room: 0.3 }));
 
-  const bass = (hz: number, at: number, level: number): void => {
-    note(pumped, { type: "sawtooth", hz: hz * 2, detune: [-5, 5], cutoff: [900, 150], bite: 5, at, level: level * 0.55, decay: EIGHTH * 1.7 });
-    note(pumped, { type: "sine", hz: hz < 40 ? hz * 2 : hz, at, level, decay: EIGHTH * 1.8 });
+  const bass = (hz: number, at: number, level: number, seconds: number): void => {
+    note(pumped, { type: "sawtooth", hz: hz * 2, detune: [-5, 5], cutoff: [900, 150], bite: 5, at, level: level * 0.55, decay: seconds });
+    note(pumped, { type: "sine", hz, at, level, decay: seconds });
   };
 
-  const beep = (hz: number, at: number, level: number): void => {
+  const beep = (hz: number, at: number, level: number, seconds: number): void => {
     const osc = ac.createOscillator();
     osc.type = "square";
     osc.frequency.value = hz;
     const g = ac.createGain();
     g.gain.setValueAtTime(level, at);
-    g.gain.setValueAtTime(0, at + EIGHTH * 0.7);
+    g.gain.setValueAtTime(0, at + seconds);
     osc.connect(g);
     route(g, music, {});
-    run(osc, at, EIGHTH);
+    run(osc, at, seconds);
   };
 
-  const pluck = (hz: number, at: number, level: number): void =>
-    note(band, { type: "sawtooth", hz, detune: [-7, 6], cutoff: [3600, 520], bite: 3, at, level, decay: 0.34, pan: -0.12, room: 0.16, echo: 0.3 });
+  /** The darbuka: a deep stroke in the middle of the skin, a sharp one at its edge. */
+  const dum = (at: number, level: number): void => note(band, { type: "sine", hz: 118, slide: 74, slideTime: 0.05, at, level, decay: 0.24, pan: 0.15, room: 0.15 });
+  const tek = (at: number, level: number): void => {
+    hiss(band, { filter: "bandpass", hz: 3100, q: 1.6, at, level, decay: 0.05, pan: 0.28, room: 0.3 });
+    note(band, { type: "triangle", hz: 540, slide: 430, at, level: level * 0.6, decay: 0.045, pan: 0.28 });
+  };
 
-  /** One eighth note of music. The arrangement moves on with every round of the tune. */
-  const step = (index: number, at: number, { open, pressure }: Mood): void => {
-    const [beat, bar] = [index % BAR, Math.floor(index / BAR) % BARS];
-    const round = Math.floor(index / (BAR * BARS));
-    const section = round === 0 ? "Start" : (["Full", "Bells", "High"] as const)[(round - 1) % 3];
+  /** The oud: a pair of gut strings and the click of the plectrum. */
+  const oud = ({ hz, from }: { readonly hz: number; readonly from: number }, at: number, level: number, seconds: number): void => {
+    note(band, { type: "sawtooth", hz: from, slide: hz, slideTime: 0.07, detune: [-7, 6], cutoff: [3400, 480], bite: 3, at, level, decay: 0.12 + seconds * 1.1, pan: -0.12, room: 0.16, echo: 0.18 });
+    hiss(band, { filter: "bandpass", hz: 2400, q: 2, at, level: level * 0.5, decay: 0.012, pan: -0.12 });
+  };
+  /** Violins doubling the tune. */
+  const strings = (hz: number, at: number, level: number, seconds: number): void =>
+    note(band, { type: "sawtooth", hz: hz * 0.985, slide: hz, slideTime: 0.08, detune: [-11, 0, 10], cutoff: [1300, 2600], at, level, attack: 0.05, decay: 0.12 + seconds, pan: 0.3, room: 0.45 });
+
+  /** One step of the music, `index` steps into the song. */
+  const step = (song: Song, index: number, at: number, { open, pressure }: Mood): void => {
+    const beat = index % song.meter;
+    const round = Math.floor(index / song.meter);
+    const bar = song.bars[round % song.bars.length];
+    if (bar === undefined) return;
+    const { chord, section } = bar;
     const urgent = pressure === "Urgent";
-    const melody = TUNE[index % TUNE.length] ?? 0;
-    const harmony = HARMONY[bar];
+    const melody = bar.melody[beat];
     tone.frequency.setTargetAtTime(mix(500, urgent ? 9000 : 16000, open * open), at, 0.1);
 
     // The beeper hands over to the band, but never leaves entirely.
-    if (melody > 0) {
-      const old = mix(0.07, section === "Bells" ? 0 : 0.011, smooth(0.15, 0.8, open));
-      if (old > 0) beep(melody, at, old);
-      if (section === "Bells") {
-        if (beat % 2 === 0) bell(band, melody * 2, { at, level: 0.07 * open, decay: 1.1, room: 0.5, echo: 0.35, pan: 0.2 });
-      } else pluck(melody, at, 0.085 * open);
-      if (section === "High") bell(band, melody * 2, { at, level: 0.03 * open, decay: 0.35, room: 0.35, pan: 0.3 });
+    if (melody) {
+      const seconds = melody.steps * song.step;
+      const old = mix(0.07, section === "Soft" ? 0 : 0.009, smooth(0.15, 0.8, open));
+      if (old > 0) beep(melody.hz, at, old, seconds * 0.7);
+      if (section === "Soft") {
+        bell(band, melody.hz * 2, { at, level: 0.055 * open, decay: 0.7 + seconds, room: 0.5, echo: 0.3, pan: 0.2 });
+        oud({ hz: melody.hz / 2, from: melody.hz / 2 }, at, 0.05 * open, seconds);
+      } else strokes(melody, song, at).forEach((s) => oud(s, s.at, 0.085 * open, s.seconds));
+      if (section === "High") strings(melody.hz * 2, at, 0.021 * open, seconds);
     }
-    if (open < 0.12 || harmony === undefined) return;
-    if (beat === 0) pad(harmony.chord, at, 0.024 * open);
-    const low = harmony.bass[beat < 4 ? 0 : 1] ?? 0;
-    if (section === "Bells" ? beat % 4 === 0 : beat !== 3 && beat !== 7) bass(low, at, 0.17 * open);
+    if (open < 0.12) return;
+    if (beat === 0) pad(chord.notes, at, 0.024 * open, song.meter * song.step * 1.15);
+    const low = { "1": chord.bass, "5": chord.fifth }[song.pattern[beat] ?? ""];
+    if (low !== undefined && (section !== "Soft" || beat === 0)) bass(low, at, 0.17 * open, song.step * (section === "Soft" ? 8 : 2.6));
 
-    const drums = section === "Start" ? (bar >= 3 ? "All" : "None") : section === "Bells" && bar < 6 ? "Light" : "All";
-    if (drums !== "None") {
-      if (beat === 0 || (drums === "All" && beat === 5 && bar % 2 === 1)) kick(at, 0.42);
-      if (beat === 4 && drums === "All") snare(at, 0.16);
-      if (beat % 2 === 0 || urgent) hat(at, beat % 4 === 2 ? 0.045 : 0.026, beat === 6 ? 0.09 : 0.03);
-      if (urgent && beat % 2 === 1) hat(at + EIGHTH / 2, 0.022, 0.02);
-    }
+    // The first part starts without drums; soft ones keep only the darbuka.
+    const drums = section === "Alone" ? (round % song.bars.length >= 3 ? "All" : "None") : section === "Soft" ? "Light" : "All";
+    if (drums === "None") return;
+    const [deep, sharp] = [song.drums.low[beat], song.drums.high[beat]];
+    if (deep === "X") dum(at, 0.26 * open);
+    if (sharp === "X" || sharp === "x") tek(at, (sharp === "X" ? 0.2 : 0.13) * open);
+    if (drums === "All" && beat === 0) kick(at, 0.4);
+    if (drums === "All" && sharp === "X") snare(at, 0.13);
+    if (drums === "All" && (beat % 2 === 0 || urgent)) hat(at, beat % 4 === 2 ? 0.04 : 0.02, beat % 8 === 6 ? 0.08 : 0.03);
     // Someone is still hammering, far down in the works.
-    if (bar % 4 === 3 && beat === 6) clank(band, 420, { at, level: 0.07 * open, decay: 0.7, room: 0.7, pan: 0.55 });
-    if (bar % 4 === 1 && beat === 2) clank(band, 315, { at, level: 0.045 * open, decay: 0.6, room: 0.8, pan: -0.6 });
+    if (round % 4 === 3 && beat === 12) clank(band, 420, { at, level: 0.07 * open, decay: 0.7, room: 0.7, pan: 0.55 });
+    if (round % 4 === 1 && beat === 4) clank(band, 315, { at, level: 0.045 * open, decay: 0.6, room: 0.8, pan: -0.6 });
   };
 
   // ── Cues ─────────────────────────────────────────────────────────────────

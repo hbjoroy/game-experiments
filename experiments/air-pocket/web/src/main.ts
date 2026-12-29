@@ -248,6 +248,7 @@ const main = async (): Promise<void> => {
         ? { kind: "Modern", open: deep?.unfolded() ?? 1, pressure: scene.air < scene.airMax * 0.2 ? "Urgent" : "Calm", pan: (scene.player.x / 128 - 1) * 0.5 }
         : { kind: "Beeper" },
     );
+    if (scene) sound.setCulture(scene.culture);
     news.forEach((effect) => {
       sound.play(effect);
       if (scene) deep?.react(effect, scene, now);

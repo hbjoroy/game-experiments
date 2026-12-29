@@ -2,7 +2,8 @@
 // Mutation is confined to the canvas; everything is derived from the view each frame.
 
 import type { MusicLevel } from "./audio";
-import { drawText } from "./font";
+import { border, drawDecor } from "./decor";
+import { drawText, textWidth } from "./font";
 import {
   CRYSTAL,
   DRILLBOT,
@@ -185,7 +186,10 @@ const drawDevices = (ctx: CanvasRenderingContext2D, s: Scene): void => {
 const drawHud = (ctx: CanvasRenderingContext2D, s: Scene, c: Colors, hiScore: number, sound: string): void => {
   rect(ctx, "#000", 0, PLAY_H, SCREEN_W, SCREEN_H - PLAY_H);
   rect(ctx, c.band, 0, PLAY_H, SCREEN_W, 9);
-  drawText(ctx, `${s.level + 1}/${s.levelCount}  ${s.name}`, SCREEN_W / 2, PLAY_H + 2, WHITE, { align: "center" });
+  const title = `${s.level + 1}/${s.levelCount}  ${s.name}`;
+  const side = Math.floor((SCREEN_W - textWidth(title)) / 2) - 8;
+  [4, SCREEN_W - 4 - side].forEach((x) => border(ctx, s.culture, x, PLAY_H + 1, side, c.mortar));
+  drawText(ctx, title, SCREEN_W / 2, PLAY_H + 2, WHITE, { align: "center" });
 
   const frac = s.airMax > 0 ? s.air / s.airMax : 0;
   drawText(ctx, "AIR", 6, PLAY_H + 14, WHITE);
@@ -205,6 +209,7 @@ const drawHud = (ctx: CanvasRenderingContext2D, s: Scene, c: Colors, hiScore: nu
 const drawScene = (ctx: CanvasRenderingContext2D, s: Scene): void => {
   const c = THEMES[s.theme];
   rect(ctx, c.bg, 0, 0, SCREEN_W, PLAY_H);
+  drawDecor(ctx, s.culture, s.tick);
   s.tiles.forEach((code, i) => drawTile(ctx, code, (i % COLS) * TILE, Math.floor(i / COLS) * TILE, c, s.tick));
   drawExit(ctx, s.exit, c, s.tick);
   s.items.forEach((item, i) => {

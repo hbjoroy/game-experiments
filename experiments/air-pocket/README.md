@@ -90,8 +90,23 @@ No new buttons are needed to finish: the hop is a shortcut, and levers, gates an
   WebAudio beeper effects, keyboard + touch input, hi-score in `localStorage`
   - `src/deep/` — the 3D caverns, a separate download: `stage.ts` (camera, light, the unfolding, glow),
     `cave.ts` (rock and ironwork built from the tile map), `props.ts` (crystals, levers, gates, dynamite,
-    lift), `actors.ts` (miner, guardians), `sparks.ts`, `look.ts` (materials, lava), `hud.ts`
-  - `src/tune.ts` — the tune and its chords; `src/audio.ts` plays it on the beeper, `src/deep/sound.ts` with a band
+    lift), `actors.ts` (miner, guardians), `sparks.ts`, `look.ts` (materials, lava), `hud.ts`,
+    `guide.ts` (where to go with the dynamite), `decor.ts` (lanterns, arches, tiles)
+  - `src/tune.ts` — the tunes and their chords; `src/audio.ts` plays them on the beeper, `src/deep/sound.ts` with a band
+  - `src/decor.ts` — the pictures behind the pixel caverns, and the borders
+
+### Cultures
+
+Every cavern takes after a place (`Culture` in `level.rs`), which decides its tune and its decoration:
+
+| Cavern | Takes after | Tune | Decoration |
+|--------|-------------|------|------------|
+| Lantern Gallery | Norway | "Gruvehalling": 6/8, raised fourth, drones and quick turns like a Hardanger fiddle | a fjord with northern lights and a stave church, Selbu stars |
+| Belt Junction | Greece | "Sti stoa" (in the gallery): a kalamatianos in 7/8 (3 + 2 + 2), tremolo like a bouzouki | a colonnade over a moonlit bay, olive twigs, amphorae, a meander |
+| Furnace Deep | the Arab world | "Fanous" (the lantern): mode hijaz, rhythm maqsum, for oud, darbuka and strings in the modern band | brass lanterns, horseshoe arches, star tiles |
+
+A tune is text in `src/tune.ts`: eight-bar parts, one line per bar (`"D: D4 _ F#4 A4 _ F#4"`), and the order they are
+played in. A bar of the wrong length or an unknown note stops the game from starting, so the smoke test finds it.
 
 ### Adding a cavern
 
@@ -193,13 +208,21 @@ To see what is reachable:
   (`deep/guide.ts`: carry it to the rubble, or fetch it if you came to the rubble first, or run), the crate says TNT,
   a sign hangs over the rubble, the danger zone lights up, and the fuse shows as a bar. The spoken-out hint stays
   until the first rubble is gone; after that the marker is enough.
+- 2026-12-29 — **A place for every cavern**: its own tune and decoration, from Norway by way of Greece to the Arab
+  world (play-testing: the one tune was repetitive enough to be switched off). The tunes replace "Shift Change",
+  are original, and take 80 to 115 s before they repeat instead of 14; a new try goes on with the next part
+  instead of starting over. The hints are craft, buildings and dance music, not flags or religious signs.
+  Decoration is darker than anything that matters for play.
+- 2026-12-29 — **A second voice and a drum for the beeper**: seven-eight and six-eight need a beat to be heard.
+  The tune still plays as plain square waves.
 
 ## Ideas / next steps
 
+- Places for later caverns: the Balkans (brass band, 9/8), Russia (balalaikas, a choir), Germany (Ruhr mine, machines).
 - Caverns 4 and 5: see the terraces from an angle that turns as you climb; catwalks that run into the screen;
   a lift or crane to ride; several charges with chain reactions; gates on different timers.
 
-- Sound in the native shell (`macroquad::audio`); more tunes per cavern.
+- Sound and decoration in the native shell (`macroquad::audio`).
 - More tile types: keys that move, a light-beam that drains air.
 - Touch: optional swipe-up-to-jump, vibration on death (`navigator.vibrate`).
 - Pause (`Phase::Paused(Run)`), level timer stats, cavern select once cleared.

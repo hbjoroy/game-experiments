@@ -1,6 +1,6 @@
 //! The caverns. Original designs for this experiment.
 
-use crate::level::{LevelDef, Theme, flyer, from_end, walker};
+use crate::level::{Culture, LevelDef, Theme, flyer, from_end, walker};
 use crate::model::{Look, Space, TICKS_PER_SECOND};
 
 const fn seconds(s: u32) -> u32 {
@@ -11,6 +11,7 @@ pub const LEVELS: [LevelDef; 3] = [
     LevelDef {
         name: "Lantern Gallery",
         theme: Theme::Amber,
+        culture: Culture::Norwegian,
         space: Space::Flat,
         air: seconds(75),
         #[rustfmt::skip]
@@ -40,6 +41,7 @@ pub const LEVELS: [LevelDef; 3] = [
     LevelDef {
         name: "Belt Junction",
         theme: Theme::Moss,
+        culture: Culture::Greek,
         space: Space::Flat,
         air: seconds(80),
         #[rustfmt::skip]
@@ -70,6 +72,7 @@ pub const LEVELS: [LevelDef; 3] = [
     LevelDef {
         name: "Furnace Deep",
         theme: Theme::Ember,
+        culture: Culture::Arabic,
         // Where the game starts to grow into the screen: each catwalk level is two tiles further in.
         space: Space::Terraced { rise: 3, step: 16 },
         air: seconds(120),
