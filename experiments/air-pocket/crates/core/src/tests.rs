@@ -5,15 +5,15 @@ use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 
 use proptest::prelude::*;
 
-use crate::devices::blast_rect;
+use crate::devices::{blast_rect, step_cord};
 use crate::level::{Culture, Level, LevelDef, Theme, parse};
 use crate::levels::LEVELS;
 use crate::model::{
-    BAR_TICKS, BELL_AHEAD, BLOW_FROM, BLOW_UNTIL, BUCKET_W, Button, CORD_TICKS, CRUMBLE_LIFE,
-    Cavern, Charge, Controls, Cord, DYING_TICKS, Dir, Door, Drift, EXTRA_LIFE_EVERY, Effect, Event,
-    FUSE_TICKS, Grid, Guardian, JUMP_ARC, JUMP_HEIGHT, LATCH_TICKS, Latch, Look, Motion, PLAYER_H,
-    PLAYER_W, Patrol, Phase, Player, Point, ROWS, Run, START_LIVES, Space, State, TILE, Tile,
-    VOLLEY_TICKS,
+    BAR_TICKS, BEAT_TICKS, BELL_AHEAD, BLOW_FROM, BLOW_UNTIL, BUCKET_W, Button, CORD_TICKS,
+    CRUMBLE_LIFE, Cavern, Charge, Controls, Cord, DYING_TICKS, Dir, Door, Drift, EXTRA_LIFE_EVERY,
+    Effect, Event, FUSE_TICKS, Grid, Guardian, JUMP_ARC, JUMP_HEIGHT, LATCH_TICKS, Latch, Look,
+    Motion, PLAYER_H, PLAYER_W, Patrol, Phase, Player, Point, ROWS, Run, START_LIVES, Space, State,
+    TILE, Tile, VOLLEY_TICKS,
 };
 use crate::physics::{
     Ground, Outcome, Rect, guardian_rect, hits_guardian, is_supported, player_rect, settle_depth,
@@ -1747,8 +1747,12 @@ fn walking_on_leads_round_the_tower_and_back() {
     let start = in_shaft(|l| l.start);
     let lap = ticks(512);
     let (state, effects) = update_all(start.clone(), [Event::Input(LEFT)].into_iter().chain(lap));
-    // Past the plunger, too.
-    assert_eq!(effects, vec![Effect::CordLit]);
+    // Past the plunger, too, but nothing else happens on the way.
+    assert!(
+        effects
+            .iter()
+            .all(|e| matches!(e, Effect::CordLit | Effect::CordTick { .. }))
+    );
     let (before, after) = (playing(&start).cavern.player, playing(&state).cavern.player);
     assert_eq!(after.pos, before.pos);
 }
@@ -1800,6 +1804,35 @@ fn the_barrels_go_off_in_order_on_the_beat_and_free_every_frozen_crystal() {
 }
 
 /// Every barrel is there for a reason: it frees a crystal that no other barrel frees.
+/// "Three, two, one", and then the bang.
+#[test]
+fn every_barrel_is_counted_in_on_the_beat() {
+    let state = in_shaft(|l| l.start);
+    let Level { powder, space, .. } = &state.levels[SHAFT];
+    let powder = powder.as_ref().unwrap();
+    let player = playing(&state).cavern.player;
+    (0..VOLLEY_TICKS).for_each(|lit| {
+        let first = (lit + CORD_TICKS).next_multiple_of(VOLLEY_TICKS);
+        let cord = Cord::Burning { lit, first };
+        let end = first + powder.kegs.len() as u32 * VOLLEY_TICKS;
+        let heard: Vec<Option<u32>> = (lit + 1..=end - VOLLEY_TICKS)
+            .filter(|tick| tick.is_multiple_of(BEAT_TICKS))
+            .map(|tick| step_cord(cord, tick, *space, Some(powder), &player).1)
+            .filter_map(|effect| match effect {
+                Some(Effect::CordTick { beats }) => Some(Some(beats)),
+                Some(Effect::Blast { .. }) => Some(None),
+                _ => None,
+            })
+            .collect();
+        let expected: Vec<Option<u32>> = powder
+            .kegs
+            .iter()
+            .flat_map(|_| [Some(3), Some(2), Some(1), None])
+            .collect();
+        assert_eq!(heard, expected, "lit at tick {lit}");
+    });
+}
+
 #[test]
 fn each_barrel_frees_a_crystal() {
     let (_, counts) = (0..600).fold(

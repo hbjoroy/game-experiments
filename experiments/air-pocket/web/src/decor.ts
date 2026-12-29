@@ -233,15 +233,66 @@ const festoon = (c: Ctx, tick: number): void =>
     rect(c, lit ? "#a06a24" : "#4a3012", 14 + t * 226, 30 + Math.abs(Math.sin(t * Math.PI * 3)) * 9, 2, 2);
   });
 
+// ── Russia: a hall of malachite in the snow ─────────────────────────────────
+
+/** A log house with a carved window frame. */
+const IZBA: Sprite = [
+  "............w............", "...........wbw...........", "..........wbbbw..........", ".........wbbbbbw.........", "........wbbbbbbbw........", ".......wbbblllbbbw.......",
+  "......wbbbblylbbbbw......", ".....wbbbbblllbbbbbw.....", "....wbbbbbbbbbbbbbbbw....", "...wbbbbbbbbbbbbbbbbbw...", "..wwwwwwwwwwwwwwwwwwwww..",
+  "...bbbblbbbbbbbbblbbbb...", "...cccllllcccccllllccc...", "...bbblyylbbbbblyylbbb...", "...ccclyylccccclyylccc...", "...bbbllllbbbbbllllbbb...",
+  "...bbblyylbbbbblyylbbb...", "...ccclyylccccclyylccc...", "...bbbllllbbbbbllllbbb...", "...ccccccccccccccccccc...", "...bbbbbbbbbbbbbbbbbbb...",
+];
+
+const snowHall = (c: Ctx): void => {
+  rect(c, "#071a1c", 8, 24, W - 16, 96);
+  c.fillStyle = "#42605e";
+  c.beginPath();
+  c.arc(196, 46, 8, 0, 7);
+  c.fill();
+  // Birches: pale trunks with dark marks, between hills of snow.
+  range(W - 16).forEach((i) => {
+    const y = 90 + Math.sin(i * 0.04 + 1) * 7 + Math.sin(i * 0.11) * 2;
+    rect(c, "#0f2a2c", 8 + i, y - 10, 1, 120 - y);
+    rect(c, "#17383a", 8 + i, y + 8, 1, 112 - y);
+  });
+  [30, 44, 66, 90, 158, 172, 206, 226].forEach((x, i) => {
+    const top = 40 + scatter(i) * 14;
+    rect(c, "#35504e", x, top, 2, 112 - top);
+    range(8).forEach((k) => rect(c, "#0a1c1c", x + (k % 2), top + 6 + k * 8 + scatter(i * 9 + k) * 4, 1, 1));
+    range(5).forEach((k) => rect(c, "#26403e", x + (k % 2 === 0 ? 2 : -4), top + 4 + k * 6, 4, 1));
+  });
+  drawSprite(c, IZBA, { w: "#35524f", b: "#2a1c14", c: "#1e140e", l: "#3d6a70", y: "#8a6424" }, 112, 82);
+  // Pillars of banded stone, and copper arches between them.
+  [16, 92, 168, 244].forEach((x) =>
+    range(86).forEach((i) => {
+      const band = Math.sin(i * 0.55 + Math.sin(i * 0.17 + x) * 2.2);
+      rect(c, band > 0.5 ? "#1c5a48" : band > -0.4 ? "#124034" : "#0b2c25", x - 6, 34 + i, 12, 1);
+    }));
+  [54, 130, 206].forEach((x) =>
+    range(77).forEach((i) => {
+      const y = 36 - Math.sqrt(1 - ((i - 38) / 38.5) ** 2) * 14;
+      rect(c, "#4a2a18", x - 38 + i, y, 1, 3);
+      rect(c, "#6a4022", x - 38 + i, y, 1, 1);
+    }));
+  [16, 92, 168, 244].forEach((x) => [[33, 16], [36, 14], [116, 16]].forEach(([y = 0, w = 0]) => rect(c, "#5a3520", x - w / 2, y, w, 3)));
+};
+
+const snowfall = (c: Ctx, tick: number): void =>
+  range(54).forEach((i) => {
+    const y = 28 + ((scatter(i) * 90 + tick * (0.09 + scatter(i + 60) * 0.1)) % 90);
+    rect(c, scatter(i + 7) > 0.6 ? "#5a7674" : "#33504e", 10 + ((scatter(i + 20) * 236 + Math.sin(tick * 0.012 + i) * 5 + 236) % 236), y, 1, 1);
+  });
+
 // ── Borders ─────────────────────────────────────────────────────────────────
 
-/** Repeating borders, seven pixels high: the Selbu star of knitted mittens, the meander, and the
- *  eight-pointed star of tiles. */
+/** Repeating borders, seven pixels high: the Selbu star of knitted mittens, the meander, the eight-pointed
+ *  star of tiles, and berries between leaves. */
 const BORDERS: Readonly<Record<Culture, Sprite>> = {
   Norwegian: ["..#...#.......", ".##...##...#..", "..##.##...#.#.", "....#....#...#", "..##.##...#.#.", ".##...##...#..", "..#...#......."],
   Greek: ["#######.", "#.....#.", "#.###.#.", "#.#...#.", "#.#####.", "#.......", "########"],
   Balkan: ["#.....#.....", ".#...#.#...#", "..#.#...#.#.", "...#..#..#..", "..#.#...#.#.", ".#...#.#...#", "#.....#....."],
   Arabic: ["...#........", ".##.##......", ".#...#...#..", "#..#..#.#.#.", ".#...#...#..", ".##.##......", "...#........"],
+  Russian: ["..#.......#.", ".#.#..#..#..", "#...#.##.#..", "..##...##...", "..#.##.#...#", "..#..#..#.#.", ".#.......#.."],
 };
 
 /** As many whole repeats of the border as fit in `width`, in the middle of it. */
@@ -255,7 +306,7 @@ export const border = (c: Ctx, culture: Culture, x: number, y: number, width: nu
 
 // ── All together ────────────────────────────────────────────────────────────
 
-const still = (culture: Culture): ((c: Ctx) => void) => ({ Norwegian: fjord, Greek: temple, Arabic: arcade, Balkan: bridge })[culture];
+const still = (culture: Culture): ((c: Ctx) => void) => ({ Norwegian: fjord, Greek: temple, Arabic: arcade, Balkan: bridge, Russian: snowHall })[culture];
 const painted = new Map<Culture, HTMLCanvasElement>();
 
 /** The part that does not move is painted once and kept. */
@@ -285,6 +336,9 @@ export const drawDecor = (ctx: Ctx, culture: Culture, tick: number): void => {
       return;
     case "Balkan":
       festoon(ctx, tick);
+      return;
+    case "Russian":
+      snowfall(ctx, tick);
       return;
     default:
       assertNever(culture);

@@ -11,6 +11,8 @@ export type Mood = {
   readonly open: number;
   /** Air is running out. */
   readonly pressure: "Calm" | "Urgent";
+  /** What explosions break here. */
+  readonly charges: "Rock" | "Ice";
 };
 
 type Env = { readonly at: number; readonly level: number; readonly attack?: number; readonly decay: number };
@@ -294,6 +296,71 @@ export const createKit = (ac: BaseAudioContext, out: AudioNode, volume: number) 
   };
   const stick = (at: number, level: number): void => hiss(band, { filter: "bandpass", hz: 4200, q: 1.2, at, level, decay: 0.035, pan: 0.32, room: 0.25 });
 
+  /** A choir of deep voices: buzzing throats, shaped by a mouth that sings "oh". */
+  const choir = (() => {
+    let mouth: { readonly input: AudioNode; readonly waver: AudioNode } | undefined;
+    const open = (): { readonly input: AudioNode; readonly waver: AudioNode } => {
+      if (mouth) return mouth;
+      const input = ac.createGain();
+      ([[430, 5, 1], [780, 7, 0.55], [2350, 9, 0.12]] as const).forEach(([hz, q, level]) => {
+        const f = ac.createBiquadFilter();
+        f.type = "bandpass";
+        f.frequency.value = hz;
+        f.Q.value = q;
+        input.connect(f).connect(bus(pumped, level * 2.4));
+        f.connect(bus(musicRoom, level * 1.5));
+      });
+      // The chest, which the mouth does not shape.
+      const chest = ac.createBiquadFilter();
+      chest.type = "lowpass";
+      chest.frequency.value = 230;
+      input.connect(chest).connect(bus(pumped, 0.8));
+      const lfo = ac.createOscillator();
+      lfo.frequency.value = 5.1;
+      const waver = ac.createGain();
+      waver.gain.value = 11; // cents
+      lfo.connect(waver);
+      lfo.start();
+      mouth = { input, waver };
+      return mouth;
+    };
+    return (hz: number, at: number, level: number, seconds: number): void => {
+      const { input, waver } = open();
+      const [attack, release] = [Math.min(0.16, seconds * 0.4), 0.22];
+      const g = ac.createGain();
+      g.gain.setValueAtTime(0, at);
+      g.gain.linearRampToValueAtTime(level, at + attack);
+      g.gain.setValueAtTime(level, at + Math.max(attack, seconds - 0.05));
+      g.gain.linearRampToValueAtTime(0, at + seconds + release);
+      g.connect(input);
+      [-13, 9].forEach((cents) => {
+        const osc = ac.createOscillator();
+        osc.type = "sawtooth";
+        osc.detune.value = cents;
+        osc.frequency.setValueAtTime(hz * 0.985, at);
+        osc.frequency.exponentialRampToValueAtTime(hz, at + attack);
+        waver.connect(osc.detune);
+        osc.connect(g);
+        run(osc, at, seconds + release);
+      });
+    };
+  })();
+  /** A balalaika: three thin strings, struck with a finger. */
+  const balalaika = (hz: number, at: number, level: number, seconds: number, pan: number): void => {
+    note(band, { type: "sawtooth", hz, detune: [-6, 5], cutoff: [Math.min(9000, hz * 11), hz * 2.2], bite: 1.6, at, level, attack: 0.002, decay: 0.1 + seconds * 0.55, pan, room: 0.2 });
+    note(band, { type: "square", hz: hz * 2, at, level: level * 0.16, decay: 0.07, pan });
+    hiss(band, { filter: "bandpass", hz: 3400, q: 1.5, at, level: level * 0.45, decay: 0.014, pan });
+  };
+  /** The one as big as a door, which plays the bass. */
+  const contrabass = (hz: number, at: number, level: number, seconds: number): void => {
+    note(pumped, { type: "sawtooth", hz, detune: [-3, 4], cutoff: [hz * 9, hz * 1.6], bite: 2, at, level: level * 0.75, decay: 0.16 + seconds });
+    note(pumped, { type: "sine", hz, at, level, decay: 0.14 + seconds });
+  };
+  const tambourine = (at: number, level: number): void => {
+    hiss(band, { filter: "highpass", hz: 6800, at, level, decay: 0.09, pan: -0.3, room: 0.2 });
+    hiss(band, { filter: "bandpass", hz: 9500, q: 6, at: at + 0.012, level: level * 0.8, decay: 0.14, pan: -0.3 });
+  };
+
   type Moment = { readonly song: Song; readonly bar: Bar; readonly beat: number; readonly round: number; readonly at: number; readonly open: number; readonly urgent: boolean };
 
   const oudBand = ({ song, bar: { melody: line, chord, section }, beat, round, at, open, urgent }: Moment): void => {
@@ -365,6 +432,56 @@ export const createKit = (ac: BaseAudioContext, out: AudioNode, volume: number) 
     if (round % 8 === 7 && beat >= 6) [0, 1, 2].forEach((i) => snare(at + (i * song.step) / 3, 0.05 + 0.02 * (beat - 6)));
   };
 
+  const balalaikaBand = ({ song, bar: { melody: line, chord, section }, beat, round, at, open, urgent }: Moment): void => {
+    const melody = line[beat];
+    const [alone, soft] = [section === "Alone", section === "Soft"];
+    const quick = song.step < 0.15;
+    if (melody) {
+      const seconds = melody.steps * song.step;
+      if (alone || soft) {
+        choir(melody.hz / 2, at, (alone ? 0.105 : 0.085) * open, seconds);
+        choir(melody.hz / 4, at, 0.042 * open, seconds);
+      }
+      if (soft) {
+        // A single balalaika trembles far above the choir.
+        const count = Math.max(1, Math.round(seconds / 0.1));
+        [...Array(count).keys()].forEach((i) => balalaika(melody.hz * 2, at + (i * seconds) / count, 0.034 * open * (i % 2 === 0 ? 1 : 0.75), 0.05, 0.25));
+      }
+      if (!alone && !soft) {
+        strokes(melody, song, at).forEach((s) => balalaika(s.hz, s.at, 0.13 * open, s.seconds, -0.22));
+        // The second one a third or more below, or an octave up when everybody plays.
+        balalaika(section === "High" ? melody.hz * 2 : below(melody.hz, chord), at, (section === "High" ? 0.05 : 0.075) * open, seconds, 0.35);
+      }
+    }
+    if (open < 0.12) return;
+    // The choir holds the chords, very softly once the dance is on.
+    if (beat === 0) chord.notes.slice(0, 2).forEach((hz) => choir(hz, at, (alone ? 0.05 : soft ? 0.045 : 0.024) * open, song.meter * song.step * 0.92));
+    if (alone) {
+      if (beat === 0) choir(chord.bass, at, 0.08 * open, song.meter * song.step * 0.9);
+      // One stroke of a great bell far below, every fourth bar.
+      if (beat === 0 && round % 4 === 0) clank(band, 98, { at, level: 0.11 * open, decay: 3, room: 0.9 });
+      return;
+    }
+    const play = song.pattern[beat];
+    if ((play === "1" || play === "5") && (!soft || beat === 0)) contrabass(play === "1" ? chord.bass : chord.fifth, at, 0.2 * open, song.step * (soft ? 5 : 1.1));
+    if (soft) {
+      if (beat === 4) tambourine(at, 0.03 * open);
+      return;
+    }
+    // The off-beats: a quick stroke across all strings.
+    if (play === "c") chord.notes.forEach((hz, i) => balalaika(hz * 2, at + i * 0.007, 0.034 * open, 0.03, 0.12 + i * 0.12));
+    const [deep, sharp] = [song.drums.low[beat], song.drums.high[beat]];
+    if (deep === "X") kick(at, (beat === 0 ? 0.4 : 0.3) * open);
+    if (deep === "X" && beat === 4) snare(at, 0.07 * open);
+    if (sharp !== ".") tambourine(at, (sharp === "X" ? 0.075 : 0.045) * open);
+    if (urgent && beat % 2 === 1) hat(at, 0.03, 0.03);
+    // Heels on a wooden floor, into the next part.
+    if (round % 4 === 3 && beat >= 4) [0, 0.5].slice(0, quick ? 1 : 2).forEach((half) => tek(at + half * song.step, 0.1 * open));
+  };
+
+  /** How loud each band plays, so that all caverns are equally loud. */
+  const LEVELS: Readonly<Record<Song["band"], number>> = { Oud: 0.8, Brass: 0.62, Balalaika: 0.62 };
+
   /** One step of the music, `index` steps into the song. */
   const step = (song: Song, index: number, at: number, { open, pressure }: Mood): void => {
     const beat = index % song.meter;
@@ -375,10 +492,9 @@ export const createKit = (ac: BaseAudioContext, out: AudioNode, volume: number) 
     const melody = bar.melody[beat];
     tone.frequency.setTargetAtTime(mix(500, urgent ? 9000 : 16000, open * open), at, 0.1);
     retime(song.step * 3, at);
-    // Brass carries further than strings: hold it back, so that all caverns are equally loud.
-    band.gain.setTargetAtTime(song.band === "Brass" ? 0.62 : 0.8, at, 0.02);
+    band.gain.setTargetAtTime(LEVELS[song.band], at, 0.02);
     // The beeper hands over to the band, but never leaves entirely.
-    const old = mix(0.07, bar.section === "Soft" ? 0 : 0.009, smooth(0.15, 0.8, open));
+    const old = mix(0.07, bar.section === "Soft" || song.band === "Balalaika" ? 0 : 0.009, smooth(0.15, 0.8, open));
     if (melody && old > 0) beep(melody.hz, at, old, melody.steps * song.step * 0.7);
     const now: Moment = { song, bar, beat, round, at, open, urgent };
     switch (song.band) {
@@ -387,6 +503,9 @@ export const createKit = (ac: BaseAudioContext, out: AudioNode, volume: number) 
         return;
       case "Brass":
         brassBand(now);
+        return;
+      case "Balalaika":
+        balalaikaBand(now);
         return;
       default:
         assertNever(song.band);
@@ -423,7 +542,8 @@ export const createKit = (ac: BaseAudioContext, out: AudioNode, volume: number) 
     fuse?.source.stop(at + 0.2);
     fuse = undefined;
   };
-  const light = (at: number, pan: number): void => {
+  /** `crackle`: how loud it is at first and in the end. */
+  const light = (at: number, pan: number, seconds: number, crackle: readonly [number, number]): void => {
     snuff(at);
     const source = ac.createBufferSource();
     source.buffer = noise;
@@ -431,16 +551,17 @@ export const createKit = (ac: BaseAudioContext, out: AudioNode, volume: number) 
     const f = ac.createBiquadFilter();
     f.type = "bandpass";
     f.frequency.setValueAtTime(3800, at);
-    f.frequency.linearRampToValueAtTime(7500, at + 2.5);
+    f.frequency.linearRampToValueAtTime(7500, at + seconds);
     const gain = ac.createGain();
     gain.gain.setValueAtTime(0.0, at);
     // Crackle: the level jumps about, and rises towards the end.
     const r = random(31);
-    [...Array(125).keys()].forEach((i) => gain.gain.setTargetAtTime(mix(0.06, 0.2, i / 125) * (0.35 + r()), at + i * 0.02, 0.006));
+    const steps = Math.round(seconds / 0.02);
+    [...Array(steps).keys()].forEach((i) => gain.gain.setTargetAtTime(mix(...crackle, i / steps) * (0.35 + r()), at + i * 0.02, 0.006));
     source.connect(f).connect(gain);
     route(gain, cues, { pan, room: 0.15 });
     source.start(at);
-    source.stop(at + 3);
+    source.stop(at + seconds + 0.5);
     fuse = { gain, source };
   };
 
@@ -451,7 +572,7 @@ export const createKit = (ac: BaseAudioContext, out: AudioNode, volume: number) 
   const thud = (at: number, hz: number, level: number, decay: number, pan: number): void =>
     note(cues, { type: "sine", hz, slide: hz * 0.38, slideTime: decay * 0.5, at, level, decay, pan, room: 0.12 });
 
-  const cue = (e: Effect, at: number, pan: number): void => {
+  const cue = (e: Effect, at: number, pan: number, { charges }: Mood): void => {
     switch (e.kind) {
       case "Jumped":
         hiss(cues, { filter: "bandpass", hz: 700, slide: 2200, at, level: 0.07, attack: 0.02, decay: 0.12, pan });
@@ -509,10 +630,40 @@ export const createKit = (ac: BaseAudioContext, out: AudioNode, volume: number) 
         ring([440, 587, 880], 0.07, at, { level: 0.11, decay: 0.5, pan, room: 0.35 });
         return;
       case "FuseLit":
-        light(at, pan);
+        light(at, pan, 2.5, [0.06, 0.2]);
+        return;
+      case "CordLit":
+        // Down goes the handle, and off goes the spark.
+        clank(cues, 330, { at, level: 0.12, decay: 0.25, pan, room: 0.4 });
+        thud(at, 170, 0.4, 0.16, pan);
+        light(at + 0.05, 0, 12, [0.07, 0.07]);
+        return;
+      case "CordTick": {
+        // Three, two, one: up a step each time.
+        const hz = [0, 1175, 880, 587][e.beats] ?? 587;
+        note(cues, { type: "triangle", hz, slide: hz * 0.8, at, level: 0.24, decay: 0.09, room: 0.35 });
+        hiss(cues, { filter: "bandpass", hz: hz * 2.4, q: 3, at, level: 0.12, decay: 0.03, room: 0.3 });
+        return;
+      }
+      case "CartRang":
+        // Its bell, twice, and the rumble of its wheels coming closer.
+        [0, 0.17, 0.42, 0.59].forEach((later) => bell(cues, later % 0.42 === 0 ? 1319 : 1175, { at: at + later, level: 0.15, decay: 0.55, pan, room: 0.35 }));
+        hiss(cues, { filter: "lowpass", hz: 180, slide: 420, at, level: 0.3, attack: 1.9, decay: 1.1, pan: pan * 0.6, room: 0.2 });
         return;
       case "Blast": {
-        const from = clamp((e.at.x / 256) * 2 - 1, -1, 1) * 0.6;
+        const from = pan * 1.2;
+        if (charges === "Ice") {
+          // A powder barrel: short and dry, because the next one is on its way. Then the ice comes down.
+          duck.gain.cancelScheduledValues(at);
+          duck.gain.setTargetAtTime(0.45, at, 0.01);
+          duck.gain.setTargetAtTime(1, at + 0.16, 0.16);
+          note(cues, { type: "sine", hz: 145, slide: 34, slideTime: 0.4, at, level: 0.6, decay: 0.75, pan: from * 0.4 });
+          hiss(cues, { filter: "lowpass", hz: 5200, slide: 140, at, level: 0.5, decay: 0.7, pan: from, room: 0.7 });
+          const shatter = random(23);
+          [...Array(11).keys()].forEach((i) =>
+            bell(cues, 2100 + shatter() * 2600, { at: at + 0.09 + i * 0.045 + shatter() * 0.03, level: 0.05 * (1 - i / 13), decay: 0.28, pan: clamp(from + (shatter() - 0.5) * 0.7, -1, 1), room: 0.5 }));
+          return;
+        }
         snuff(at);
         duck.gain.cancelScheduledValues(at);
         duck.gain.setTargetAtTime(0.18, at, 0.01);
@@ -565,6 +716,12 @@ export const createKit = (ac: BaseAudioContext, out: AudioNode, volume: number) 
   const setVolume = (level: number, at: number): void =>
     [music, musicRoom].forEach((g) => g.gain.setTargetAtTime(level, at, 0.04));
 
-  return { step, cue, setVolume };
+  return {
+    step,
+    cue,
+    setVolume,
+    /** Whatever was burning is out. */
+    hush: snuff,
+  };
 };
 export type Kit = ReturnType<typeof createKit>;

@@ -2,9 +2,9 @@
 //! and powder barrels on a cord.
 
 use crate::model::{
-    BLAST_REACH, CORD_TICKS, Charge, Controls, Cord, Door, Effect, FUSE_TICKS, Grid, Guardian,
-    LATCH_TICKS, Latch, Motion, Player, Point, Powder, Space, TICKS_PER_SECOND, TILE, Tile,
-    VOLLEY_TICKS,
+    BEAT_TICKS, BLAST_REACH, CORD_TICKS, Charge, Controls, Cord, Door, Effect, FUSE_TICKS, Grid,
+    Guardian, LATCH_TICKS, Latch, Motion, Player, Point, Powder, Space, TICKS_PER_SECOND, TILE,
+    Tile, VOLLEY_TICKS,
 };
 use crate::physics::{Rect, cells_of, guardian_rect, meet, player_rect};
 
@@ -161,6 +161,14 @@ pub const fn gone_off(first: u32, tick: u32) -> usize {
     }
 }
 
+/// The beats on which the next barrel is counted in.
+fn cord_tick(first: u32, tick: u32) -> Option<Effect> {
+    let next = first + gone_off(first, tick) as u32 * VOLLEY_TICKS;
+    let left = next - tick;
+    let beats = left / BEAT_TICKS;
+    (left.is_multiple_of(BEAT_TICKS) && beats <= 3).then_some(Effect::CordTick { beats })
+}
+
 /// Touching the plunger lights the cord. From then on the barrels go off by themselves, on the beat.
 pub fn step_cord(
     cord: Cord,
@@ -184,7 +192,8 @@ pub fn step_cord(
             let left = if gone < kegs.len() { cord } else { Cord::Burnt };
             (left, kegs.get(gone - 1).map(|&at| Effect::Blast { at }))
         }
-        Cord::Whole | Cord::Burning { .. } | Cord::Burnt => (cord, None),
+        Cord::Burning { first, .. } => (cord, cord_tick(first, tick)),
+        Cord::Whole | Cord::Burnt => (cord, None),
     }
 }
 

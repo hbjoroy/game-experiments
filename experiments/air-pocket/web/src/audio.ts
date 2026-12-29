@@ -2,7 +2,7 @@
 // early home-computer sound. Effects are synthesised on the fly; the tunes are original (tune.ts).
 // The 3D caverns hand the same cues and their tune to a modern kit instead (deep/sound.ts).
 import { createKit, type Kit, type Mood } from "./deep/sound";
-import { PHRASE, SONGS, paced, strokes, type Bar, type Song, type Stroke } from "./tune";
+import { paced, partSteps, songOf, strokes, type Bar, type Gear, type Song, type Stroke } from "./tune";
 import { assertNever, type Culture, type Effect } from "./types";
 
 /** Pitch steps: [frequency Hz (0 = silence), duration seconds]. */
@@ -48,6 +48,12 @@ const effectSteps = (effect: Effect): Steps => {
       return arpeggio([196, 262, 330, 392], 0.04);
     case "LatchTick":
       return [[effect.left < 0.34 ? 1400 : 900, 0.015]];
+    case "CartRang":
+      return arpeggio([1568, 0, 1568, 0, 1568, 0, 1568], 0.05);
+    case "CordLit":
+      return [...Array(30).keys()].map((i) => [i % 3 === 0 ? 0 : 1800 + ((i * 7919) % 900), 0.014] as const);
+    case "CordTick":
+      return [[700 + (3 - effect.beats) * 250, 0.03]];
     case "GatesShut":
       return arpeggio([160, 110, 80], 0.04);
     case "ChargeTaken":
@@ -113,8 +119,8 @@ const drum = (bar: Bar, song: Song, beat: number): Steps => {
 
 // ── Engine ──────────────────────────────────────────────────────────────────
 
-/** Which instruments play. `pan` is where the player is: -1 left, 1 right. */
-export type Style = { readonly kind: "Beeper" } | ({ readonly kind: "Modern"; readonly pan: number } & Mood);
+/** Which instruments play. */
+export type Style = { readonly kind: "Beeper" } | ({ readonly kind: "Modern" } & Mood);
 
 /** How loud the tune is next to the effects. */
 export type MusicLevel = "Normal" | "Low" | "Off";
@@ -124,11 +130,12 @@ const VOLUME: Readonly<Record<MusicLevel, number>> = { Normal: 0.5, Low: 0.2, Of
 export type Sound = {
   /** Call from a user gesture (key/touch): browsers only start audio after one. */
   readonly unlock: () => void;
-  readonly play: (effect: Effect) => void;
+  /** `pan` is where it is heard: -1 left, 1 right. */
+  readonly play: (effect: Effect, pan: number) => void;
   readonly setStyle: (style: Style) => void;
-  /** Which tune belongs to where the player is, how much of the air there is used up (0 to 1), and how many
-   *  ticks the cavern has run. */
-  readonly setPlace: (culture: Culture, used: number, tick: number) => void;
+  /** Which tune belongs to where the player is, how much of the air there is used up (0 to 1), how many
+   *  ticks the cavern has run, and how the tune should go. */
+  readonly setPlace: (culture: Culture, used: number, tick: number, gear: Gear) => void;
   /** Whether the tune should be playing right now (e.g. only during play). */
   readonly setMusicActive: (active: boolean) => void;
   readonly toggleMute: () => boolean;
@@ -150,6 +157,12 @@ export const createSound = (level: MusicLevel): Sound => {
   /** For a tune that follows the cavern's clock: its step 0, and when that was (audio time). */
   let origin = 0;
   let zero = 0;
+  /** How it is played. A clocked tune changes at the end of a bar, `turnAt` seconds into the cavern, and goes
+   *  on with the slow version where it left it (`resume`). */
+  let gear: Gear = "Walk";
+  let wanted: Gear = "Walk";
+  let turnAt = 0;
+  let resume = 0;
   let style: Style = { kind: "Beeper" };
   let kit: Kit | undefined;
 
@@ -200,23 +213,44 @@ export const createSound = (level: MusicLevel): Sound => {
 
   // Look-ahead scheduler for the tune: queue notes a little ahead of the audio clock.
   const LOOKAHEAD = 0.2;
-  /** When step `index` of a clocked tune is due: early, by as much as the device plays late. */
-  const due = (index: number, step: number, ac: AudioContext): number =>
-    zero + (index - origin) * step - Math.min(0.15, [ac.baseLatency, ac.outputLatency].reduce((sum, lag) => sum + (Number.isFinite(lag) ? lag : 0), 0));
+  /** When a clocked tune's cavern began: early, by as much as the device plays late. */
+  const began = (ac: AudioContext): number =>
+    zero - Math.min(0.15, [ac.baseLatency, ac.outputLatency].reduce((sum, lag) => sum + (Number.isFinite(lag) ? lag : 0), 0));
+  /** When step `index` of it is due. */
+  const due = (index: number, step: number, ac: AudioContext): number => began(ac) + (index - origin) * step;
+  /** The next whole part of a tune from `index` on. */
+  const nextPart = (index: number, song: Song): number => Math.ceil(index / partSteps(song)) * partSteps(song);
+  /** Go over to the other version of the tune: the fast one from its beginning. */
+  const shift = (): void => {
+    if (gear === "Walk") resume = position;
+    gear = wanted;
+    const song = songOf(culture, gear);
+    position = gear === "Rush" ? 0 : nextPart(resume, song);
+    origin = position - Math.round(turnAt / song.step);
+  };
   const scheduleMusic = (): void => {
     const a = audio();
     if (a === undefined || musicLevel === "Off" || !musicActive || a.ac.state !== "running") return;
     const now = a.ac.currentTime;
-    const tune = SONGS[culture];
-    if (tune.pace.kind === "Clocked") {
-      // Skip what is already past, and start over from here after a jump in time.
-      const next = origin + Math.max(0, Math.ceil((now + 0.005 - due(origin, tune.step, a.ac)) / tune.step));
-      if (position < next || position > next + 3) position = next;
-      nextNoteAt = due(position, tune.step, a.ac);
-    } else if (nextNoteAt < now) nextNoteAt = now + 0.05;
+    /** Skip what is already past, and start over from here after a jump in time. */
+    const settle = (): void => {
+      const { pace, step } = songOf(culture, gear);
+      if (pace.kind === "Clocked") {
+        const next = origin + Math.max(0, Math.ceil((now + 0.005 - due(origin, step, a.ac)) / step));
+        // What is only just late, such as the very first note, is still played.
+        const missed = position === next - 1 && due(position, step, a.ac) > now - 0.1;
+        if ((position < next && !missed) || position > next + 3) position = next;
+        nextNoteAt = Math.max(now + 0.005, due(position, step, a.ac));
+      } else if (nextNoteAt < now) nextNoteAt = now + 0.05;
+    };
+    settle();
     while (nextNoteAt < now + LOOKAHEAD) {
+      if (gear !== wanted && nextNoteAt > began(a.ac) + turnAt - 0.02) {
+        shift();
+        settle();
+      }
       const at = nextNoteAt;
-      const song = paced(tune, airUsed);
+      const song = paced(songOf(culture, gear), airUsed);
       const beat = position % song.meter;
       const bar = song.bars[Math.floor(position / song.meter) % song.bars.length];
       if (style.kind === "Modern") modern()?.step(song, position, at, style);
@@ -237,26 +271,39 @@ export const createSound = (level: MusicLevel): Sound => {
       const a = audio();
       if (a !== undefined && a.ac.state === "suspended") void a.ac.resume();
     },
-    play: (effect) => {
-      // A new try goes on with the next part, so that a hard cavern is not always the same few bars.
-      const part = PHRASE * SONGS[culture].meter;
-      if (effect.kind === "CavernEntered") origin = position = Math.ceil(position / part) * part;
+    play: (effect, pan) => {
+      if (effect.kind === "CavernEntered") {
+        // A new try goes on with the next part, so that a hard cavern is not always the same few bars.
+        origin = position = nextPart(gear === "Walk" ? position : resume, songOf(culture, "Walk"));
+        gear = wanted = "Walk";
+      }
       const a = audio();
       if (a === undefined) return;
-      if (style.kind === "Modern") modern()?.cue(effect, a.ac.currentTime, style.pan);
+      if (style.kind === "Modern") modern()?.cue(effect, a.ac.currentTime, pan, style);
       else voice(effectSteps(effect), a.ac.currentTime, 0.12, a.out);
     },
     setStyle: (next) => {
       style = next;
     },
-    setPlace: (next, used, tick) => {
+    setPlace: (next, used, tick, how) => {
       airUsed = used;
       // The two clocks are compared once a frame, so even the difference out unless it really jumped.
       const start = (ctx?.currentTime ?? 0) - tick * TICK;
       zero = Math.abs(start - zero) > 0.08 ? start : zero + (start - zero) * 0.05;
-      if (culture === next) return;
-      culture = next;
-      origin = position = 0;
+      if (culture !== next) {
+        culture = next;
+        origin = position = 0;
+        gear = wanted = "Walk";
+      }
+      if (wanted === how) return;
+      wanted = how;
+      // On to the fast version with the next bar of the slow one, and back when a part of it is over.
+      const song = songOf(culture, gear);
+      const elapsed = tick * TICK;
+      const every = song.step * (how === "Rush" ? song.meter : partSteps(song));
+      const from = gear === "Rush" ? turnAt : 0;
+      turnAt = from + Math.ceil((elapsed - from) / every) * every;
+      if (how === "Walk") kit?.hush((ctx?.currentTime ?? 0));
     },
     setMusicActive: (active) => {
       musicActive = active;

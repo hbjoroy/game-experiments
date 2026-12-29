@@ -1,6 +1,6 @@
 // The miner and the guardians: same characters and colours as the pixel sprites, now with volume.
 import * as T from "three";
-import type { Look as GuardianLook, Scene } from "../types";
+import { across, type Look as GuardianLook, type Scene } from "../types";
 import { clamp, ease, loose, noise3, worldX, worldY, worldZ } from "./kit";
 import { COLOR, type Look } from "./look";
 
@@ -259,24 +259,75 @@ const lampmoth = (parent: T.Object3D, look: Look): Puppet => {
   };
 };
 
+/** An ore cart full of green stone. It rolls to the left, lamp first. */
+const cart = (parent: T.Object3D, look: Look): Puppet => {
+  const root = group(parent);
+  const copper = look.metal(0xd8834a, 0.35, 0.8);
+  const tub = group(root);
+  part(tub, new T.CylinderGeometry(1.12, 0.82, 0.52, 4, 1).rotateY(Math.PI / 4).scale(1, 1, 0.72), look.standard({ color: 0xa85c34, roughness: 0.6, metalness: 0.2, emissive: 0x3a1408, emissiveIntensity: 0.7, flatShading: true }), 0, 0.52);
+  part(tub, new T.BoxGeometry(1.7, 0.08, 1.24), copper, 0, 0.78);
+  const wheels = [-0.46, 0.46].map((x) => {
+    const axle = group(root, x, 0.19);
+    [-0.42, 0.42].forEach((z) => part(axle, new T.CylinderGeometry(0.19, 0.19, 0.07, 14).rotateX(Math.PI / 2), look.steel, 0, 0, z));
+    part(axle, new T.BoxGeometry(0.3, 0.05, 0.92), look.dark);
+    return axle;
+  });
+  const ore = look.standard({ color: 0x1fe08a, emissive: 0x18c070, emissiveIntensity: 0.5, roughness: 0.1, flatShading: true });
+  ([[-0.45, 0.2, 0.16], [0, 0.26, -0.1], [0.42, 0.18, 0.12], [-0.2, 0.17, -0.22], [0.24, 0.16, 0.24]] as const).forEach(([x, r, z]) => part(tub, new T.IcosahedronGeometry(r, 0), ore, x, 0.86, z));
+  part(tub, new T.SphereGeometry(0.15, 12, 10), look.light(0xfff0c0, 7), -0.9, 0.62);
+  const halo = new T.Sprite(look.halo(0xffe0a0, 1.1));
+  halo.scale.setScalar(2.6);
+  halo.position.set(-1, 0.62, 0);
+  tub.add(halo);
+  const lamp = new T.PointLight(0xffd890, 26, 9, 1.4);
+  lamp.position.set(-1.9, 1, 0.6);
+  root.add(lamp);
+  return {
+    root,
+    update: (g, time) => {
+      wheels.forEach((axle) => (axle.rotation.z = -g.x / 8 / 0.19));
+      tub.position.y = Math.abs(Math.sin(time * 21)) * 0.02;
+      tub.rotation.z = Math.sin(time * 13) * 0.008;
+    },
+  };
+};
+
+/** How big a guardian is, in pixels. */
+const SIZE: Readonly<Record<GuardianLook, readonly [w: number, h: number]>> = { Rockling: [8, 8], Drillbot: [8, 16], Lampmoth: [8, 8], Cart: [16, 8] };
+
 const PUPPETS: Readonly<Record<GuardianLook, (parent: T.Object3D, look: Look) => Puppet>> = {
   Rockling: rockling,
   Drillbot: drillbot,
   Lampmoth: lampmoth,
+  Cart: cart,
 };
 
-/** One puppet per guardian. A blast removes guardians, so puppets are matched by route, not by place in the list. */
+type Known = { readonly id: number; readonly g: Guardian };
+/** Which guardian is which. A blast takes some out of the list, and a new try puts all of them back. */
+const recognise = (before: readonly Known[], s: Scene, all: number): readonly Known[] => {
+  if (s.guardians.length === all) return s.guardians.map((g, id) => ({ id, g }));
+  // The list keeps its order, and nobody gets far between two pictures.
+  const same = (a: Guardian, b: Guardian): boolean => a.look === b.look && Math.abs(across(s, a.x, b.x)) + Math.abs(a.y - b.y) < 24;
+  return s.guardians.reduce<readonly Known[]>((found, g) => {
+    const from = found.at(-1)?.id ?? -1;
+    const known = before.find((b) => b.id > from && same(b.g, g));
+    return known ? [...found, { id: known.id, g }] : found;
+  }, []);
+};
+
+/** One puppet per guardian. */
 export const createGuardians = (parent: T.Object3D, look: Look, s: Scene) => {
-  const id = (g: Guardian) => (g.look === "Lampmoth" ? `${g.look} x${g.x}` : `${g.look} y${g.y}`);
-  const puppets = new Map(s.guardians.map((g) => [id(g), PUPPETS[g.look](parent, look)]));
+  const puppets = s.guardians.map((g) => PUPPETS[g.look](parent, look));
+  let known: readonly Known[] = [];
   return {
     update: (now: Scene, time: number, dt: number): void => {
-      const alive = new Map(now.guardians.map((g) => [id(g), g]));
-      puppets.forEach(({ root, update }, key) => {
-        const g = alive.get(key);
-        root.visible = g !== undefined;
-        if (!g) return;
-        root.position.set(worldX(g.x) + 0.5, worldY(g.y + (g.look === "Drillbot" ? 16 : 8)), worldZ(g.depth));
+      known = recognise(known, now, puppets.length);
+      puppets.forEach(({ root, update }, id) => {
+        const g = known.find((k) => k.id === id)?.g;
+        // Out of sight rather than switched off: with a lamp less, every shader would have to be made anew.
+        if (!g) return void root.position.setY(-500);
+        const [w, h] = SIZE[g.look];
+        root.position.set(worldX(g.x) + w / 16, worldY(g.y + h), worldZ(g.depth));
         update(g, time, dt);
       });
     },

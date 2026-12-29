@@ -652,6 +652,10 @@ pub enum Effect {
     FuseLit,
     /// The plunger went down: the barrels will go off one by one.
     CordLit,
+    /// Counting in the next barrel: this many beats to go, 3 to 1.
+    CordTick {
+        beats: u32,
+    },
     /// The ore cart is coming towards the player.
     CartRang,
     /// A charge or a barrel went off here.

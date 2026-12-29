@@ -22,6 +22,8 @@ const BEHIND = 3.4;
 /** What the rest of the 3D view needs to know about where things are. */
 export type Plan = {
   readonly tiles: readonly number[];
+  /** Columns in a row of `tiles`. */
+  readonly cols: number;
   readonly at: (col: number, row: number) => number;
   /** Depth of a map row. */
   readonly z: (row: number) => number;
@@ -34,10 +36,12 @@ export type Plan = {
 };
 
 export const planOf = (s: Scene): Plan => {
-  const at = (col: number, row: number) => (col < 0 || col >= COLS || row < 0 || row >= ROWS ? WALL : (s.tiles[row * COLS + col] ?? 0));
+  const { cols } = s;
+  const at = (col: number, row: number) => (col < 0 || col >= cols || row < 0 || row >= ROWS ? WALL : (s.tiles[row * cols + col] ?? 0));
   const z = (row: number) => worldZ(s.depths[clamp(row, 0, ROWS - 1)] ?? 0);
   return {
     tiles: s.tiles,
+    cols,
     at,
     z,
     top: (row) => ROWS - 1 - row,
@@ -47,12 +51,12 @@ export const planOf = (s: Scene): Plan => {
   };
 };
 
-type Run = { readonly row: number; readonly from: number; readonly to: number };
+export type Run = { readonly row: number; readonly from: number; readonly to: number };
 
 /** Neighbouring tiles of one kind in each row, as [from, to) columns. */
 export const runs = (plan: Plan, wanted: (code: number, col: number, row: number) => boolean): readonly Run[] =>
   [...Array(ROWS).keys()].flatMap((row) =>
-    [...Array(COLS).keys()].reduce<readonly Run[]>((found, col) => {
+    [...Array(plan.cols).keys()].reduce<readonly Run[]>((found, col) => {
       if (!wanted(plan.at(col, row), col, row)) return found;
       const last = found.at(-1);
       return last?.to === col ? [...found.slice(0, -1), { ...last, to: col + 1 }] : [...found, { row, from: col, to: col + 1 }];
@@ -166,7 +170,7 @@ const rocks = (plan: Plan): T.BufferGeometry => {
 
 // ── Ironwork ────────────────────────────────────────────────────────────────
 
-const deck = (b: Batch, look: Look, plan: Plan, { row, from, to }: Run): void => {
+export const deck = (b: Batch, look: Look, plan: Plan, { row, from, to }: Run): void => {
   const [x0, x1, y, z] = [plan.left(from), plan.left(to), plan.top(row), plan.z(row)];
   b.box(look.grate, x0, x1, y - 0.07, y, z - HALF_DECK, z + HALF_DECK, 1);
   b.box(look.painted, x0, x1, y - 0.24, y + 0.015, z + HALF_DECK - 0.09, z + HALF_DECK, 1);
@@ -175,7 +179,7 @@ const deck = (b: Batch, look: Look, plan: Plan, { row, from, to }: Run): void =>
 };
 
 /** A railing along the back, and struts to the rock. */
-const railing = (b: Batch, look: Look, plan: Plan, { row, from, to }: Run): void => {
+export const railing = (b: Batch, look: Look, plan: Plan, { row, from, to }: Run): void => {
   const [x0, x1, y] = [plan.left(from) + 0.06, plan.left(to) - 0.06, plan.top(row)];
   const z = plan.z(row) - HALF_DECK + 0.05;
   [0.5, 0.95].forEach((h) => b.bar(look.steel, [x0, y + h, z], [x1, y + h, z], 0.028, 6));

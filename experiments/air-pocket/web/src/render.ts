@@ -5,16 +5,24 @@ import type { MusicLevel } from "./audio";
 import { border, drawDecor } from "./decor";
 import { drawText, textWidth } from "./font";
 import {
+  CART,
+  CART_PALETTE,
   CRYSTAL,
   DRILLBOT,
   DRILLBOT_PALETTE,
   DYNAMITE,
   DYNAMITE_PALETTE,
+  ICE,
+  ICE_PALETTE,
+  KEG,
+  KEG_PALETTE,
   LAMPMOTH,
   LAMPMOTH_PALETTE,
   LEVER,
   MINER,
   MINER_PALETTE,
+  PLUNGER,
+  PLUNGER_PALETTE,
   ROCKLING,
   ROCKLING_PALETTE,
   RUBBLE,
@@ -23,12 +31,11 @@ import {
   drawSprite,
   type Sprite,
 } from "./sprites";
-import { assertNever, type Scene, type Theme, type View } from "./types";
+import { across, assertNever, type Point, type Scene, type Theme, type View } from "./types";
 
 export const SCREEN_W = 256;
 export const SCREEN_H = 192;
 const TILE = 8;
-const COLS = 32;
 const PLAY_H = 128;
 
 type Colors = {
@@ -62,6 +69,10 @@ const THEMES: Readonly<Record<Theme, Colors>> = {
     bg: "#050814", floor: "#e0a040", floorDark: "#7a4c18", wall: "#3a3a66", mortar: "#14142c",
     crumble: "#d0a060", belt: "#b8bcd0", beltDark: "#3a3e5a", hazard: "#ff7a3d", accent: "#ffc04a", band: "#3a3a66",
   },
+  Malachite: {
+    bg: "#04100e", floor: "#e08a48", floorDark: "#7a4020", wall: "#2a7a60", mortar: "#0e3a2e",
+    crumble: "#b87a4a", belt: "#b8d0c8", beltDark: "#2e4a44", hazard: "#ff5a30", accent: "#7dffd0", band: "#1c5a48",
+  },
 };
 
 const CRYSTAL_COLORS = ["#7dfcff", "#ff7dfc", "#fff17d", "#7dff9a"] as const;
@@ -80,7 +91,8 @@ const noise = (x: number, y: number): number => (((x * 73856093) ^ (y * 19349663
 
 const range = (n: number): readonly number[] => [...Array(n).keys()];
 
-const drawTile = (ctx: CanvasRenderingContext2D, code: number, x: number, y: number, c: Colors, { tick, breath }: Scene): void => {
+/** `home` is where the tile is on the map, for patterns that must stay put when the cavern turns. */
+const drawTile = (ctx: CanvasRenderingContext2D, code: number, x: number, y: number, home: number, c: Colors, { tick, breath }: Scene): void => {
   switch (code) {
     case 0:
       return;
@@ -141,6 +153,9 @@ const drawTile = (ctx: CanvasRenderingContext2D, code: number, x: number, y: num
       range(TILE).forEach((px) => rect(ctx, "#ffd060", x + px, y + 1 + Math.round(Math.sin((x + px) * 0.4 + tick * 0.06)), 1, 2));
       return;
     }
+    case 19:
+      drawSprite(ctx, ICE, ICE_PALETTE, x, y);
+      return;
     default: {
       if (code >= 8 && code <= 15) {
         // Crumbling floor sinks: its rows slide down one pixel per stage, emptying from the top.
@@ -148,7 +163,7 @@ const drawTile = (ctx: CanvasRenderingContext2D, code: number, x: number, y: num
         rect(ctx, c.crumble, x, y + stage, TILE, Math.max(0, 2 - Math.max(0, stage - 6)));
         if (stage < 6) rect(ctx, c.floorDark, x, y + stage + 2, TILE, Math.min(2, 6 - stage));
         [...Array(TILE).keys()]
-          .filter((px) => noise(x + px, y) < 0.25)
+          .filter((px) => noise(home + px, y) < 0.25)
           .forEach((px) => rect(ctx, c.bg, x + px, y + stage, 1, 1));
       }
     }
@@ -176,6 +191,9 @@ const drawGuardian = (ctx: CanvasRenderingContext2D, g: Scene["guardians"][numbe
     case "Lampmoth":
       drawSprite(ctx, LAMPMOTH[Math.floor(tick / 5) % 2] ?? LAMPMOTH[0], LAMPMOTH_PALETTE, g.x, g.y);
       return;
+    case "Cart":
+      drawSprite(ctx, CART[Math.floor(tick / 6) % 2] ?? CART[0], CART_PALETTE, g.x, g.y);
+      return;
     default:
       assertNever(g.look);
   }
@@ -199,6 +217,21 @@ const drawDevices = (ctx: CanvasRenderingContext2D, s: Scene): void => {
   s.charges.forEach((charge) => {
     if (charge.kind === "Carried") drawSprite(ctx, DYNAMITE, DYNAMITE_PALETTE, s.player.x, s.player.y + 5);
     else if (charge.kind === "Stowed" || Math.floor(s.tick / (charge.fuse < 0.4 ? 3 : 7)) % 2 === 0) drawSprite(ctx, DYNAMITE, DYNAMITE_PALETTE, charge.x, charge.y);
+  });
+};
+
+/** Powder barrels. The next one to go off flickers, faster and faster. */
+const drawPowder = (ctx: CanvasRenderingContext2D, { powder, tick }: Scene): void => {
+  if (powder.kind === "None") return;
+  const { plunger, kegs, cord } = powder;
+  drawSprite(ctx, PLUNGER[cord.kind === "Whole" ? 0 : 1], PLUNGER_PALETTE, plunger.x, plunger.y);
+  const gone = cord.kind === "Whole" ? 0 : cord.kind === "Burnt" ? kegs.length : cord.gone;
+  kegs.slice(gone).forEach((keg, i) => {
+    drawSprite(ctx, KEG, KEG_PALETTE, keg.x, keg.y);
+    if (cord.kind !== "Burning" || i > 0) return;
+    rect(ctx, tick % 4 < 2 ? WHITE : "#ffb020", keg.x + 3, keg.y - 2, 2, 2);
+    // How far it will reach.
+    if (Math.floor(tick / (cord.spark > 0.6 ? 3 : 6)) % 2 === 0) [-26, 32].forEach((dx) => rect(ctx, "#ff3018", keg.x + dx, keg.y + 7, 2, 2));
   });
 };
 
@@ -235,15 +268,38 @@ const drawHud = (ctx: CanvasRenderingContext2D, s: Scene, c: Colors, hiScore: nu
   });
   [...Array(Math.max(0, s.lives - 1)).keys()].forEach((i) => drawSprite(ctx, MINER.stand, MINER_PALETTE, 6 + i * 12, PLAY_H + 38));
   const charge = s.charges.find((c) => c.kind !== "Stowed");
+  if (s.powder.kind === "Laid" && s.powder.cord.kind !== "Burnt")
+    drawText(ctx, s.powder.cord.kind === "Whole" ? "PUSH THE BOX TO SET OFF THE BARRELS" : "KEEP AWAY FROM THE BARRELS!", SCREEN_W / 2, PLAY_H + 42, "#ffd23f", { align: "center" });
   if (charge) drawText(ctx, charge.kind === "Lit" ? "FUSE LIT: RUN!" : "DYNAMITE: WALK INTO THE RUBBLE", SCREEN_W / 2, PLAY_H + 42, "#ffd23f", { align: "center" });
   drawText(ctx, sound, SCREEN_W - 6, SCREEN_H - 8, DIM, { align: "right" });
 };
 
-const drawScene = (ctx: CanvasRenderingContext2D, s: Scene): void => {
-  const c = THEMES[s.theme];
+/** A round cavern is wider than the screen: everything where it is while the player is in the middle. */
+const centred = (s: Scene): Scene => {
+  if (s.space.kind !== "Round") return s;
+  const at = <P extends Point>(p: P): P => ({ ...p, x: (SCREEN_W - TILE) / 2 + across(s, s.player.x, p.x) });
+  return {
+    ...s,
+    items: s.items.map(at),
+    exit: at(s.exit),
+    guardians: s.guardians.map(at),
+    levers: s.levers.map(at),
+    charges: s.charges.map((c) => (c.kind === "Carried" ? c : at(c))),
+    powder: s.powder.kind === "None" ? s.powder : { ...s.powder, plunger: at(s.powder.plunger), kegs: s.powder.kegs.map(at) },
+    player: at(s.player),
+  };
+};
+
+const drawScene = (ctx: CanvasRenderingContext2D, turned: Scene): void => {
+  const c = THEMES[turned.theme];
+  const s = centred(turned);
+  const column = (col: number): number => (s.space.kind === "Round" ? (SCREEN_W - TILE) / 2 + across(turned, turned.player.x, col * TILE) : col * TILE);
   rect(ctx, c.bg, 0, 0, SCREEN_W, PLAY_H);
   drawDecor(ctx, s.culture, s.tick);
-  s.tiles.forEach((code, i) => drawTile(ctx, code, (i % COLS) * TILE, Math.floor(i / COLS) * TILE, c, s));
+  s.tiles.forEach((code, i) => {
+    const x = column(i % s.cols);
+    if (x > -TILE && x < SCREEN_W) drawTile(ctx, code, x, Math.floor(i / s.cols) * TILE, (i % s.cols) * TILE, c, s);
+  });
   drawCrane(ctx, s.crane, c);
   drawExit(ctx, s.exit, c, s.tick);
   s.items.forEach((item, i) => {
@@ -251,6 +307,7 @@ const drawScene = (ctx: CanvasRenderingContext2D, s: Scene): void => {
     drawSprite(ctx, CRYSTAL, { c: color, C: WHITE }, item.x, item.y);
   });
   drawDevices(ctx, s);
+  drawPowder(ctx, s);
   s.guardians.forEach((g) => drawGuardian(ctx, g, s.tick));
   drawPlayer(ctx, s.player);
 };
@@ -268,8 +325,8 @@ export const hintsFor = ({ touch, gamepad }: RenderContext): Hints => (touch ? "
 
 const HELP: Readonly<Record<Hints, readonly string[]>> = {
   touch: ["LEFT THUMB: MOVE    RIGHT THUMB: JUMP", "HOLD A DIRECTION AND TAP JUMP", "TO JUMP SIDEWAYS", "TAP TO START"],
-  keys: ["ARROWS / A D: MOVE    SPACE / UP: JUMP", "PRACTICE: 1-4    M: SOUND    N: MUSIC", "F: FULLSCREEN    T: TOUCH CONTROLS", "PRESS SPACE TO START"],
-  pad: ["D-PAD / STICK: MOVE    A / B: JUMP", "PRACTICE: 1-4    M: SOUND    N: MUSIC", "F: FULLSCREEN    T: TOUCH CONTROLS", "PRESS A OR START"],
+  keys: ["ARROWS / A D: MOVE    SPACE / UP: JUMP", "PRACTICE: 1-5    M: SOUND    N: MUSIC", "F: FULLSCREEN    T: TOUCH CONTROLS", "PRESS SPACE TO START"],
+  pad: ["D-PAD / STICK: MOVE    A / B: JUMP", "PRACTICE: 1-5    M: SOUND    N: MUSIC", "F: FULLSCREEN    T: TOUCH CONTROLS", "PRESS A OR START"],
 };
 
 /** The button that continues, for short prompts. */
@@ -278,14 +335,14 @@ const PRESS: Readonly<Record<Hints, string>> = { touch: "TAP", keys: "SPACE", pa
 const drawTitle = (ctx: CanvasRenderingContext2D, levels: readonly string[], now: number, hints: Hints): void => {
   rect(ctx, "#0b0d14", 0, 0, SCREEN_W, SCREEN_H);
   drawText(ctx, "AIR POCKET", SCREEN_W / 2, 18, "#ffd23f", { scale: 3, align: "center" });
-  drawText(ctx, "A SHIFT IN FOUR CAVERNS", SCREEN_W / 2, 40, DIM, { align: "center" });
+  drawText(ctx, "A SHIFT IN FIVE CAVERNS", SCREEN_W / 2, 40, DIM, { align: "center" });
   drawSprite(ctx, MINER.stand, MINER_PALETTE, 40, 56);
   drawSprite(ctx, CRYSTAL, { c: "#7dfcff", C: WHITE }, 60, 64);
   drawSprite(ctx, LAMPMOTH[Math.floor(now / 200) % 2] ?? LAMPMOTH[0], LAMPMOTH_PALETTE, 200, 60);
   drawText(ctx, "GRAB EVERY CRYSTAL, THEN", SCREEN_W / 2, 60, WHITE, { align: "center" });
   drawText(ctx, "RIDE THE LIFT OUT", SCREEN_W / 2, 68, WHITE, { align: "center" });
   drawText(ctx, "BEFORE YOUR AIR RUNS OUT.", SCREEN_W / 2, 76, WHITE, { align: "center" });
-  levels.forEach((name, i) => drawText(ctx, `${i + 1}. ${name}`, SCREEN_W / 2, 93 + i * 9, "#9effa0", { align: "center" }));
+  levels.forEach((name, i) => drawText(ctx, `${i + 1}. ${name}`, SCREEN_W / 2, 90 + i * 8, "#9effa0", { align: "center" }));
   const help = HELP[hints];
   help.slice(0, 3).forEach((line, i) => drawText(ctx, line, SCREEN_W / 2, 136 + i * 9, DIM, { align: "center" }));
   if (Math.floor(now / 500) % 2 === 0) drawText(ctx, help[3] ?? "", SCREEN_W / 2, 172, WHITE, { align: "center" });
