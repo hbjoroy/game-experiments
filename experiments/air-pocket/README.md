@@ -246,6 +246,10 @@ To see what is reachable:
   not jump back up: that makes the horns worth using without making them a trap.
 - 2026-12-29 — **Hints come from the first time you need them**: "Stand here" over the nearest horn until one has
   thrown you, then how to steer. Lessons are remembered by what they say, so each cavern can have its own.
+- 2026-12-29 — **Guardians leave you time at everything you need**: play-testing Brass Foundry, the rockling in the lower
+  right paced to and fro over a crystal, and the only place to wait was the horn, which throws you away. The automatic
+  player managed, people could not. It now guards the way in, below a ledge you can watch it from, and the spikes there
+  are gone. New test: every crystal, lever and horn in every cavern gets a quiet stretch with room to stand beside it.
 
 ## Ideas / next steps
 
