@@ -1,5 +1,8 @@
 // 1-bit "beeper" sound: hard square waves at constant volume, no envelopes — the character of
 // early home-computer sound. Effects are synthesised on the fly; the in-game tune is original.
+// The 3D caverns hand the same cues and the same tune to a modern kit instead (deep/sound.ts).
+import { createKit, type Kit, type Mood } from "./deep/sound";
+import { EIGHTH, TUNE } from "./tune";
 import { assertNever, type Effect } from "./types";
 
 /** Pitch steps: [frequency Hz (0 = silence), duration seconds]. */
@@ -34,6 +37,21 @@ const effectSteps = (effect: Effect): Steps => {
     case "Landed":
       return []; // the original lands silently
 
+    // The rest of the beeper's vocabulary is only heard if a 3D cavern cannot use the modern kit.
+    case "Hopped":
+      return [[180, 0.02]];
+    case "GatesOpened":
+      return arpeggio([196, 262, 330, 392], 0.04);
+    case "LatchTick":
+      return [[effect.left < 0.34 ? 1400 : 900, 0.015]];
+    case "GatesShut":
+      return arpeggio([160, 110, 80], 0.04);
+    case "ChargeTaken":
+      return arpeggio([440, 587, 880], 0.04);
+    case "FuseLit":
+      return [...Array(24).keys()].map((i) => [i % 2 === 0 ? 2400 : 0, 0.02] as const);
+    case "Blast":
+      return [...Array(40).keys()].map((i) => [60 + ((i * 7919) % 97) * (6 - i / 8), 0.01] as const);
     case "ItemCollected":
       return arpeggio([1568, 2093, 2637], 0.03);
     case "ExitOpened":
@@ -60,28 +78,18 @@ const effectSteps = (effect: Effect): Steps => {
 
 // ── Music ───────────────────────────────────────────────────────────────────
 
-const NOTE: Readonly<Record<string, number>> = {
-  D3: 146.83, E3: 164.81, F3: 174.61, G3: 196.0, "G#3": 207.65, A3: 220.0, B3: 246.94,
-  C4: 261.63, D4: 293.66, E4: 329.63, F4: 349.23, G4: 392.0, "G#4": 415.3, A4: 440.0, B4: 493.88,
-  C5: 523.25, D5: 587.33, E5: 659.25,
-};
-
-/** "Shift Change" — an original, looping minor-key tune in eighth notes. "-" is a rest. */
-const TUNE = [
-  "A3 C4 E4 A4 G4 E4 C4 E4", "F3 A3 C4 F4 E4 C4 A3 C4", "D3 F3 A3 D4 C4 A3 F3 A3", "E3 G#3 B3 E4 D4 B3 G#3 B3",
-  "A3 C4 E4 A4 B4 C5 B4 A4", "G4 E4 C4 E4 G4 A4 G4 E4", "F4 D4 B3 D4 F4 E4 D4 B3", "C4 E4 B3 G#3 A3 - A3 -",
-  "E4 A4 C5 A4 E4 A4 C5 E5", "D5 C5 B4 A4 G#4 A4 B4 G#4", "A4 E4 C4 E4 A4 E4 C4 E4", "B3 D4 G#4 B4 A4 - A3 -",
-].flatMap((bar) => bar.split(" ").map((n) => NOTE[n] ?? 0));
-
-const EIGHTH = 0.15; // seconds per eighth note (~200 bpm in quarters)
 const ARTICULATION = 0.7; // beeper staccato: sound for 70% of each step
 
 // ── Engine ──────────────────────────────────────────────────────────────────
+
+/** Which instruments play. `pan` is where the player is: -1 left, 1 right. */
+export type Style = { readonly kind: "Beeper" } | ({ readonly kind: "Modern"; readonly pan: number } & Mood);
 
 export type Sound = {
   /** Call from a user gesture (key/touch): browsers only start audio after one. */
   readonly unlock: () => void;
   readonly play: (effect: Effect) => void;
+  readonly setStyle: (style: Style) => void;
   /** Whether the tune should be playing right now (e.g. only during play). */
   readonly setMusicActive: (active: boolean) => void;
   readonly toggleMute: () => boolean;
@@ -96,6 +104,8 @@ export const createSound = (): Sound => {
   let musicActive = false;
   let nextNoteAt = 0;
   let noteIndex = 0;
+  let style: Style = { kind: "Beeper" };
+  let kit: Kit | undefined;
 
   const audio = (): { readonly ac: AudioContext; readonly out: GainNode } | undefined => {
     if (ctx === undefined && typeof AudioContext !== "undefined") {
@@ -105,6 +115,13 @@ export const createSound = (): Sound => {
       master.connect(ctx.destination);
     }
     return ctx !== undefined && master !== undefined ? { ac: ctx, out: master } : undefined;
+  };
+
+  /** The modern instruments, set up the first time they are needed. */
+  const modern = (): Kit | undefined => {
+    const a = audio();
+    if (a !== undefined) kit ??= createKit(a.ac, a.out);
+    return kit;
   };
 
   /** One square-wave voice stepping through `steps` from `start`, at a constant `level`. */
@@ -136,7 +153,8 @@ export const createSound = (): Sound => {
     const now = a.ac.currentTime;
     if (nextNoteAt < now) nextNoteAt = now + 0.05;
     while (nextNoteAt < now + LOOKAHEAD) {
-      voice([[TUNE[noteIndex % TUNE.length] ?? 0, EIGHTH]], nextNoteAt, 0.07, ARTICULATION);
+      if (style.kind === "Modern") modern()?.step(noteIndex, nextNoteAt, style);
+      else voice([[TUNE[noteIndex % TUNE.length] ?? 0, EIGHTH]], nextNoteAt, 0.07, ARTICULATION);
       nextNoteAt += EIGHTH;
       noteIndex += 1;
     }
@@ -151,7 +169,12 @@ export const createSound = (): Sound => {
     play: (effect) => {
       if (effect.kind === "CavernEntered") noteIndex = 0;
       const a = audio();
-      if (a !== undefined) voice(effectSteps(effect), a.ac.currentTime, 0.12);
+      if (a === undefined) return;
+      if (style.kind === "Modern") modern()?.cue(effect, a.ac.currentTime, style.pan);
+      else voice(effectSteps(effect), a.ac.currentTime, 0.12);
+    },
+    setStyle: (next) => {
+      style = next;
     },
     setMusicActive: (active) => {
       musicActive = active;

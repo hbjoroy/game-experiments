@@ -8,21 +8,36 @@ export type Theme = "Amber" | "Moss" | "Ember";
 export type Look = "Rockling" | "Drillbot" | "Lampmoth";
 export type Pose = "Stand" | "Walk" | "Air";
 
-export type Controls = { readonly drift: Drift; readonly jump: Button };
+export type Controls = { readonly drift: Drift; readonly jump: Button; readonly hop: Button };
 
 export type Point = { readonly x: number; readonly y: number };
+
+/** Dynamite; `fuse` burns from 1 to 0. */
+export type Charge =
+  | ({ readonly kind: "Stowed" } & Point)
+  | { readonly kind: "Carried" }
+  | ({ readonly kind: "Lit"; readonly fuse: number } & Point);
 
 export type Scene = {
   readonly level: number;
   readonly levelCount: number;
   readonly name: string;
   readonly theme: Theme;
-  /** Row-major tile codes: 0 empty, 1 floor, 2 wall, 3 belt ←, 4 belt →, 5 hazard, 8..15 crumble stage. */
+  readonly space: { readonly kind: "Flat" } | { readonly kind: "Terraced"; readonly rise: number; readonly step: number };
+  /** Distance into the screen of what is in each map row, in pixels. */
+  readonly depths: readonly number[];
+  /** Row-major tile codes: 0 empty, 1 floor, 2 wall, 3 belt ←, 4 belt →, 5 hazard, 6 rubble, 7 gate (shut),
+   *  8..15 crumble stage, 16 gate (open). */
   readonly tiles: readonly number[];
   readonly items: readonly Point[];
   readonly exit: Point & { readonly lock: "Locked" | "Open" };
-  readonly player: Point & { readonly facing: Dir; readonly pose: Pose };
-  readonly guardians: readonly (Point & { readonly look: Look; readonly facing: Dir })[];
+  /** `ground` is the top of the floor below: where the shadow falls. */
+  readonly player: Point & { readonly depth: number; readonly ground: number; readonly facing: Dir; readonly pose: Pose };
+  readonly guardians: readonly (Point & { readonly depth: number; readonly look: Look; readonly facing: Dir })[];
+  readonly levers: readonly Point[];
+  /** `left` runs from 1 to 0. */
+  readonly latch: { readonly kind: "Shut" } | { readonly kind: "Open"; readonly left: number };
+  readonly charges: readonly Charge[];
   readonly air: number;
   readonly airMax: number;
   readonly score: number;
@@ -43,15 +58,25 @@ export type Effect =
   | { readonly kind: "Jumped" }
   | { readonly kind: "JumpStep"; readonly frame: number }
   | { readonly kind: "FallStep"; readonly drop: number }
+  | { readonly kind: "Hopped" }
   | { readonly kind: "Landed" }
   | { readonly kind: "ItemCollected"; readonly left: number }
   | { readonly kind: "ExitOpened" }
+  | { readonly kind: "GatesOpened" }
+  | { readonly kind: "LatchTick"; readonly left: number }
+  | { readonly kind: "GatesShut" }
+  | { readonly kind: "ChargeTaken" }
+  | { readonly kind: "FuseLit" }
+  | { readonly kind: "Blast"; readonly at: Point }
   | { readonly kind: "Died" }
   | { readonly kind: "AirCounted"; readonly air: number }
   | { readonly kind: "CavernCleared" }
   | { readonly kind: "ExtraLife" }
   | { readonly kind: "GameOver" }
   | { readonly kind: "Victory" };
+
+/** The cavern on screen, if there is one. */
+export const sceneOf = (view: View): Scene | undefined => (view.kind === "Title" || view.kind === "GameOver" ? undefined : view);
 
 export const assertNever = (value: never): never => {
   throw new Error(`Unhandled variant: ${JSON.stringify(value)}`);

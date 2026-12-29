@@ -39,6 +39,18 @@ pub const ITEM_POINTS: u32 = 100;
 pub const EXTRA_LIFE_EVERY: u32 = 10_000;
 pub const START_LIVES: u8 = 3;
 pub const DYING_TICKS: u32 = 60;
+/// A hop off the front edge of a catwalk (vertical movement per tick), before the fall takes over.
+pub const HOP_ARC: [i32; 12] = [-2, -2, -1, -1, 0, 0, 1, 1, 2, 2, 3, 3];
+/// How fast the player moves into or out of the screen on the way to another catwalk (px per tick).
+pub const DEPTH_SPEED: i32 = 2;
+/// Things further apart in depth than this cannot touch.
+pub const DEPTH_REACH: i32 = 8;
+/// How long a lever keeps the gates open after you let go of it.
+pub const LATCH_TICKS: u32 = 6 * TICKS_PER_SECOND;
+/// From lighting a charge to the blast.
+pub const FUSE_TICKS: u32 = 150;
+/// Half the width of a blast: about four tiles to each side.
+pub const BLAST_REACH: i32 = 30;
 /// Air converted to score per tick when a cavern is completed (1 point per unit of air).
 pub const AIR_DRAIN_PER_TICK: u32 = 30;
 
@@ -100,6 +112,42 @@ impl Drift {
     }
 }
 
+/// How a cavern uses the third dimension. The rules are played in the picture plane (x, y); depth
+/// follows from height, and decides only what can touch what.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(tag = "kind")]
+pub enum Space {
+    /// Everything in one plane.
+    #[default]
+    Flat,
+    /// Like steps in a hillside: every `rise` rows up, the catwalks sit `step` pixels further in.
+    Terraced { rise: i32, step: i32 },
+}
+
+impl Space {
+    /// Depth of whatever is in map row `row`, or stands on it.
+    pub const fn depth_of_row(self, row: i32) -> i32 {
+        match self {
+            Self::Flat => 0,
+            Self::Terraced { rise, step } => (ROWS - 1 - row) / rise * step,
+        }
+    }
+
+    /// Depth of something that flies: it follows the slope from terrace to terrace.
+    pub const fn depth_of_flight(self, feet_y: i32) -> i32 {
+        match self {
+            Self::Flat => 0,
+            Self::Terraced { rise, step } => ((ROWS - 1) * TILE - feet_y) * step / (rise * TILE),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Door {
+    Shut,
+    Open,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Tile {
     Empty,
@@ -115,14 +163,25 @@ pub enum Tile {
     Conveyor(Dir),
     /// Deadly to touch.
     Hazard,
+    /// Solid until a blast clears it.
+    Rubble,
+    /// Solid while shut. All gates of a cavern share one latch.
+    Gate(Door),
 }
 
 impl Tile {
+    /// Blocks from every side.
+    pub const fn is_solid(self) -> bool {
+        matches!(self, Self::Wall | Self::Rubble | Self::Gate(Door::Shut))
+    }
+
+    /// Can be landed on from above, and jumped up through.
+    pub const fn is_catwalk(self) -> bool {
+        matches!(self, Self::Floor | Self::Crumble { .. } | Self::Conveyor(_))
+    }
+
     pub const fn is_standable(self) -> bool {
-        matches!(
-            self,
-            Self::Floor | Self::Wall | Self::Crumble { .. } | Self::Conveyor(_)
-        )
+        self.is_solid() || self.is_catwalk()
     }
 }
 
@@ -141,6 +200,11 @@ pub enum Motion {
         frame: u8,
         take_off_y: i32,
     },
+    /// Following `HOP_ARC` off the front of the catwalk at `from_y`, which no longer holds you.
+    Hopping {
+        frame: u8,
+        from_y: i32,
+    },
     /// Dropping straight down since `from_y`.
     Falling {
         from_y: i32,
@@ -152,6 +216,8 @@ pub struct Player {
     pub pos: Point,
     pub facing: Dir,
     pub motion: Motion,
+    /// Distance into the screen, 0 at the front (see [`Space`]).
+    pub depth: i32,
 }
 
 /// Guardians are named for the experiment, not borrowed from anywhere.
@@ -201,6 +267,24 @@ pub struct Guardian {
     pub period: u8,
 }
 
+/// The timed lock on a cavern's gates.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum Latch {
+    #[default]
+    Shut,
+    Open {
+        ticks_left: u32,
+    },
+}
+
+/// A stick of dynamite, from where it lies to the blast that uses it up.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Charge {
+    Stowed(Point),
+    Carried,
+    Lit { at: Point, fuse: u32 },
+}
+
 /// Mutable-per-attempt part of a level: reset completely on death.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Cavern {
@@ -208,6 +292,8 @@ pub struct Cavern {
     pub items: Vec<Point>,
     pub player: Player,
     pub guardians: Vec<Guardian>,
+    pub latch: Latch,
+    pub charges: Vec<Charge>,
     pub air: u32,
     pub tick: u32,
 }
@@ -259,6 +345,8 @@ pub enum Button {
 pub struct Controls {
     pub drift: Drift,
     pub jump: Button,
+    /// Hop off the front of a catwalk (only where there is depth to hop into).
+    pub hop: Button,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -291,12 +379,27 @@ pub enum Effect {
     FallStep {
         drop: i32,
     },
+    /// Left a catwalk by its front edge.
+    Hopped,
     /// Touched down safely after a jump or fall.
     Landed,
     ItemCollected {
         left: usize,
     },
     ExitOpened,
+    /// A lever opened the gates.
+    GatesOpened,
+    /// The latch counting down: once a second, then faster.
+    LatchTick {
+        left: u32,
+    },
+    GatesShut,
+    ChargeTaken,
+    FuseLit,
+    /// A charge went off here.
+    Blast {
+        at: Point,
+    },
     Died,
     AirCounted {
         air: u32,

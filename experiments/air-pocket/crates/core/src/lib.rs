@@ -4,6 +4,7 @@
 //! let the shell carry out the returned [`Effect`]s and draw [`view`]. No I/O, no clock.
 
 mod clock;
+mod devices;
 pub mod level;
 mod levels;
 mod model;
@@ -17,4 +18,7 @@ pub use clock::{FixedStep, fixed_steps};
 pub use levels::LEVELS;
 pub use model::*;
 pub use rules::{enter, exit_rect, init, update, update_all};
-pub use view::{ExitView, GuardianView, Lock, PlayerView, Pose, Scene, View, tile_code, view};
+pub use view::{
+    ChargeView, ExitView, GuardianView, LatchView, Lock, PlayerView, Pose, Scene, View, tile_code,
+    view,
+};

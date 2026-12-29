@@ -4,8 +4,9 @@ use std::cmp::Ordering;
 use std::ops::ControlFlow;
 
 use crate::model::{
-    Button, COLS, CRUMBLE_LIFE, Controls, Dir, Drift, FALL_SPEED, FATAL_DROP, Guardian, JUMP_ARC,
-    JUMP_FALL_CREDIT, Motion, PLAYER_H, PLAYER_W, Patrol, Player, Point, ROWS, TILE, Tile, Way,
+    Button, COLS, CRUMBLE_LIFE, Controls, DEPTH_REACH, DEPTH_SPEED, Dir, Drift, FALL_SPEED,
+    FATAL_DROP, Guardian, HOP_ARC, JUMP_ARC, JUMP_FALL_CREDIT, Motion, PLAYER_H, PLAYER_W, Patrol,
+    Player, Point, ROWS, Space, TILE, Tile, Way,
 };
 
 // ── Tile queries ────────────────────────────────────────────────────────────
@@ -31,6 +32,10 @@ fn cells(x: i32, y: i32, w: i32, h: i32) -> impl Iterator<Item = (i32, i32)> {
     span(y, h).flat_map(move |row| span(x, w).map(move |col| (col, row)))
 }
 
+pub fn cells_of(r: Rect) -> impl Iterator<Item = (i32, i32)> {
+    cells(r.x, r.y, r.w, r.h)
+}
+
 /// Tiles directly under the feet of a player at `pos`, if the feet are exactly on a tile boundary.
 fn under_feet(tiles: &[Tile], pos: Point) -> impl Iterator<Item = (i32, i32, Tile)> + '_ {
     let feet = pos.y + PLAYER_H;
@@ -45,13 +50,66 @@ pub fn is_supported(tiles: &[Tile], pos: Point) -> bool {
 }
 
 fn hits_wall(tiles: &[Tile], pos: Point) -> bool {
-    cells(pos.x, pos.y, PLAYER_W, PLAYER_H).any(|(c, r)| tile_at(tiles, c, r) == Tile::Wall)
+    cells(pos.x, pos.y, PLAYER_W, PLAYER_H).any(|(c, r)| tile_at(tiles, c, r).is_solid())
+}
+
+/// Standing on nothing but catwalk, so there is a front edge to hop off.
+fn on_catwalk(tiles: &[Tile], pos: Point) -> bool {
+    is_supported(tiles, pos) && under_feet(tiles, pos).all(|(_, _, t)| !t.is_solid())
+}
+
+/// The first row at or below map row `from` that would hold a player at `x`.
+fn floor_below(tiles: &[Tile], x: i32, from: i32) -> Option<i32> {
+    (from..ROWS).find(|&row| span(x, PLAYER_W).any(|col| tile_at(tiles, col, row).is_standable()))
+}
+
+/// The row under the feet, or the next one down when they are between two.
+const fn feet_row(y: i32) -> i32 {
+    (y + PLAYER_H + TILE - 1).div_euclid(TILE)
+}
+
+/// The top of what the player stands on or is above: where the shadow falls.
+pub fn ground_under(tiles: &[Tile], player: &Player) -> i32 {
+    let from = match player.motion {
+        Motion::Hopping { from_y, .. } => feet_row(from_y) + 1,
+        Motion::Grounded | Motion::Jumping { .. } | Motion::Falling { .. } => {
+            feet_row(player.pos.y)
+        }
+    };
+    floor_below(tiles, player.pos.x, from).unwrap_or(ROWS - 1) * TILE
+}
+
+/// Move in or out of the screen towards the catwalk the player is over. A jump stays in front of a
+/// higher catwalk until the feet are above it, and does not lean out over a gap on the way.
+pub fn settle_depth(space: Space, tiles: &[Tile], player: Player) -> Player {
+    let ground = ground_under(tiles, &player);
+    let target = match player.motion {
+        Motion::Jumping { take_off_y, .. } if ground > take_off_y + PLAYER_H => player.depth,
+        Motion::Grounded
+        | Motion::Jumping { .. }
+        | Motion::Hopping { .. }
+        | Motion::Falling { .. } => space.depth_of_row(ground / TILE),
+    };
+    Player {
+        depth: player.depth + (target - player.depth).clamp(-DEPTH_SPEED, DEPTH_SPEED),
+        ..player
+    }
+}
+
+pub const fn within_reach(a: i32, b: i32) -> bool {
+    (a - b).abs() < DEPTH_REACH
 }
 
 fn conveyor_under(tiles: &[Tile], pos: Point) -> Option<Dir> {
     under_feet(tiles, pos).find_map(|(_, _, t)| match t {
         Tile::Conveyor(dir) => Some(dir),
-        Tile::Empty | Tile::Floor | Tile::Wall | Tile::Crumble { .. } | Tile::Hazard => None,
+        Tile::Empty
+        | Tile::Floor
+        | Tile::Wall
+        | Tile::Crumble { .. }
+        | Tile::Hazard
+        | Tile::Rubble
+        | Tile::Gate(_) => None,
     })
 }
 
@@ -94,9 +152,11 @@ pub const fn player_rect(p: &Player) -> Rect {
     }
 }
 
-pub fn touches_hazard(tiles: &[Tile], p: &Player) -> bool {
+pub fn touches_hazard(space: Space, tiles: &[Tile], p: &Player) -> bool {
     let r = player_rect(p).inset(1);
-    cells(r.x, r.y, r.w, r.h).any(|(c, row)| tile_at(tiles, c, row) == Tile::Hazard)
+    cells(r.x, r.y, r.w, r.h).any(|(c, row)| {
+        tile_at(tiles, c, row) == Tile::Hazard && within_reach(space.depth_of_row(row), p.depth)
+    })
 }
 
 // ── Player ──────────────────────────────────────────────────────────────────
@@ -106,6 +166,7 @@ pub fn touches_hazard(tiles: &[Tile], p: &Player) -> bool {
 pub enum Outcome {
     Moved,
     Jumped,
+    Hopped,
     FatalFall,
 }
 
@@ -190,6 +251,7 @@ pub fn step_player(tiles: &[Tile], player: Player, controls: Controls) -> (Playe
             frame,
             take_off_y,
         } => step_jump(tiles, player, drift, frame, take_off_y),
+        Motion::Hopping { frame, from_y } => step_hop(tiles, player, frame, from_y),
         Motion::Falling { from_y } => step_fall(tiles, player, from_y),
     }
 }
@@ -204,8 +266,13 @@ fn step_grounded(tiles: &[Tile], player: Player, controls: Controls) -> (Player,
     };
     let facing = facing(player.facing, controls.drift);
 
-    match controls.jump {
-        Button::Held => {
+    match (controls.jump, controls.hop) {
+        (Button::Released, Button::Held) if on_catwalk(tiles, player.pos) => {
+            let from_y = player.pos.y;
+            let (next, _) = step_hop(tiles, Player { facing, ..player }, 0, from_y);
+            (next, Outcome::Hopped)
+        }
+        (Button::Held, _) => {
             let drift = match (controls.drift, belt) {
                 (Drift::Still, Some(dir)) => Drift::from_dir(dir),
                 (drift, _) => drift,
@@ -229,7 +296,7 @@ fn step_grounded(tiles: &[Tile], player: Player, controls: Controls) -> (Player,
                 },
             )
         }
-        Button::Released => {
+        (Button::Released, _) => {
             let pos = slide(tiles, player.pos, walk.dx());
             let motion = if is_supported(tiles, pos) {
                 Motion::Grounded
@@ -241,6 +308,7 @@ fn step_grounded(tiles: &[Tile], player: Player, controls: Controls) -> (Player,
                     pos,
                     facing,
                     motion,
+                    ..player
                 },
                 Outcome::Moved,
             )
@@ -316,6 +384,38 @@ fn step_jump(
                 Outcome::Moved,
             ),
         },
+    }
+}
+
+/// Straight up and over the front edge. The catwalk left behind does not catch the player again.
+fn step_hop(tiles: &[Tile], player: Player, frame: u8, from_y: i32) -> (Player, Outcome) {
+    let Some(&dy) = HOP_ARC.get(usize::from(frame)) else {
+        return step_fall(tiles, player, from_y);
+    };
+    let Point { x, y } = player.pos;
+    let airborne = |y| {
+        (
+            Player {
+                pos: Point { x, y },
+                motion: Motion::Hopping {
+                    frame: frame + 1,
+                    from_y,
+                },
+                ..player
+            },
+            Outcome::Moved,
+        )
+    };
+    if dy <= 0 {
+        airborne(ascend(tiles, x, y, -dy).0)
+    } else if y + dy <= from_y {
+        airborne(y + dy)
+    } else {
+        let start = y.max(from_y + 1);
+        match descend(tiles, x, start, y + dy - start) {
+            Descent::Landed(y) => land(player, y, from_y),
+            Descent::Airborne(y) => airborne(y),
+        }
     }
 }
 
@@ -398,9 +498,19 @@ pub const fn guardian_rect(g: &Guardian) -> Rect {
     Rect { x, y, w, h }
 }
 
-pub fn hits_guardian(player: &Player, guardians: &[Guardian]) -> bool {
+/// Walkers are on their catwalk; flyers cross from terrace to terrace.
+pub const fn guardian_depth(space: Space, g: &Guardian) -> i32 {
+    let Rect { y, h, .. } = guardian_rect(g);
+    match g.patrol {
+        Patrol::Horizontal { .. } => space.depth_of_row((y + h) / TILE),
+        Patrol::Vertical { .. } => space.depth_of_flight(y + h),
+    }
+}
+
+pub fn hits_guardian(space: Space, player: &Player, guardians: &[Guardian]) -> bool {
     let p = player_rect(player).inset(1);
-    guardians
-        .iter()
-        .any(|g| guardian_rect(g).inset(1).overlaps(p))
+    guardians.iter().any(|g| {
+        guardian_rect(g).inset(1).overlaps(p)
+            && within_reach(guardian_depth(space, g), player.depth)
+    })
 }

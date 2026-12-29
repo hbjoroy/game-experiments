@@ -5,8 +5,8 @@
     {
       "name": "air-pocket",
       "title": "Air Pocket",
-      "blurb": "Grab every crystal in the cavern, then reach the lift before your air runs out. Three caverns.",
-      "controls": "←/→ move · Space jump · M sound · N music"
+      "blurb": "Grab every crystal in the cavern, then reach the lift before your air runs out. Three caverns, from pixels to 3D.",
+      "controls": "←/→ move · Space jump · ↓ hop off · M sound · N music"
     },
     {
       "name": "paros",

@@ -30,7 +30,7 @@ impl Game {
         })
     }
 
-    /// Current controls: `{ drift: "Left" | "Still" | "Right", jump: "Released" | "Held" }`.
+    /// Current controls: `{ drift: "Left" | "Still" | "Right", jump, hop: "Released" | "Held" }`.
     pub fn input(&mut self, controls: JsValue) -> Result<JsValue, JsError> {
         let controls: Controls = serde_wasm_bindgen::from_value(controls)?;
         self.apply(std::iter::once(Event::Input(controls)))

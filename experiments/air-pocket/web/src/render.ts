@@ -6,12 +6,17 @@ import {
   CRYSTAL,
   DRILLBOT,
   DRILLBOT_PALETTE,
+  DYNAMITE,
+  DYNAMITE_PALETTE,
   LAMPMOTH,
   LAMPMOTH_PALETTE,
+  LEVER,
   MINER,
   MINER_PALETTE,
   ROCKLING,
   ROCKLING_PALETTE,
+  RUBBLE,
+  RUBBLE_PALETTE,
   SPIKES,
   drawSprite,
   type Sprite,
@@ -102,6 +107,17 @@ const drawTile = (ctx: CanvasRenderingContext2D, code: number, x: number, y: num
     case 5:
       drawSprite(ctx, SPIKES, { h: c.hazard }, x, y);
       return;
+    case 6:
+      drawSprite(ctx, RUBBLE, RUBBLE_PALETTE, x, y);
+      return;
+    case 7: // gate: a striped door
+      rect(ctx, c.beltDark, x + 1, y, 6, TILE);
+      [0, 4].forEach((dy) => rect(ctx, c.accent, x + 2, y + dy, 4, 2));
+      return;
+    case 16: // the same gate, drawn up
+      rect(ctx, c.beltDark, x + 1, y, 1, TILE);
+      rect(ctx, c.beltDark, x + 6, y, 1, TILE);
+      return;
     default: {
       if (code >= 8 && code <= 15) {
         // Crumbling floor sinks: its rows slide down one pixel per stage, emptying from the top.
@@ -153,6 +169,16 @@ const drawExit = (ctx: CanvasRenderingContext2D, exit: Scene["exit"], c: Colors,
   rect(ctx, open ? c.accent : "#444", exit.x + 6, exit.y - 0, 4, 1);
 };
 
+/** Levers and dynamite. A lit charge flashes faster as the fuse burns down. */
+const drawDevices = (ctx: CanvasRenderingContext2D, s: Scene): void => {
+  const open = s.latch.kind === "Open";
+  s.levers.forEach((p) => drawSprite(ctx, LEVER, { r: open ? "#59ffa8" : "#ff3b30", s: "#d8d8d8", g: "#6a6a72" }, p.x, p.y, open));
+  s.charges.forEach((charge) => {
+    if (charge.kind === "Carried") drawSprite(ctx, DYNAMITE, DYNAMITE_PALETTE, s.player.x, s.player.y + 5);
+    else if (charge.kind === "Stowed" || Math.floor(s.tick / (charge.fuse < 0.4 ? 3 : 7)) % 2 === 0) drawSprite(ctx, DYNAMITE, DYNAMITE_PALETTE, charge.x, charge.y);
+  });
+};
+
 // ── Screens ─────────────────────────────────────────────────────────────────
 
 const drawHud = (ctx: CanvasRenderingContext2D, s: Scene, c: Colors, hiScore: number, sound: string): void => {
@@ -182,6 +208,7 @@ const drawScene = (ctx: CanvasRenderingContext2D, s: Scene): void => {
     const color = CRYSTAL_COLORS[(Math.floor(s.tick / 8) + i) % CRYSTAL_COLORS.length] ?? WHITE;
     drawSprite(ctx, CRYSTAL, { c: color, C: WHITE }, item.x, item.y);
   });
+  drawDevices(ctx, s);
   s.guardians.forEach((g) => drawGuardian(ctx, g, s.tick));
   drawPlayer(ctx, s.player);
 };
@@ -193,9 +220,9 @@ const panel = (ctx: CanvasRenderingContext2D, lines: readonly (readonly [string,
 };
 
 /** Which controls the on-screen hints name. */
-type Hints = "keys" | "touch" | "pad";
+export type Hints = "keys" | "touch" | "pad";
 
-const hintsFor = ({ touch, gamepad }: RenderContext): Hints => (touch ? "touch" : gamepad ? "pad" : "keys");
+export const hintsFor = ({ touch, gamepad }: RenderContext): Hints => (touch ? "touch" : gamepad ? "pad" : "keys");
 
 const HELP: Readonly<Record<Hints, readonly string[]>> = {
   touch: ["LEFT THUMB: MOVE    RIGHT THUMB: JUMP", "HOLD A DIRECTION AND TAP JUMP", "TO JUMP SIDEWAYS", "TAP TO START"],
@@ -233,7 +260,7 @@ export type RenderContext = {
   readonly gamepad: boolean;
 };
 
-const soundLabel = ({ muted, music, touch }: RenderContext): string =>
+export const soundLabel = ({ muted, music, touch }: RenderContext): string =>
   `${touch ? "" : "M: "}SOUND ${muted ? "OFF" : "ON"}  ${touch ? "" : "N: "}MUSIC ${music && !muted ? "ON" : "OFF"}`;
 
 export const render = (ctx: CanvasRenderingContext2D, view: View, rc: RenderContext): void => {

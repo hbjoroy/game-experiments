@@ -2,8 +2,9 @@
 
 > A single-screen platformer in the spirit of *Manic Miner* (1983): grab every crystal in the
 > cavern, then reach the lift before your air runs out. Three caverns, original art and levels.
+> The third one starts as pixels and unfolds into 3D.
 
-**Status:** prototype · **Targets:** web (Rust → wasm, Canvas 2D), native (macroquad)
+**Status:** prototype · **Targets:** web (Rust → wasm, Canvas 2D and three.js), native (macroquad)
 
 ## Goal
 
@@ -23,15 +24,17 @@ Prerequisites: Rust via [rustup](https://rustup.rs) (on Windows, accept the Visu
 Tools it offers) and Node.js 22+. The first `npm run dev` compiles the Rust core to wasm, which takes
 a minute or two.
 
-Controls: **←/→** or **A/D** move · **Space/↑/W** jump · **Space/Enter** start ·
+Controls: **←/→** or **A/D** move · **Space/↑/W** jump · **↓/S** hop off the front of a catwalk (3D caverns) ·
+**Space/Enter** start ·
 **1–3** on the title screen start a practice game at that cavern · **M** sound on/off ·
 **N** music on/off · **F** fullscreen · **T** on-screen touch controls.
 A faint bar in the top-right corner (it brightens on hover) holds the same switches: TOUCH, FULLSCREEN,
 SOUND and MUSIC. With TOUCH on, a mouse can also press the on-screen buttons.
 Game controllers (Xbox, PlayStation, Switch Pro, most USB/Bluetooth pads): **d-pad or left stick** move ·
-**A/B** (Cross/Circle) or **d-pad up** jump · **A** or **Start** start. Press a button once so the browser
+**A/B** (Cross/Circle) or **d-pad up** jump · **d-pad or stick down** hop off · **A** or **Start** start. Press a button once so the browser
 notices the controller; the title screen then shows controller hints.
 Touch (phones, tablets): on-screen buttons appear: **◀ ▶** for the left thumb and **JUMP** for the right.
+In the 3D caverns a **DROP** button joins them.
 The whole screen counts, not only the buttons. Hold a direction and tap JUMP to jump sideways. SOUND and
 MUSIC buttons replace M/N; TOUCH turns the buttons off again, and the choice is remembered.
 
@@ -55,28 +58,53 @@ MUSIC buttons replace M/N; TOUCH turns the buttons off again, and the choice is 
 | Lives | 3; extra life every 10,000 points | extra life every 10,000 |
 | After cavern 3 | victory screen, then another lap with score and lives kept | game loops |
 
+### Furnace Deep: into the screen
+
+The rules stay side-on: left, right and jump work as before, and the picture shows where things are in depth.
+
+| Mechanic | How it works |
+|----------|--------------|
+| Terraces | each catwalk level sits two tiles further into the screen than the one below. You jump up in front of a catwalk and land inwards on it; walking off an end brings you out again |
+| Hop (Down) | off the front of the catwalk you stand on, anywhere along it; counts as a fall from there |
+| Guardians and spikes | only touch you when you are at their depth, within a tile |
+| Lever and gates | touching any lever opens every gate. Six seconds after you let go they shut; a gate waits for whoever stands in it |
+| Dynamite and rubble | touch the crate to carry the charge, walk into rubble to set it. The fuse burns 2.5 s; the blast reaches about four tiles to each side, clears the rubble, and takes guardians and the player with it. The catwalk above is safe |
+
+No new buttons are needed to finish: the hop is a shortcut, and levers, gates and dynamite work by touch.
+
 ## Structure
 
 - `crates/core` — pure rules, no platform deps
   - `model.rs` — types and tuning constants (`Phase`, `Run`, `Cavern`, `Player`, `Motion`, `Tile`, `Event`, `Effect`)
   - `level.rs` — text-map format and parser (`LevelError` for bad maps)
   - `levels.rs` — the three caverns
-  - `physics.rs` — movement, landing, conveyors, crumbling, guardians, collisions
+  - `physics.rs` — movement, landing, conveyors, crumbling, guardians, collisions, depth
+  - `devices.rs` — levers, gates, dynamite, rubble
   - `rules.rs` — the phase state machine: `update(State, Event) -> (State, Vec<Effect>)`
   - `view.rs` — serialisable `View` for renderers (tile codes, sprites, HUD values)
-  - `tests.rs` — behaviour tests, property tests, and a reachability search over every level
+  - `tests.rs` — behaviour tests, property tests, a reachability search over every level, and an
+    automatic player that finishes Furnace Deep under the full rules
 - `crates/web` — wasm-bindgen `Game` handle (`input`, `confirm`, `warp`, `advance`, `view`)
 - `crates/native` — macroquad shell drawing the same `View` with simple shapes
 - `web/` — Vite + strict TypeScript: Canvas 2D renderer at 256×192, pixel sprites, 3×5 bitmap font,
   WebAudio beeper effects, keyboard + touch input, hi-score in `localStorage`
+  - `src/deep/` — the 3D caverns, a separate download: `stage.ts` (camera, light, the unfolding, glow),
+    `cave.ts` (rock and ironwork built from the tile map), `props.ts` (crystals, levers, gates, dynamite,
+    lift), `actors.ts` (miner, guardians), `sparks.ts`, `look.ts` (materials, lava), `hud.ts`
+  - `src/tune.ts` — the tune and its chords; `src/audio.ts` plays it on the beeper, `src/deep/sound.ts` with a band
 
 ### Adding a cavern
 
 Add a `LevelDef` to `crates/core/src/levels.rs` (legend in `level.rs`), then run `cargo test`.
+`space: Space::Flat` gives a pixel cavern, `Space::Terraced { rise, step }` a 3D one: the web client builds
+the scenery from the same map (`?quality=high` keeps the glow on slow machines, for screenshots).
 `every_level_is_completable` searches every input sequence and fails if any crystal can't be reached
 **or can't be left again** (from the crystal you must be able to get back to the start without dying,
 so crystals can be collected in any order), or if the lift is unreachable. It lists every problem at
 once. It ignores guardians and treats crumbling floors as permanent, so timing still needs a play test.
+Other tests check that every gate can be reached from a lever in half the time it stays open, and that every
+rubble wall can be blasted. To print the keys the automatic player pressed in Furnace Deep:
+`cargo test -p air_pocket_core furnace -- --nocapture`.
 To see what is reachable:
 `cargo test -p air_pocket_core reach_map -- --ignored --nocapture`.
 
@@ -135,11 +163,34 @@ To see what is reachable:
 - 2026-12-23 — **Shared leaderboard** (`services/api`), loaded at run time by `web/src/games.ts` and only on
   games.bjoroy.me. Runs that start in cavern 2 or 3 are practice and are not ranked.
 - 2026-12-23 — **Installable app with offline play (PWA)**: `web/public/manifest.json` + icons, and `web/public/sw.js`, registered by `web/src/pwa.ts` in production builds only. Hashed `assets/` are cached first; everything else is network-first with a cache fallback, so a deploy shows up at once and one visit is enough to play offline. The cache is named after the worker's scope because all games share the games.bjoroy.me origin. `sw.js` and `pwa.ts` are identical copies in air-pocket, arcweld and paros: a candidate for `shared/`. Icons are drawn from the game's own miner and crystal sprites.
+- 2026-12-29 — **Cavern 3 is where the game turns 3D** (caverns 4 and 5 are to go further). Depth is part of
+  the core, but it follows from the map row (`Space::Terraced`), so there is no new direction to steer in and
+  the reachability tests still work. Caverns 1 and 2 are untouched.
+- 2026-12-29 — **The picture unfolds from the pixels**: the 3D view starts with a flat, straight-on camera
+  lined up exactly with the pixel canvas, and in 3.4 s the depth, camera and light open up while you play.
+  Skipped with `prefers-reduced-motion`. Without WebGL the cavern is played in the pixel view, which draws
+  the new tiles too.
+- 2026-12-29 — **three.js for the 3D caverns** (amends the Canvas 2D decision above, which holds for the flat
+  ones): 170 kB gzipped, loaded in the background during the title screen. Models, textures and lava are made in
+  code: no assets to download, and new caverns get their scenery from the map. On slow devices the glow
+  goes first, then the resolution.
+- 2026-12-29 — **`@fontsource/saira-condensed`** for the 3D score panel: narrow, technical, readable at small
+  sizes. Bundled so that it works offline.
+- 2026-12-29 — **Same tune, new band**: the modern sound plays "Shift Change" note for note with drums, bass,
+  pads and echo around it, and takes over from the beeper as the cavern unfolds. The cues keep their shapes
+  (the jump still follows its arc). Synthesised in WebAudio, like the beeper.
+- 2026-12-29 — **New obstacles work by touch**, not with an action button, to keep the game at three controls.
+  Gates stay open twice as long as the slowest route needs; difficulty is to be tuned after play-testing.
+- 2026-12-29 — `[profile.test] opt-level = 2`: the automatic player searches many states, minutes in a
+  debug build and under a second like this.
 
 ## Ideas / next steps
 
+- Caverns 4 and 5: see the terraces from an angle that turns as you climb; catwalks that run into the screen;
+  a lift or crane to ride; several charges with chain reactions; gates on different timers.
+
 - Sound in the native shell (`macroquad::audio`); more tunes per cavern.
-- More tile types: switches that open walls, keys that move, a light-beam that drains air.
+- More tile types: keys that move, a light-beam that drains air.
 - Touch: optional swipe-up-to-jump, vibration on death (`navigator.vibrate`).
 - Pause (`Phase::Paused(Run)`), level timer stats, cavern select once cleared.
 - Pixel-perfect guardian collision from sprite masks; sprites shared between web and native.

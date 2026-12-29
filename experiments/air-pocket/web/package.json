@@ -11,8 +11,13 @@
     "preview": "vite preview"
   },
   "devDependencies": {
+    "@types/three": "^0.187.0",
     "typescript": "^7.0.2",
     "vite": "^8.4.1",
     "wasm-pack": "^0.15.1"
+  },
+  "dependencies": {
+    "@fontsource/saira-condensed": "^6.0.1",
+    "three": "^0.187.0"
   }
 }
