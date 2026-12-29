@@ -24,9 +24,25 @@ body.touch.landscape { --shade: 90px; }
 .hud-stat { display: grid; justify-items: start; line-height: 1.1; }
 .hud-value { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .hud-sound { position: absolute; left: 20px; top: max(14px, env(safe-area-inset-top)); font-size: 13px; color: #d9b8a4; opacity: 0.7; white-space: pre; }
-.hud-toast { position: absolute; left: 50%; top: max(12px, env(safe-area-inset-top)); transform: translate(-50%, -10px); max-width: calc(100% - 32px); box-sizing: border-box; padding: 8px 18px;
+.hud-toast { position: absolute; left: 50%; top: max(12px, env(safe-area-inset-top)); transform: translate(-50%, -10px); width: max-content; max-width: calc(100% - 32px); box-sizing: border-box; padding: 8px 18px;
              border-radius: 8px; background: rgba(28, 8, 5, 0.86); font-size: 20px; text-align: center; opacity: 0; transition: opacity 0.3s, transform 0.3s; }
 .hud-toast.shown { opacity: 1; transform: translate(-50%, 0); }
+/* Points at what the dynamite is about. The element's origin is the spot itself. */
+.hud-marker { position: absolute; left: 0; top: 0; width: 0; height: 0; opacity: 0; transition: opacity 0.2s; }
+.hud-marker.shown { opacity: 1; }
+.hud-marker-text { position: absolute; left: 0; bottom: 20px; transform: translateX(-50%); padding: 3px 12px; border-radius: 7px; white-space: nowrap;
+                   background: #ffd23f; color: #2a0d04; font-size: 19px; font-weight: 700; line-height: 1.3; animation: hud-bob 0.8s ease-in-out infinite alternate; }
+.hud-marker-text::after { content: ""; position: absolute; left: 50%; top: 100%; margin-left: -9px; border: 9px solid transparent; border-top-color: #ffd23f; border-bottom-width: 0; }
+.hud-marker[data-points="left"] .hud-marker-text::after { left: auto; right: 100%; top: 50%; margin: -9px 0 0; border: 9px solid transparent; border-right-color: #ffd23f; border-left-width: 0; }
+.hud-marker[data-points="right"] .hud-marker-text::after { left: 100%; top: 50%; margin: -9px 0 0; border: 9px solid transparent; border-left-color: #ffd23f; border-right-width: 0; }
+.hud-marker[data-kind="Run"] { --alarm: #ff4b30; }
+.hud-marker[data-kind="Run"] .hud-marker-text { background: var(--alarm); color: #fff; animation-duration: 0.18s; }
+.hud-marker[data-kind="Run"] .hud-marker-text::after { border-top-color: var(--alarm); }
+.hud-fuse { position: absolute; left: -36px; bottom: 58px; width: 72px; height: 7px; border-radius: 4px; overflow: hidden; background: rgba(0, 0, 0, 0.6); display: none; }
+.hud-marker[data-kind="Run"] .hud-fuse { display: block; }
+.hud-fuse .hud-fill { background: #ffd23f; transition: none; }
+@keyframes hud-bob { to { translate: 0 -7px; } }
+@media (prefers-reduced-motion: reduce) { .hud-marker-text { animation: none; } }
 .hud-notice { position: absolute; left: 50%; top: 40%; transform: translate(-50%, -50%) scale(0.96); text-align: center; opacity: 0; transition: opacity 0.35s, transform 0.35s;
               padding: 18px 44px; border-radius: 12px; background: rgba(28, 8, 5, 0.82); }
 .hud-notice.shown { opacity: 1; transform: translate(-50%, -50%); }
@@ -42,6 +58,7 @@ body.touch.landscape { --shade: 90px; }
   .hud-label { font-size: 12px; }
   .hud-numbers { gap: 14px; }
   .hud-toast { font-size: 16px; }
+  .hud-marker-text { font-size: 16px; }
   .hud-title { font-size: 30px; }
 }
 body.touch.landscape .hud-panel { width: calc(100% - 2 * var(--side, 0px) - 40px); gap: 4px 14px; grid-template-columns: 1fr auto; bottom: 6px; }
@@ -49,6 +66,6 @@ body.touch.landscape .hud-air { grid-column: 1 / -1; grid-row: 2; }
 body.touch.landscape .hud-name { font-size: 18px; }
 body.touch.landscape .hud-value { font-size: 15px; }
 body.touch.landscape .hud-label { font-size: 11px; }
-body.touch.landscape .hud-toast { font-size: 15px; left: 36%; }
+body.touch.landscape .hud-toast { font-size: 15px; left: 36%; max-width: 52%; }
 body.touch.portrait .hud-panel { bottom: calc(var(--floor) + 4px); }
 body.touch .hud-sound { display: none; }

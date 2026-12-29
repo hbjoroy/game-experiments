@@ -27,7 +27,7 @@ a minute or two.
 Controls: **←/→** or **A/D** move · **Space/↑/W** jump · **↓/S** hop off the front of a catwalk (3D caverns) ·
 **Space/Enter** start ·
 **1–3** on the title screen start a practice game at that cavern · **M** sound on/off ·
-**N** music on/off · **F** fullscreen · **T** on-screen touch controls.
+**N** music normal/low/off · **F** fullscreen · **T** on-screen touch controls.
 A faint bar in the top-right corner (it brightens on hover) holds the same switches: TOUCH, FULLSCREEN,
 SOUND and MUSIC. With TOUCH on, a mouse can also press the on-screen buttons.
 Game controllers (Xbox, PlayStation, Switch Pro, most USB/Bluetooth pads): **d-pad or left stick** move ·
@@ -36,7 +36,7 @@ notices the controller; the title screen then shows controller hints.
 Touch (phones, tablets): on-screen buttons appear: **◀ ▶** for the left thumb and **JUMP** for the right.
 In the 3D caverns a **DROP** button joins them.
 The whole screen counts, not only the buttons. Hold a direction and tap JUMP to jump sideways. SOUND and
-MUSIC buttons replace M/N; TOUCH turns the buttons off again, and the choice is remembered.
+MUSIC buttons replace M/N; TOUCH turns the buttons off again. That choice and the music level are remembered.
 
 ## Mechanics (inspired by the original, re-tuned for 60 Hz)
 
@@ -186,6 +186,13 @@ To see what is reachable:
   maps on thin cables, so thin metal has none.
 - 2026-12-29 — `[profile.test] opt-level = 2`: the automatic player searches many states, minutes in a
   debug build and under a second like this.
+- 2026-12-29 — **Music level: normal, low, off** (N or MUSIC, remembered). Play-testing: the tune was too loud next
+  to the effects, so normal is now half of what it was, and low is under half of that.
+- 2026-12-29 — **Dynamite explains itself**: play-testing showed that the charge was picked up without knowing what
+  it was for (on a phone the rubble is off screen at that point). Now a marker points at what to do next
+  (`deep/guide.ts`: carry it to the rubble, or fetch it if you came to the rubble first, or run), the crate says TNT,
+  a sign hangs over the rubble, the danger zone lights up, and the fuse shows as a bar. The spoken-out hint stays
+  until the first rubble is gone; after that the marker is enough.
 
 ## Ideas / next steps
 

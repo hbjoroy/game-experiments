@@ -19,7 +19,8 @@ type Sends = { readonly pan?: number; readonly room?: number; readonly echo?: nu
 /** Partials of struck metal: not multiples of each other, so it clanks instead of singing. */
 const ANVIL = [1, 1.51, 2.36, 2.97, 4.12, 5.43] as const;
 
-export const createKit = (ac: BaseAudioContext, out: AudioNode) => {
+/** `volume`: how loud the music is, 0 to 1. The cues are not affected. */
+export const createKit = (ac: BaseAudioContext, out: AudioNode, volume: number) => {
   // ── Mixer ────────────────────────────────────────────────────────────────
   const limiter = ac.createDynamicsCompressor();
   limiter.threshold.value = -9;
@@ -35,7 +36,8 @@ export const createKit = (ac: BaseAudioContext, out: AudioNode) => {
     return g;
   };
   /** The band goes through one filter, which opens as the cavern unfolds, and dips for explosions. */
-  const duck = bus(limiter, 1);
+  const music = bus(limiter, volume);
+  const duck = bus(music, 1);
   const tone = ac.createBiquadFilter();
   tone.type = "lowpass";
   tone.frequency.value = 18000;
@@ -72,6 +74,7 @@ export const createKit = (ac: BaseAudioContext, out: AudioNode) => {
     return buffer;
   })();
   room.connect(bus(limiter, 0.55));
+  const musicRoom = bus(room, volume);
 
   /** Ping-pong delay, dotted, for the tune. */
   const echo = ac.createGain();
@@ -105,7 +108,8 @@ export const createKit = (ac: BaseAudioContext, out: AudioNode) => {
       return node;
     };
   };
-  const toRoom = shared((wet) => bus(room, wet));
+  const cueToRoom = shared((wet) => bus(room, wet));
+  const musicToRoom = shared((wet) => bus(musicRoom, wet));
   const toEcho = shared((wet) => bus(echo, wet));
   const panners = new Map<AudioNode, (pan: number) => StereoPannerNode>();
   const panned = (to: AudioNode, pan: number): AudioNode => {
@@ -121,7 +125,7 @@ export const createKit = (ac: BaseAudioContext, out: AudioNode) => {
   };
   const route = (node: AudioNode, to: AudioNode, { pan = 0, room: wet = 0, echo: repeat = 0 }: Sends): void => {
     node.connect(panned(to, pan));
-    if (wet > 0) node.connect(toRoom(wet));
+    if (wet > 0) node.connect((to === cues ? cueToRoom : musicToRoom)(wet));
     if (repeat > 0) node.connect(toEcho(repeat));
   };
   const run = (source: OscillatorNode | AudioBufferSourceNode, at: number, seconds: number): void => {
@@ -223,7 +227,7 @@ export const createKit = (ac: BaseAudioContext, out: AudioNode) => {
     g.gain.setValueAtTime(level, at);
     g.gain.setValueAtTime(0, at + EIGHTH * 0.7);
     osc.connect(g);
-    route(g, limiter, {});
+    route(g, music, {});
     run(osc, at, EIGHTH);
   };
 
@@ -425,6 +429,9 @@ export const createKit = (ac: BaseAudioContext, out: AudioNode) => {
     }
   };
 
-  return { step, cue };
+  const setVolume = (level: number, at: number): void =>
+    [music, musicRoom].forEach((g) => g.gain.setTargetAtTime(level, at, 0.04));
+
+  return { step, cue, setVolume };
 };
 export type Kit = ReturnType<typeof createKit>;

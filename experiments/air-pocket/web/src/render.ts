@@ -1,6 +1,7 @@
 // Canvas 2D renderer: draws a core `View` at the native 256×192 resolution.
 // Mutation is confined to the canvas; everything is derived from the view each frame.
 
+import type { MusicLevel } from "./audio";
 import { drawText } from "./font";
 import {
   CRYSTAL,
@@ -196,6 +197,8 @@ const drawHud = (ctx: CanvasRenderingContext2D, s: Scene, c: Colors, hiScore: nu
     align: "right",
   });
   [...Array(Math.max(0, s.lives - 1)).keys()].forEach((i) => drawSprite(ctx, MINER.stand, MINER_PALETTE, 6 + i * 12, PLAY_H + 38));
+  const charge = s.charges.find((c) => c.kind !== "Stowed");
+  if (charge) drawText(ctx, charge.kind === "Lit" ? "FUSE LIT: RUN!" : "DYNAMITE: WALK INTO THE RUBBLE", SCREEN_W / 2, PLAY_H + 42, "#ffd23f", { align: "center" });
   drawText(ctx, sound, SCREEN_W - 6, SCREEN_H - 8, DIM, { align: "right" });
 };
 
@@ -253,15 +256,17 @@ export type RenderContext = {
   readonly now: number;
   readonly hiScore: number;
   readonly muted: boolean;
-  readonly music: boolean;
+  readonly music: MusicLevel;
   /** Touch layout: hints name taps and on-screen buttons instead of keys. */
   readonly touch: boolean;
   /** A game controller is connected: hints name its buttons (unless touch is on). */
   readonly gamepad: boolean;
 };
 
+const MUSIC_LABEL: Readonly<Record<MusicLevel, string>> = { Normal: "ON", Low: "LOW", Off: "OFF" };
+
 export const soundLabel = ({ muted, music, touch }: RenderContext): string =>
-  `${touch ? "" : "M: "}SOUND ${muted ? "OFF" : "ON"}  ${touch ? "" : "N: "}MUSIC ${music && !muted ? "ON" : "OFF"}`;
+  `${touch ? "" : "M: "}SOUND ${muted ? "OFF" : "ON"}  ${touch ? "" : "N: "}MUSIC ${muted ? "OFF" : MUSIC_LABEL[music]}`;
 
 export const render = (ctx: CanvasRenderingContext2D, view: View, rc: RenderContext): void => {
   const { now, hiScore } = rc;

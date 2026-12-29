@@ -85,6 +85,11 @@ const ARTICULATION = 0.7; // beeper staccato: sound for 70% of each step
 /** Which instruments play. `pan` is where the player is: -1 left, 1 right. */
 export type Style = { readonly kind: "Beeper" } | ({ readonly kind: "Modern"; readonly pan: number } & Mood);
 
+/** How loud the tune is next to the effects. */
+export type MusicLevel = "Normal" | "Low" | "Off";
+export const nextMusicLevel = (level: MusicLevel): MusicLevel => (level === "Normal" ? "Low" : level === "Low" ? "Off" : "Normal");
+const VOLUME: Readonly<Record<MusicLevel, number>> = { Normal: 0.5, Low: 0.2, Off: 0 };
+
 export type Sound = {
   /** Call from a user gesture (key/touch): browsers only start audio after one. */
   readonly unlock: () => void;
@@ -93,39 +98,44 @@ export type Sound = {
   /** Whether the tune should be playing right now (e.g. only during play). */
   readonly setMusicActive: (active: boolean) => void;
   readonly toggleMute: () => boolean;
-  readonly toggleMusic: () => boolean;
+  readonly setMusicLevel: (level: MusicLevel) => void;
 };
 
-export const createSound = (): Sound => {
+export const createSound = (level: MusicLevel): Sound => {
   let ctx: AudioContext | undefined;
   let master: GainNode | undefined;
+  let tune: GainNode | undefined;
   let muted = false;
-  let musicOn = true;
+  let musicLevel = level;
   let musicActive = false;
   let nextNoteAt = 0;
   let noteIndex = 0;
   let style: Style = { kind: "Beeper" };
   let kit: Kit | undefined;
 
-  const audio = (): { readonly ac: AudioContext; readonly out: GainNode } | undefined => {
+  /** `out` is for effects, `music` for the beeper's tune. */
+  const audio = (): { readonly ac: AudioContext; readonly out: GainNode; readonly music: GainNode } | undefined => {
     if (ctx === undefined && typeof AudioContext !== "undefined") {
       ctx = new AudioContext();
       master = ctx.createGain();
       master.gain.value = muted ? 0 : 1;
       master.connect(ctx.destination);
+      tune = ctx.createGain();
+      tune.gain.value = VOLUME[musicLevel];
+      tune.connect(master);
     }
-    return ctx !== undefined && master !== undefined ? { ac: ctx, out: master } : undefined;
+    return ctx !== undefined && master !== undefined && tune !== undefined ? { ac: ctx, out: master, music: tune } : undefined;
   };
 
   /** The modern instruments, set up the first time they are needed. */
   const modern = (): Kit | undefined => {
     const a = audio();
-    if (a !== undefined) kit ??= createKit(a.ac, a.out);
+    if (a !== undefined) kit ??= createKit(a.ac, a.out, VOLUME[musicLevel]);
     return kit;
   };
 
   /** One square-wave voice stepping through `steps` from `start`, at a constant `level`. */
-  const voice = (steps: Steps, start: number, level: number, articulation = 1): void => {
+  const voice = (steps: Steps, start: number, level: number, part: "Effect" | "Tune" = "Effect"): void => {
     const a = audio();
     if (a === undefined || steps.length === 0) return;
     const osc = a.ac.createOscillator();
@@ -136,11 +146,11 @@ export const createSound = (): Sound => {
       if (freq > 0) {
         osc.frequency.setValueAtTime(freq, t);
         gain.gain.setValueAtTime(level, t);
-        gain.gain.setValueAtTime(0, t + dur * articulation);
+        gain.gain.setValueAtTime(0, t + dur * (part === "Tune" ? ARTICULATION : 1));
       }
       return t + dur;
     }, start);
-    osc.connect(gain).connect(a.out);
+    osc.connect(gain).connect(part === "Tune" ? a.music : a.out);
     osc.start(start);
     osc.stop(end + 0.01);
   };
@@ -149,12 +159,12 @@ export const createSound = (): Sound => {
   const LOOKAHEAD = 0.2;
   const scheduleMusic = (): void => {
     const a = audio();
-    if (a === undefined || !musicOn || !musicActive || a.ac.state !== "running") return;
+    if (a === undefined || musicLevel === "Off" || !musicActive || a.ac.state !== "running") return;
     const now = a.ac.currentTime;
     if (nextNoteAt < now) nextNoteAt = now + 0.05;
     while (nextNoteAt < now + LOOKAHEAD) {
       if (style.kind === "Modern") modern()?.step(noteIndex, nextNoteAt, style);
-      else voice([[TUNE[noteIndex % TUNE.length] ?? 0, EIGHTH]], nextNoteAt, 0.07, ARTICULATION);
+      else voice([[TUNE[noteIndex % TUNE.length] ?? 0, EIGHTH]], nextNoteAt, 0.07, "Tune");
       nextNoteAt += EIGHTH;
       noteIndex += 1;
     }
@@ -184,9 +194,11 @@ export const createSound = (): Sound => {
       if (master !== undefined && ctx !== undefined) master.gain.setValueAtTime(muted ? 0 : 1, ctx.currentTime);
       return muted;
     },
-    toggleMusic: () => {
-      musicOn = !musicOn;
-      return musicOn;
+    setMusicLevel: (next) => {
+      musicLevel = next;
+      if (ctx === undefined) return;
+      tune?.gain.setTargetAtTime(VOLUME[next], ctx.currentTime, 0.04);
+      kit?.setVolume(VOLUME[next], ctx.currentTime);
     },
   };
 };
