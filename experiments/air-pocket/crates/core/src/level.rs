@@ -10,6 +10,10 @@
 //! | `~`  | crumbling floor |
 //! | `<` `>` | conveyor moving left / right |
 //! | `^`  | hazard |
+//! | `%`  | rubble: solid until blasted |
+//! | `\|`  | gate: solid until a lever opens it for a while |
+//! | `o`  | lever: touch it to open every gate |
+//! | `!`  | dynamite: touch it to carry it, push against rubble to light it |
 //! | `*`  | item to collect |
 //! | `X`  | exit lift, a 2×2 block (top-left `X` is its position) |
 //! | `P`  | player start: the tile of the player's *feet* (player is 1×2 tiles) |
@@ -18,7 +22,8 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use crate::model::{
-    COLS, Dir, Guardian, Look, Motion, Patrol, Player, Point, ROWS, TILE, Tile, Way,
+    COLS, Dir, Door, Guardian, Look, Motion, PLAYER_H, Patrol, Player, Point, ROWS, Space, TILE,
+    Tile, Way,
 };
 
 /// Colour scheme hint for renderers.
@@ -34,6 +39,7 @@ pub enum Theme {
 pub struct LevelDef {
     pub name: &'static str,
     pub theme: Theme,
+    pub space: Space,
     /// Air supply in ticks.
     pub air: u32,
     pub map: [&'static str; ROWS as usize],
@@ -45,9 +51,13 @@ pub struct LevelDef {
 pub struct Level {
     pub name: String,
     pub theme: Theme,
+    pub space: Space,
     pub air: u32,
     pub tiles: Vec<Tile>,
     pub items: Vec<Point>,
+    pub levers: Vec<Point>,
+    /// Where each stick of dynamite lies.
+    pub dynamite: Vec<Point>,
     pub exit: Point,
     pub start: Player,
     pub guardians: Vec<Guardian>,
@@ -80,6 +90,8 @@ pub enum LevelError {
 enum Cell {
     Tile(Tile),
     Item,
+    Lever,
+    Dynamite,
     Exit,
     Start,
 }
@@ -93,6 +105,10 @@ fn cell(ch: char) -> Option<Cell> {
         '<' => Cell::Tile(Tile::Conveyor(Dir::Left)),
         '>' => Cell::Tile(Tile::Conveyor(Dir::Right)),
         '^' => Cell::Tile(Tile::Hazard),
+        '%' => Cell::Tile(Tile::Rubble),
+        '|' => Cell::Tile(Tile::Gate(Door::Shut)),
+        'o' => Cell::Lever,
+        '!' => Cell::Dynamite,
         '*' => Cell::Item,
         'X' => Cell::Exit,
         'P' => Cell::Start,
@@ -146,14 +162,17 @@ pub fn parse(def: &LevelDef) -> Result<Level, LevelError> {
         .iter()
         .map(|(_, _, c)| match c {
             Cell::Tile(t) => *t,
-            Cell::Item | Cell::Exit | Cell::Start => Tile::Empty,
+            Cell::Item | Cell::Lever | Cell::Dynamite | Cell::Exit | Cell::Start => Tile::Empty,
         })
         .collect();
-    let items: Vec<Point> = cells
-        .iter()
-        .filter(|(_, _, c)| matches!(c, Cell::Item))
-        .map(|&(col, row, _)| at(col, row))
-        .collect();
+    let spots = |wanted: fn(&Cell) -> bool| -> Vec<Point> {
+        cells
+            .iter()
+            .filter(|(_, _, c)| wanted(c))
+            .map(|&(col, row, _)| at(col, row))
+            .collect()
+    };
+    let items = spots(|c| matches!(c, Cell::Item));
     let starts: Vec<Point> = cells
         .iter()
         .filter(|(_, _, c)| matches!(c, Cell::Start))
@@ -182,14 +201,18 @@ pub fn parse(def: &LevelDef) -> Result<Level, LevelError> {
     Ok(Level {
         name: def.name.to_owned(),
         theme: def.theme,
+        space: def.space,
         air: def.air,
         tiles,
         items,
+        levers: spots(|c| matches!(c, Cell::Lever)),
+        dynamite: spots(|c| matches!(c, Cell::Dynamite)),
         exit,
         start: Player {
             pos: start,
             facing: Dir::Right,
             motion: Motion::Grounded,
+            depth: def.space.depth_of_row((start.y + PLAYER_H) / TILE),
         },
         guardians: def.guardians.to_vec(),
     })

@@ -7,10 +7,11 @@ import type { Controls, Drift } from "./types";
 const LEFT = new Set(["ArrowLeft", "KeyA", "KeyO"]);
 const RIGHT = new Set(["ArrowRight", "KeyD", "KeyP"]);
 const JUMP = new Set(["Space", "ArrowUp", "KeyW"]);
+const HOP = new Set(["ArrowDown", "KeyS"]);
 const CONFIRM = new Set(["Space", "Enter"]);
 
 /** Where a finger (or the mouse, in touch mode) is: the whole screen is the controller. */
-export type Zone = "left" | "right" | "jump";
+export type Zone = "left" | "right" | "jump" | "hop";
 /** Settings buttons, marked with `data-toggle` in the page. */
 export type Toggle = "touch" | "fullscreen" | "mute" | "music";
 const TOGGLES: readonly Toggle[] = ["touch", "fullscreen", "mute", "music"];
@@ -31,20 +32,23 @@ export type InputHandlers = {
   readonly onZones: (zones: ReadonlySet<Zone>) => void;
 };
 
-type Pressed = { readonly left: boolean; readonly right: boolean; readonly jump: boolean };
+type Pressed = { readonly left: boolean; readonly right: boolean; readonly jump: boolean; readonly hop: boolean };
 
-const toControls = ({ left, right, jump }: Pressed): Controls => {
+const toControls = ({ left, right, jump, hop }: Pressed): Controls => {
   const drift: Drift = left === right ? "Still" : left ? "Left" : "Right";
-  return { drift, jump: jump ? "Held" : "Released" };
+  return { drift, jump: jump ? "Held" : "Released", hop: hop ? "Held" : "Released" };
 };
 
-const same = (a: Controls, b: Controls): boolean => a.drift === b.drift && a.jump === b.jump;
+const same = (a: Controls, b: Controls): boolean => a.drift === b.drift && a.jump === b.jump && a.hop === b.hop;
 
-/** Pure: the screen is cut into three vertical strips at `splits` (left|right, right|jump), so
- *  every touch counts, not just ones on the buttons. One thumb holds a direction while the
- *  other jumps: a sideways jump. */
-export const zoneAt = (x: number, [leftRight, rightJump]: readonly [number, number]): Zone =>
-  x < leftRight ? "left" : x < rightJump ? "right" : "jump";
+/** Where one zone ends and the next begins: left|right and right|jump across, jump|hop down.
+ *  Without a hop button `jumpHop` is infinite. */
+export type Splits = { readonly leftRight: number; readonly rightJump: number; readonly jumpHop: number };
+
+/** Pure: the screen is cut into vertical strips at `splits`, so every touch counts, not just ones on
+ *  the buttons. One thumb holds a direction while the other jumps: a sideways jump. */
+export const zoneAt = (x: number, y: number, { leftRight, rightJump, jumpHop }: Splits): Zone =>
+  x < leftRight ? "left" : x < rightJump ? "right" : y < jumpHop ? "jump" : "hop";
 
 const toggleOf = (target: EventTarget | null): Toggle | undefined => {
   const value = target instanceof Element ? target.closest<HTMLElement>("[data-toggle]")?.dataset.toggle : undefined;
@@ -53,18 +57,18 @@ const toggleOf = (target: EventTarget | null): Toggle | undefined => {
 
 const KEY_TOGGLES: Readonly<Record<string, Toggle>> = { KeyT: "touch", KeyF: "fullscreen", KeyM: "mute", KeyN: "music" };
 
-/** `splits()` gives the current strip boundaries in CSS pixels (they follow the on-screen buttons). */
-/** Returns `pollPads`, which the shell calls once per frame: controllers have no button events. */
+/** `splits()` gives the current strip boundaries in CSS pixels (they follow the on-screen buttons).
+ *  Returns `pollPads`, which the shell calls once per frame: controllers have no button events. */
 export const attachInput = (
   target: Window,
   handlers: InputHandlers,
-  splits: () => readonly [number, number],
+  splits: () => Splits,
 ): { readonly pollPads: () => boolean } => {
   const keys = new Set<string>();
   // Pointer id → zone, for every finger (or the held mouse button) currently steering.
   const pointers = new Map<number, Zone>();
   let pad: PadPressed = NO_PAD;
-  let last: Controls = { drift: "Still", jump: "Released" };
+  let last: Controls = { drift: "Still", jump: "Released", hop: "Released" };
 
   const pressed = (): Pressed => {
     const any = (set: ReadonlySet<string>) => [...keys].some((k) => set.has(k));
@@ -73,6 +77,7 @@ export const attachInput = (
       left: any(LEFT) || zones.has("left") || pad.left,
       right: any(RIGHT) || zones.has("right") || pad.right,
       jump: any(JUMP) || zones.has("jump") || pad.jump,
+      hop: any(HOP) || zones.has("hop") || pad.hop,
     };
   };
 
@@ -93,7 +98,7 @@ export const attachInput = (
     if (toggle !== undefined) handlers.onToggle(toggle);
     const digit = /^Digit([1-9])$/.exec(e.code)?.[1];
     if (digit !== undefined) handlers.onWarp(Number(digit) - 1);
-    if ([LEFT, RIGHT, JUMP].some((s) => s.has(e.code))) e.preventDefault();
+    if ([LEFT, RIGHT, JUMP, HOP].some((s) => s.has(e.code))) e.preventDefault();
     keys.add(e.code);
     publish();
   });
@@ -121,12 +126,12 @@ export const attachInput = (
     if (e.pointerType === "mouse" && (!handlers.touchMode() || e.button !== 0)) return;
     e.preventDefault();
     handlers.onConfirm();
-    pointers.set(e.pointerId, zoneAt(e.clientX, splits()));
+    pointers.set(e.pointerId, zoneAt(e.clientX, e.clientY, splits()));
     publish();
   });
   target.addEventListener("pointermove", (e) => {
     if (!pointers.has(e.pointerId)) return;
-    pointers.set(e.pointerId, zoneAt(e.clientX, splits()));
+    pointers.set(e.pointerId, zoneAt(e.clientX, e.clientY, splits()));
     publish();
   });
   const release = (e: PointerEvent): void => {
@@ -138,7 +143,7 @@ export const attachInput = (
   const pollPads = (): boolean => {
     const pads = connectedPads(target.navigator);
     const next = mergePads(pads.map(readPad));
-    const changed = next.left !== pad.left || next.right !== pad.right || next.jump !== pad.jump;
+    const changed = next.left !== pad.left || next.right !== pad.right || next.jump !== pad.jump || next.hop !== pad.hop;
     const confirmPressed = next.confirm && !pad.confirm;
     pad = next;
     if (confirmPressed) {

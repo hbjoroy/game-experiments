@@ -1,0 +1,430 @@
+// The sound of the 3D caverns: the same tune and the same cues as the beeper, played by a band in a
+// large metal room. Everything is synthesised. It works on any audio context, so it can also be
+// rendered to a file and looked at.
+import { assertNever, type Effect } from "../types";
+import { BAR, BARS, HARMONY, TUNE, EIGHTH } from "../tune";
+import { clamp, mix, random, smooth } from "./kit-math";
+
+/** What the music should feel like right now. */
+export type Mood = {
+  /** 0: the lone beeper of the flat caverns. 1: the whole band. */
+  readonly open: number;
+  /** Air is running out. */
+  readonly pressure: "Calm" | "Urgent";
+};
+
+type Env = { readonly at: number; readonly level: number; readonly attack?: number; readonly decay: number };
+type Sends = { readonly pan?: number; readonly room?: number; readonly echo?: number };
+
+/** Partials of struck metal: not multiples of each other, so it clanks instead of singing. */
+const ANVIL = [1, 1.51, 2.36, 2.97, 4.12, 5.43] as const;
+
+export const createKit = (ac: BaseAudioContext, out: AudioNode) => {
+  // ── Mixer ────────────────────────────────────────────────────────────────
+  const limiter = ac.createDynamicsCompressor();
+  limiter.threshold.value = -9;
+  limiter.ratio.value = 14;
+  limiter.attack.value = 0.002;
+  limiter.release.value = 0.16;
+  limiter.connect(out);
+
+  const bus = (to: AudioNode, level: number): GainNode => {
+    const g = ac.createGain();
+    g.gain.value = level;
+    g.connect(to);
+    return g;
+  };
+  /** The band goes through one filter, which opens as the cavern unfolds, and dips for explosions. */
+  const duck = bus(limiter, 1);
+  const tone = ac.createBiquadFilter();
+  tone.type = "lowpass";
+  tone.frequency.value = 18000;
+  tone.connect(duck);
+  const band = bus(tone, 0.8);
+  /** Pads and bass make way for every kick. */
+  const pumped = bus(band, 1);
+  const cues = bus(limiter, 0.85);
+
+  const noise = (() => {
+    const buffer = ac.createBuffer(1, ac.sampleRate * 2, ac.sampleRate);
+    const r = random(5);
+    buffer.copyToChannel(Float32Array.from({ length: buffer.length }, () => r() * 2 - 1), 0);
+    return buffer;
+  })();
+
+  /** The echo of the cavern: noise that fades and darkens. */
+  const room = ac.createConvolver();
+  room.buffer = (() => {
+    const seconds = 1.7;
+    const buffer = ac.createBuffer(2, ac.sampleRate * seconds, ac.sampleRate);
+    [11, 23].forEach((seed, channel) => {
+      const r = random(seed);
+      let low = 0;
+      buffer.copyToChannel(
+        Float32Array.from({ length: buffer.length }, (_, i) => {
+          const t = i / buffer.length;
+          low = mix(r() * 2 - 1, low, clamp(0.25 + t * 0.7, 0, 0.94));
+          return low * Math.exp(-5.5 * t) * smooth(0, 0.012, t);
+        }),
+        channel,
+      );
+    });
+    return buffer;
+  })();
+  room.connect(bus(limiter, 0.55));
+
+  /** Ping-pong delay, dotted, for the tune. */
+  const echo = ac.createGain();
+  const [left, right] = [-0.7, 0.7].map((pan) => {
+    const d = ac.createDelay(1);
+    d.delayTime.value = EIGHTH * 3;
+    const p = ac.createStereoPanner();
+    p.pan.value = pan;
+    d.connect(p).connect(bus(band, 0.5));
+    return d;
+  }) as [DelayNode, DelayNode];
+  echo.connect(left).connect(bus(right, 0.55));
+  right.connect(bus(left, 0.55));
+
+  // ── Voices ───────────────────────────────────────────────────────────────
+
+  const envelope = ({ at, level, attack = 0.003, decay }: Env): GainNode => {
+    const g = ac.createGain();
+    g.gain.setValueAtTime(0, at);
+    g.gain.linearRampToValueAtTime(level, at + attack);
+    g.gain.exponentialRampToValueAtTime(Math.max(level * 0.001, 0.00001), at + attack + decay);
+    return g;
+  };
+  // Notes share their sends and pan positions, rounded a little: fewer nodes for a phone to run.
+  const shared = <N extends AudioNode>(make: (value: number) => N): ((value: number) => N) => {
+    const made = new Map<number, N>();
+    return (value) => {
+      const key = Math.round(value * 10) / 10;
+      const node = made.get(key) ?? make(key);
+      made.set(key, node);
+      return node;
+    };
+  };
+  const toRoom = shared((wet) => bus(room, wet));
+  const toEcho = shared((wet) => bus(echo, wet));
+  const panners = new Map<AudioNode, (pan: number) => StereoPannerNode>();
+  const panned = (to: AudioNode, pan: number): AudioNode => {
+    if (Math.abs(pan) < 0.05) return to;
+    const at = panners.get(to) ?? shared((value) => {
+      const p = ac.createStereoPanner();
+      p.pan.value = value;
+      p.connect(to);
+      return p;
+    });
+    panners.set(to, at);
+    return at(pan);
+  };
+  const route = (node: AudioNode, to: AudioNode, { pan = 0, room: wet = 0, echo: repeat = 0 }: Sends): void => {
+    node.connect(panned(to, pan));
+    if (wet > 0) node.connect(toRoom(wet));
+    if (repeat > 0) node.connect(toEcho(repeat));
+  };
+  const run = (source: OscillatorNode | AudioBufferSourceNode, at: number, seconds: number): void => {
+    source.start(at);
+    source.stop(at + seconds + 0.05);
+  };
+
+  /** A tone that may slide from one pitch to another, through a filter that may move too. */
+  const note = (
+    to: AudioNode,
+    o: Env & Sends & {
+      readonly type: OscillatorType;
+      readonly hz: number;
+      readonly slide?: number;
+      readonly slideTime?: number;
+      readonly cutoff?: readonly [number, number];
+      readonly bite?: number;
+      readonly detune?: readonly number[];
+    },
+  ): void => {
+    const seconds = (o.attack ?? 0.003) + o.decay;
+    const env = envelope(o);
+    const input = o.cutoff ? ac.createBiquadFilter() : env;
+    if (o.cutoff && input instanceof BiquadFilterNode) {
+      input.type = "lowpass";
+      input.Q.value = o.bite ?? 1;
+      input.frequency.setValueAtTime(o.cutoff[0], o.at);
+      input.frequency.exponentialRampToValueAtTime(o.cutoff[1], o.at + seconds * 0.8);
+      input.connect(env);
+    }
+    (o.detune ?? [0]).forEach((cents) => {
+      const osc = ac.createOscillator();
+      osc.type = o.type;
+      osc.detune.value = cents;
+      osc.frequency.setValueAtTime(o.hz, o.at);
+      if (o.slide !== undefined) osc.frequency.exponentialRampToValueAtTime(o.slide, o.at + (o.slideTime ?? seconds));
+      osc.connect(input);
+      run(osc, o.at, seconds);
+    });
+    route(env, to, o);
+  };
+
+  /** Filtered noise: air, sparks, grit, the body of an explosion. */
+  const hiss = (to: AudioNode, o: Env & Sends & { readonly filter: BiquadFilterType; readonly hz: number; readonly slide?: number; readonly q?: number }): void => {
+    const seconds = (o.attack ?? 0.003) + o.decay;
+    const source = ac.createBufferSource();
+    source.buffer = noise;
+    source.loop = true;
+    source.loopStart = (o.at * 7.3) % 1;
+    const f = ac.createBiquadFilter();
+    f.type = o.filter;
+    f.Q.value = o.q ?? 0.8;
+    f.frequency.setValueAtTime(o.hz, o.at);
+    if (o.slide !== undefined) f.frequency.exponentialRampToValueAtTime(o.slide, o.at + seconds);
+    const env = envelope(o);
+    source.connect(f).connect(env);
+    run(source, o.at, seconds);
+    route(env, to, o);
+  };
+
+  const clank = (to: AudioNode, hz: number, o: Env & Sends): void =>
+    ANVIL.forEach((partial, i) => note(to, { ...o, type: i % 2 === 0 ? "sine" : "triangle", hz: hz * partial, level: o.level / (i + 1.5), decay: o.decay / (1 + i * 0.45) }));
+
+  /** A glassy bell: two sines, the upper one short. */
+  const bell = (to: AudioNode, hz: number, o: Env & Sends): void => {
+    note(to, { ...o, type: "sine", hz });
+    note(to, { ...o, type: "sine", hz: hz * 2.76, level: o.level * 0.35, decay: o.decay * 0.3 });
+    note(to, { ...o, type: "triangle", hz: hz * 2, level: o.level * 0.22, decay: o.decay * 0.6 });
+  };
+
+  // ── The band ─────────────────────────────────────────────────────────────
+
+  const kick = (at: number, level: number): void => {
+    note(band, { type: "sine", hz: 150, slide: 46, slideTime: 0.09, at, level, decay: 0.3 });
+    hiss(band, { filter: "highpass", hz: 2500, at, level: level * 0.12, decay: 0.012 });
+    pumped.gain.setTargetAtTime(0.42, at, 0.008);
+    pumped.gain.setTargetAtTime(1, at + 0.07, 0.09);
+  };
+  const snare = (at: number, level: number): void => {
+    hiss(band, { filter: "bandpass", hz: 1900, q: 0.7, at, level, decay: 0.16, room: 0.35 });
+    note(band, { type: "triangle", hz: 210, slide: 150, at, level: level * 0.7, decay: 0.09 });
+  };
+  const hat = (at: number, level: number, decay: number): void => hiss(band, { filter: "highpass", hz: 8200, at, level, decay, pan: 0.18 });
+
+  const pad = (chord: readonly number[], at: number, level: number): void =>
+    chord.forEach((hz, i) =>
+      note(pumped, { type: "sawtooth", hz, detune: [-9, 8], cutoff: [420, 1250], at, level, attack: 0.3, decay: EIGHTH * 13, pan: (i / 1.5 - 1) * 0.6, room: 0.3 }));
+
+  const bass = (hz: number, at: number, level: number): void => {
+    note(pumped, { type: "sawtooth", hz: hz * 2, detune: [-5, 5], cutoff: [900, 150], bite: 5, at, level: level * 0.55, decay: EIGHTH * 1.7 });
+    note(pumped, { type: "sine", hz: hz < 40 ? hz * 2 : hz, at, level, decay: EIGHTH * 1.8 });
+  };
+
+  const beep = (hz: number, at: number, level: number): void => {
+    const osc = ac.createOscillator();
+    osc.type = "square";
+    osc.frequency.value = hz;
+    const g = ac.createGain();
+    g.gain.setValueAtTime(level, at);
+    g.gain.setValueAtTime(0, at + EIGHTH * 0.7);
+    osc.connect(g);
+    route(g, limiter, {});
+    run(osc, at, EIGHTH);
+  };
+
+  const pluck = (hz: number, at: number, level: number): void =>
+    note(band, { type: "sawtooth", hz, detune: [-7, 6], cutoff: [3600, 520], bite: 3, at, level, decay: 0.34, pan: -0.12, room: 0.16, echo: 0.3 });
+
+  /** One eighth note of music. The arrangement moves on with every round of the tune. */
+  const step = (index: number, at: number, { open, pressure }: Mood): void => {
+    const [beat, bar] = [index % BAR, Math.floor(index / BAR) % BARS];
+    const round = Math.floor(index / (BAR * BARS));
+    const section = round === 0 ? "Start" : (["Full", "Bells", "High"] as const)[(round - 1) % 3];
+    const urgent = pressure === "Urgent";
+    const melody = TUNE[index % TUNE.length] ?? 0;
+    const harmony = HARMONY[bar];
+    tone.frequency.setTargetAtTime(mix(500, urgent ? 9000 : 16000, open * open), at, 0.1);
+
+    // The beeper hands over to the band, but never leaves entirely.
+    if (melody > 0) {
+      const old = mix(0.07, section === "Bells" ? 0 : 0.011, smooth(0.15, 0.8, open));
+      if (old > 0) beep(melody, at, old);
+      if (section === "Bells") {
+        if (beat % 2 === 0) bell(band, melody * 2, { at, level: 0.07 * open, decay: 1.1, room: 0.5, echo: 0.35, pan: 0.2 });
+      } else pluck(melody, at, 0.085 * open);
+      if (section === "High") bell(band, melody * 2, { at, level: 0.03 * open, decay: 0.35, room: 0.35, pan: 0.3 });
+    }
+    if (open < 0.12 || harmony === undefined) return;
+    if (beat === 0) pad(harmony.chord, at, 0.024 * open);
+    const low = harmony.bass[beat < 4 ? 0 : 1] ?? 0;
+    if (section === "Bells" ? beat % 4 === 0 : beat !== 3 && beat !== 7) bass(low, at, 0.17 * open);
+
+    const drums = section === "Start" ? (bar >= 3 ? "All" : "None") : section === "Bells" && bar < 6 ? "Light" : "All";
+    if (drums !== "None") {
+      if (beat === 0 || (drums === "All" && beat === 5 && bar % 2 === 1)) kick(at, 0.42);
+      if (beat === 4 && drums === "All") snare(at, 0.16);
+      if (beat % 2 === 0 || urgent) hat(at, beat % 4 === 2 ? 0.045 : 0.026, beat === 6 ? 0.09 : 0.03);
+      if (urgent && beat % 2 === 1) hat(at + EIGHTH / 2, 0.022, 0.02);
+    }
+    // Someone is still hammering, far down in the works.
+    if (bar % 4 === 3 && beat === 6) clank(band, 420, { at, level: 0.07 * open, decay: 0.7, room: 0.7, pan: 0.55 });
+    if (bar % 4 === 1 && beat === 2) clank(band, 315, { at, level: 0.045 * open, decay: 0.6, room: 0.8, pan: -0.6 });
+  };
+
+  // ── Cues ─────────────────────────────────────────────────────────────────
+
+  /** Jumping and falling are one voice that glides, following the same curve as the beeper's. */
+  const glide = (() => {
+    const osc = ac.createOscillator();
+    osc.type = "triangle";
+    const f = ac.createBiquadFilter();
+    f.type = "lowpass";
+    f.frequency.value = 1500;
+    const g = ac.createGain();
+    g.gain.value = 0;
+    osc.connect(f).connect(g);
+    route(g, cues, { room: 0.25 });
+    osc.start();
+    return (hz: number, at: number, level: number): void => {
+      osc.frequency.setTargetAtTime(hz, at, 0.012);
+      g.gain.cancelScheduledValues(at);
+      g.gain.setTargetAtTime(level, at, 0.008);
+      g.gain.setTargetAtTime(0, at + 0.035, 0.03);
+    };
+  })();
+
+  /** The burning fuse, which has to stop early if the player does. */
+  let fuse: { readonly gain: GainNode; readonly source: AudioBufferSourceNode } | undefined;
+  const snuff = (at: number): void => {
+    fuse?.gain.gain.cancelScheduledValues(at);
+    fuse?.gain.gain.setTargetAtTime(0, at, 0.02);
+    fuse?.source.stop(at + 0.2);
+    fuse = undefined;
+  };
+  const light = (at: number, pan: number): void => {
+    snuff(at);
+    const source = ac.createBufferSource();
+    source.buffer = noise;
+    source.loop = true;
+    const f = ac.createBiquadFilter();
+    f.type = "bandpass";
+    f.frequency.setValueAtTime(3800, at);
+    f.frequency.linearRampToValueAtTime(7500, at + 2.5);
+    const gain = ac.createGain();
+    gain.gain.setValueAtTime(0.0, at);
+    // Crackle: the level jumps about, and rises towards the end.
+    const r = random(31);
+    [...Array(125).keys()].forEach((i) => gain.gain.setTargetAtTime(mix(0.06, 0.2, i / 125) * (0.35 + r()), at + i * 0.02, 0.006));
+    source.connect(f).connect(gain);
+    route(gain, cues, { pan, room: 0.15 });
+    source.start(at);
+    source.stop(at + 3);
+    fuse = { gain, source };
+  };
+
+  const ring = (freqs: readonly number[], each: number, at: number, o: { readonly level: number; readonly decay: number } & Sends): void =>
+    freqs.forEach((hz, i) => bell(cues, hz, { ...o, at: at + i * each }));
+  const swell = (freqs: readonly number[], at: number, level: number, decay: number): void =>
+    freqs.forEach((hz, i) => note(cues, { type: "sawtooth", hz, detune: [-8, 7], cutoff: [600, 2600], at, level, attack: 0.05, decay, pan: (i / Math.max(1, freqs.length - 1) - 0.5) * 0.9, room: 0.4 }));
+  const thud = (at: number, hz: number, level: number, decay: number, pan: number): void =>
+    note(cues, { type: "sine", hz, slide: hz * 0.38, slideTime: decay * 0.5, at, level, decay, pan, room: 0.12 });
+
+  const cue = (e: Effect, at: number, pan: number): void => {
+    switch (e.kind) {
+      case "Jumped":
+        hiss(cues, { filter: "bandpass", hz: 700, slide: 2200, at, level: 0.07, attack: 0.02, decay: 0.12, pan });
+        return;
+      case "JumpStep":
+        glide(700 / (1 + Math.abs(e.frame - 15.5) * 0.14), at, 0.085);
+        return;
+      case "FallStep":
+        glide(Math.max(70, 900 / (2 + e.drop / 6)), at, 0.075);
+        return;
+      case "Hopped":
+        hiss(cues, { filter: "bandpass", hz: 1800, slide: 600, at, level: 0.3, attack: 0.02, decay: 0.2, pan });
+        return;
+      case "Landed":
+        thud(at, 130, 0.3, 0.13, pan);
+        clank(cues, 620, { at, level: 0.035, decay: 0.16, pan, room: 0.4 });
+        return;
+      case "ItemCollected":
+        ring([1568, 2093, 2637], 0.055, at, { level: 0.13, decay: 0.9, pan, room: 0.45 });
+        hiss(cues, { filter: "highpass", hz: 7000, at, level: 0.035, attack: 0.02, decay: 0.35, pan, room: 0.5 });
+        return;
+      case "ExitOpened":
+        ring([523, 659, 784, 1047, 1319], 0.08, at, { level: 0.12, decay: 1.2, room: 0.5 });
+        swell([262, 392, 523, 659], at, 0.05, 1.6);
+        thud(at, 110, 0.35, 0.3, 0);
+        return;
+      case "GatesOpened":
+        clank(cues, 240, { at, level: 0.16, decay: 0.35, pan, room: 0.5 });
+        note(cues, { type: "sawtooth", hz: 62, slide: 190, slideTime: 0.45, detune: [-10, 10], cutoff: [300, 1500], bite: 4, at: at + 0.05, level: 0.13, attack: 0.05, decay: 0.5, room: 0.3 });
+        hiss(cues, { filter: "highpass", hz: 3000, slide: 6500, at: at + 0.05, level: 0.09, attack: 0.03, decay: 0.6, room: 0.3 });
+        return;
+      case "LatchTick": {
+        const late = e.left < 0.34;
+        note(cues, { type: "triangle", hz: late ? 1320 : 880, slide: late ? 1100 : 700, at, level: late ? 0.3 : 0.2, decay: 0.06, room: 0.3 });
+        if (late) note(cues, { type: "triangle", hz: 1320, slide: 1100, at: at + 0.12, level: 0.22, decay: 0.06, room: 0.3 });
+        return;
+      }
+      case "GatesShut":
+        thud(at, 120, 0.55, 0.35, 0);
+        clank(cues, 170, { at, level: 0.24, decay: 0.8, room: 0.6 });
+        hiss(cues, { filter: "lowpass", hz: 1800, slide: 200, at, level: 0.2, decay: 0.18, room: 0.4 });
+        return;
+      case "ChargeTaken":
+        clank(cues, 520, { at, level: 0.07, decay: 0.2, pan, room: 0.3 });
+        ring([440, 587, 880], 0.07, at, { level: 0.11, decay: 0.5, pan, room: 0.35 });
+        return;
+      case "FuseLit":
+        light(at, pan);
+        return;
+      case "Blast": {
+        const from = clamp((e.at.x / 256) * 2 - 1, -1, 1) * 0.6;
+        snuff(at);
+        duck.gain.cancelScheduledValues(at);
+        duck.gain.setTargetAtTime(0.18, at, 0.01);
+        duck.gain.setTargetAtTime(1, at + 0.35, 0.5);
+        note(cues, { type: "sine", hz: 130, slide: 28, slideTime: 0.6, at, level: 0.62, decay: 1.3, pan: from * 0.4 });
+        hiss(cues, { filter: "lowpass", hz: 5200, slide: 90, at, level: 0.55, decay: 1.2, pan: from, room: 0.8 });
+        hiss(cues, { filter: "highpass", hz: 2500, at, level: 0.25, decay: 0.08, pan: from });
+        // Stones coming down afterwards.
+        const r = random(17);
+        [...Array(9).keys()].forEach((i) =>
+          hiss(cues, { filter: "bandpass", hz: 300 + r() * 900, q: 4, at: at + 0.35 + i * 0.09 + r() * 0.08, level: 0.2 * (1 - i / 11), decay: 0.07, pan: from + (r() - 0.5) * 0.6, room: 0.5 }));
+        return;
+      }
+      case "Died":
+        snuff(at);
+        note(cues, { type: "sawtooth", hz: 520, slide: 45, detune: [-18, 0, 21], cutoff: [3200, 160], bite: 4, at, level: 0.13, decay: 0.8, pan, room: 0.5 });
+        thud(at, 160, 0.5, 0.5, pan);
+        hiss(cues, { filter: "lowpass", hz: 2600, slide: 150, at, level: 0.2, decay: 0.45, pan, room: 0.4 });
+        return;
+      case "AirCounted":
+        // The same rising ticker as the beeper.
+        if (e.air % 60 < 30) note(cues, { type: "triangle", hz: 300 + 1800 * (1 - Math.min(e.air, 7200) / 7200), at, level: 0.06, decay: 0.03, room: 0.2 });
+        return;
+      case "CavernCleared":
+        ring([392, 523, 659, 784, 1047], 0.075, at, { level: 0.14, decay: 1.2, room: 0.5 });
+        swell([196, 330, 392, 523], at, 0.055, 2);
+        return;
+      case "CavernEntered":
+        thud(at, 90, 0.5, 0.9, 0);
+        // A long breath in while the cavern opens up.
+        hiss(cues, { filter: "bandpass", hz: 220, slide: 4200, q: 1.4, at, level: 0.13, attack: 2.4, decay: 0.7, room: 0.5 });
+        return;
+      case "ExtraLife":
+        ring([1047, 1319, 1568, 2093, 1568, 2093], 0.07, at, { level: 0.12, decay: 0.7, room: 0.4 });
+        return;
+      case "GameOver":
+        ring([392, 349, 311, 262], 0.24, at, { level: 0.14, decay: 1.5, room: 0.6 });
+        swell([131, 196, 262, 311], at + 0.72, 0.05, 2.4);
+        return;
+      case "Victory":
+        ring([523, 659, 784, 1047, 784, 1047, 1319], 0.12, at, { level: 0.14, decay: 1.4, room: 0.5 });
+        swell([262, 330, 392, 523], at, 0.05, 1);
+        swell([262, 392, 523, 659, 784], at + 0.84, 0.05, 3);
+        return;
+      default:
+        assertNever(e);
+    }
+  };
+
+  return { step, cue };
+};
+export type Kit = ReturnType<typeof createKit>;

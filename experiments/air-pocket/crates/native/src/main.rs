@@ -7,8 +7,8 @@
 
 use air_pocket_core::level::Theme;
 use air_pocket_core::{
-    self as game, Button, Controls, Drift, Event, FixedStep, Lock, Look, Scene, State,
-    TICKS_PER_SECOND, View,
+    self as game, Button, ChargeView, Controls, Drift, Event, FixedStep, LatchView, Lock, Look,
+    Scene, State, TICKS_PER_SECOND, View,
 };
 use macroquad::prelude::*;
 
@@ -78,12 +78,18 @@ fn read_controls() -> Controls {
         (false, true) => Drift::Right,
         (true, true) | (false, false) => Drift::Still,
     };
-    let jump = if any(&[KeyCode::Space, KeyCode::Up, KeyCode::W]) {
-        Button::Held
-    } else {
-        Button::Released
+    let button = |keys: &[KeyCode]| {
+        if any(keys) {
+            Button::Held
+        } else {
+            Button::Released
+        }
     };
-    Controls { drift, jump }
+    Controls {
+        drift,
+        jump: button(&[KeyCode::Space, KeyCode::Up, KeyCode::W]),
+        hop: button(&[KeyCode::Down, KeyCode::S]),
+    }
 }
 
 // ── Drawing ─────────────────────────────────────────────────────────────────
@@ -170,7 +176,7 @@ fn draw(view: &View) {
                 );
             });
             centred(
-                "Arrows/A D move, Space/Up jump, 1-3 practice",
+                "Arrows/A D move, Space/Up jump, Down hop, 1-3 practice",
                 150.0,
                 8.0,
                 GRAY,
@@ -207,6 +213,24 @@ fn draw(view: &View) {
     }
 }
 
+/// Levers and dynamite.
+fn draw_devices(s: &Scene, c: &Colors) {
+    let lever = match s.latch {
+        LatchView::Shut => RED,
+        LatchView::Open { .. } => GREEN,
+    };
+    s.levers
+        .iter()
+        .for_each(|p| block(p.x as f32 + 3.0, p.y as f32 + 1.0, 2.0, 7.0, lever));
+    s.charges.iter().for_each(|charge| {
+        let (x, y) = match *charge {
+            ChargeView::Stowed { x, y } | ChargeView::Lit { x, y, .. } => (x, y),
+            ChargeView::Carried => (s.player.x, s.player.y + 6),
+        };
+        block(x as f32 + 1.0, y as f32 + 4.0, 6.0, 4.0, c.hazard);
+    });
+}
+
 fn draw_scene(s: &Scene) {
     let c = colors(s.theme);
     block(0.0, 0.0, SCREEN_W, PLAY_H, c.bg);
@@ -222,10 +246,14 @@ fn draw_scene(s: &Scene) {
                 vec2((x + 4.0) * SCALE, (y + 1.0) * SCALE),
                 c.hazard,
             ),
+            6 => block(x, y, 7.0, 7.0, c.crumble),
+            7 => block(x + 2.0, y, 4.0, 8.0, c.belt),
+            16 => block(x + 2.0, y, 4.0, 1.0, c.belt),
             8..=15 => block(x, y, 8.0 - f32::from(code - 8), 3.0, c.crumble),
             _ => {}
         }
     });
+    draw_devices(s, &c);
     let exit_color = match s.exit.lock {
         Lock::Open if (s.tick / 6).is_multiple_of(2) => WHITE,
         Lock::Open => GOLD,

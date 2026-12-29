@@ -1,0 +1,54 @@
+.hud { position: absolute; inset: 0; pointer-events: none; color: #fff3e6; font-family: "Saira Condensed", ui-sans-serif, sans-serif;
+       font-weight: 500; opacity: var(--panel, 0); }
+/* --floor: what the touch buttons take from the bottom in portrait. */
+body { --floor: 0px; --shade: 104px; }
+body.touch.portrait { --floor: var(--pad-h); }
+body.touch.landscape { --shade: 90px; }
+/* Darker corners keep the eye on the middle and the panel readable. */
+.hud::before { content: ""; position: absolute; inset: 0;
+               background: radial-gradient(ellipse at 50% 45%, transparent 55%, rgba(8, 2, 2, 0.55) 100%), linear-gradient(transparent calc(100% - var(--floor) - var(--shade)), rgba(10, 3, 2, 0.88) calc(100% - var(--floor) - var(--shade) * 0.48), rgba(8, 3, 2, 0.98) calc(100% - var(--floor) + 30px)); }
+.hud-panel { position: absolute; left: 50%; bottom: calc(var(--floor) + max(14px, env(safe-area-inset-bottom))); transform: translateX(-50%); box-sizing: border-box;
+             width: min(1080px, calc(100% - 32px)); display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 28px; }
+.hud-place { display: flex; align-items: baseline; gap: 10px; }
+.hud-number { font-size: 18px; color: #ff9a4a; font-variant-numeric: tabular-nums; }
+.hud-name { font-size: 26px; font-weight: 700; line-height: 1; }
+.hud-label { font-size: 14px; color: #d9b8a4; }
+.hud-air { display: grid; grid-template-columns: auto 1fr 3ch; align-items: center; gap: 10px; }
+.hud-bar { height: 12px; border-radius: 6px; overflow: hidden; background: rgba(255, 255, 255, 0.14); box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.18); }
+.hud-fill { height: 100%; transform-origin: left; background: #40e0ff; transition: background 0.4s; }
+.hud[data-air="half"] .hud-fill { background: #ffb040; }
+.hud[data-air="low"] .hud-fill { background: #ff4040; }
+.hud-seconds { font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.hud[data-air="low"] .hud-seconds { color: #ff7a6a; }
+.hud-numbers { display: flex; gap: 22px; }
+.hud-stat { display: grid; justify-items: start; line-height: 1.1; }
+.hud-value { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.hud-sound { position: absolute; left: 20px; top: max(14px, env(safe-area-inset-top)); font-size: 13px; color: #d9b8a4; opacity: 0.7; white-space: pre; }
+.hud-toast { position: absolute; left: 50%; top: max(12px, env(safe-area-inset-top)); transform: translate(-50%, -10px); max-width: calc(100% - 32px); box-sizing: border-box; padding: 8px 18px;
+             border-radius: 8px; background: rgba(28, 8, 5, 0.86); font-size: 20px; text-align: center; opacity: 0; transition: opacity 0.3s, transform 0.3s; }
+.hud-toast.shown { opacity: 1; transform: translate(-50%, 0); }
+.hud-notice { position: absolute; left: 50%; top: 40%; transform: translate(-50%, -50%) scale(0.96); text-align: center; opacity: 0; transition: opacity 0.35s, transform 0.35s;
+              padding: 18px 44px; border-radius: 12px; background: rgba(28, 8, 5, 0.82); }
+.hud-notice.shown { opacity: 1; transform: translate(-50%, -50%); }
+.hud-title { font-size: 44px; font-weight: 700; line-height: 1.1; color: #ffd23f; }
+.hud-detail { font-size: 20px; color: #ffe8d4; }
+
+/* Phones: two rows, and out of the way of the buttons. */
+@media (max-width: 760px) {
+  .hud-panel { grid-template-columns: 1fr auto; gap: 6px 16px; }
+  .hud-air { grid-column: 1 / -1; grid-row: 2; }
+  .hud-name { font-size: 20px; }
+  .hud-value { font-size: 17px; }
+  .hud-label { font-size: 12px; }
+  .hud-numbers { gap: 14px; }
+  .hud-toast { font-size: 16px; }
+  .hud-title { font-size: 30px; }
+}
+body.touch.landscape .hud-panel { width: calc(100% - 2 * var(--side, 0px) - 40px); gap: 4px 14px; grid-template-columns: 1fr auto; bottom: 6px; }
+body.touch.landscape .hud-air { grid-column: 1 / -1; grid-row: 2; }
+body.touch.landscape .hud-name { font-size: 18px; }
+body.touch.landscape .hud-value { font-size: 15px; }
+body.touch.landscape .hud-label { font-size: 11px; }
+body.touch.landscape .hud-toast { font-size: 15px; left: 36%; }
+body.touch.portrait .hud-panel { bottom: calc(var(--floor) + 4px); }
+body.touch .hud-sound { display: none; }

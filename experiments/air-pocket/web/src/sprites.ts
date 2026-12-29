@@ -62,6 +62,21 @@ export const SPIKES: Sprite = [
   "........", "...h....", "...h..h.", "..hh..h.", ".hhh.hh.", ".hhhhhh.", "hhhhhhhh", "hhhhhhhh",
 ];
 
+export const RUBBLE: Sprite = [
+  ".rr.rrr.", "rRrrrRRr", "rrrdrrrr", "drrrRrrd", "rrRrrrrr", "rRrrdrRr", "rrrrrrrr", "drr.rrrd",
+];
+export const RUBBLE_PALETTE: Palette = { r: "#a86a50", R: "#d09a7c", d: "#5a3024" };
+
+/** Handle to the left: shut. Mirrored: open. */
+export const LEVER: Sprite = [
+  "r.......", "rr......", ".s......", "..s.....", "...s....", "...s....", ".gggggg.", "gggggggg",
+];
+
+export const DYNAMITE: Sprite = [
+  "....y...", "...w....", "..rrrr..", "..rRrr..", "..kkkk..", "..rRrr..", "..rRrr..", "..rrrr..",
+];
+export const DYNAMITE_PALETTE: Palette = { r: "#e0301c", R: "#ff8a70", k: "#1a1a1a", w: "#e8d9b0", y: "#ffe066" };
+
 export const drawSprite = (
   ctx: CanvasRenderingContext2D,
   sprite: Sprite,

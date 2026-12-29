@@ -1,7 +1,7 @@
 //! The caverns. Original designs for this experiment.
 
 use crate::level::{LevelDef, Theme, flyer, from_end, walker};
-use crate::model::{Look, TICKS_PER_SECOND};
+use crate::model::{Look, Space, TICKS_PER_SECOND};
 
 const fn seconds(s: u32) -> u32 {
     s * TICKS_PER_SECOND
@@ -11,6 +11,7 @@ pub const LEVELS: [LevelDef; 3] = [
     LevelDef {
         name: "Lantern Gallery",
         theme: Theme::Amber,
+        space: Space::Flat,
         air: seconds(75),
         #[rustfmt::skip]
         map: [
@@ -39,6 +40,7 @@ pub const LEVELS: [LevelDef; 3] = [
     LevelDef {
         name: "Belt Junction",
         theme: Theme::Moss,
+        space: Space::Flat,
         air: seconds(80),
         #[rustfmt::skip]
         map: [
@@ -68,31 +70,33 @@ pub const LEVELS: [LevelDef; 3] = [
     LevelDef {
         name: "Furnace Deep",
         theme: Theme::Ember,
-        air: seconds(90),
+        // Where the game starts to grow into the screen: each catwalk level is two tiles further in.
+        space: Space::Terraced { rise: 3, step: 16 },
+        air: seconds(120),
         #[rustfmt::skip]
         map: [
             "################################",
-            "#..............XX..............#",
-            "#..*...........XX...........*..#",
-            "#=====....#=========#....======#",
-            "#.........#.........#..........#",
-            "#.........#....*....#..........#",
-            "#...>>>>>.#..~~~~~..#.<<<<<....#",
-            "#.........#.........#..........#",
-            "#*........#.........#.........*#",
-            "#===.....=====...=====.....====#",
+            "#.........#....XX....#.........#",
+            "#o.*......#....XX....#......*..#",
+            "#=====....#..======..#....=====#",
+            "#.........#..........#.........#",
+            "#.........#....*.....#.........#",
+            "#...>>>>>.#.=~~~~~~=.#.<<<<<...#",
+            "#.........|..........|.........#",
+            "#*........|...o......|........*#",
+            "#===...===#==========#===..====#",
             "#..............................#",
-            "#.....^^...............^^......#",
-            "#..=======~~~=====~~~=======...#",
             "#..............................#",
-            "#..............P.............^.#",
+            "######====............======...#",
+            "#...%%.........................#",
+            "#*..%%........P...^........^.!.#",
             "################################",
         ],
         guardians: &[
-            from_end(walker(Look::Rockling, 14, (16, 22), 2)),
-            walker(Look::Drillbot, 11, (10, 17), 1),
+            from_end(walker(Look::Rockling, 14, (20, 26), 2)),
+            walker(Look::Drillbot, 14, (7, 13), 2),
             flyer(Look::Lampmoth, 18, (4, 7), 2),
-            from_end(flyer(Look::Lampmoth, 25, (1, 10), 1)),
+            from_end(flyer(Look::Lampmoth, 25, (1, 10), 2)),
         ],
     },
 ];

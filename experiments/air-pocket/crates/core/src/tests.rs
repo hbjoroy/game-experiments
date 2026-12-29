@@ -1,49 +1,67 @@
 //! Behaviour tests. Pure functions make these just "build a state, apply events, assert".
 
-use std::collections::HashSet;
+use std::collections::hash_map::Entry;
+use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 
 use proptest::prelude::*;
 
+use crate::devices::blast_rect;
 use crate::level::{Level, LevelDef, Theme, parse};
 use crate::levels::LEVELS;
 use crate::model::{
-    Button, CRUMBLE_LIFE, Cavern, Controls, DYING_TICKS, Drift, EXTRA_LIFE_EVERY, Effect, Event,
-    JUMP_ARC, JUMP_HEIGHT, Look, Motion, PLAYER_H, PLAYER_W, Patrol, Phase, Player, Point, Run,
-    START_LIVES, State, TILE, Tile,
+    Button, CRUMBLE_LIFE, Cavern, Charge, Controls, DYING_TICKS, Dir, Door, Drift,
+    EXTRA_LIFE_EVERY, Effect, Event, FUSE_TICKS, JUMP_ARC, JUMP_HEIGHT, LATCH_TICKS, Latch, Look,
+    Motion, PLAYER_H, PLAYER_W, Patrol, Phase, Player, Point, Run, START_LIVES, Space, State, TILE,
+    Tile,
 };
 use crate::physics::{
-    Outcome, Rect, guardian_rect, hits_guardian, is_supported, player_rect, step_guardian,
-    step_player, tile_at, touches_hazard, wear_floor,
+    Outcome, Rect, guardian_rect, hits_guardian, is_supported, player_rect, settle_depth,
+    step_guardian, step_player, tile_at, touches_hazard, wear_floor,
 };
-use crate::rules::{enter, exit_rect, init, update, update_all};
+use crate::rules::{enter, exit_rect, init, play, update, update_all};
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
 
 const RIGHT: Controls = Controls {
     drift: Drift::Right,
     jump: Button::Released,
+    hop: Button::Released,
 };
 const LEFT: Controls = Controls {
     drift: Drift::Left,
     jump: Button::Released,
+    hop: Button::Released,
 };
 const IDLE: Controls = Controls {
     drift: Drift::Still,
     jump: Button::Released,
+    hop: Button::Released,
 };
 const JUMP: Controls = Controls {
     drift: Drift::Still,
     jump: Button::Held,
+    hop: Button::Released,
+};
+const JUMP_LEFT: Controls = Controls {
+    drift: Drift::Left,
+    ..JUMP
+};
+const HOP: Controls = Controls {
+    drift: Drift::Still,
+    jump: Button::Released,
+    hop: Button::Held,
 };
 const JUMP_RIGHT: Controls = Controls {
     drift: Drift::Right,
     jump: Button::Held,
+    hop: Button::Released,
 };
 
 fn test_level(map: [&'static str; 16]) -> Level {
     parse(&LevelDef {
         name: "test",
         theme: Theme::Amber,
+        space: Space::Flat,
         air: 10_000,
         map,
         guardians: &[],
@@ -121,12 +139,12 @@ fn all_levels_parse_and_start_on_solid_ground() {
             level.name
         );
         assert!(
-            !touches_hazard(&level.tiles, &level.start),
+            !touches_hazard(level.space, &level.tiles, &level.start),
             "{}: start on hazard",
             level.name
         );
         assert!(
-            !hits_guardian(&level.start, &level.guardians),
+            !hits_guardian(level.space, &level.start, &level.guardians),
             "{}: guardian at start",
             level.name
         );
@@ -150,38 +168,58 @@ fn guardians_stay_on_their_routes() {
         });
 }
 
-const ALL_INPUTS: [Controls; 6] = [
-    IDLE,
-    LEFT,
-    RIGHT,
-    JUMP,
-    JUMP_RIGHT,
-    Controls {
-        drift: Drift::Left,
-        jump: Button::Held,
-    },
-];
+/// Everything a player can press without knowing about hops.
+const CLASSIC_INPUTS: [Controls; 6] = [IDLE, LEFT, RIGHT, JUMP, JUMP_RIGHT, JUMP_LEFT];
 
-/// Every player state reachable from `sources`, over all input sequences, ignoring guardians
-/// and treating crumbling floors as permanent. Fatal falls and hazards are dead ends.
-fn reachable_from(level: &Level, sources: impl IntoIterator<Item = Player>) -> HashSet<Player> {
+/// One tick of movement in a given state of the cavern. `None` is death.
+fn advance(level: &Level, tiles: &[Tile], p: Player, c: Controls) -> Option<Player> {
+    let (next, outcome) = step_player(tiles, p, c);
+    let next = settle_depth(level.space, tiles, next);
+    (outcome != Outcome::FatalFall && !touches_hazard(level.space, tiles, &next)).then_some(next)
+}
+
+/// How many ticks it takes to get to every player state reachable from `sources`, over all input
+/// sequences, ignoring guardians and treating crumbling floors as permanent.
+fn ticks_to_reach(
+    level: &Level,
+    tiles: &[Tile],
+    sources: impl IntoIterator<Item = Player>,
+) -> HashMap<Player, u32> {
     // Tests may use a scoped `mut` for a search like this: clearer than threading the sets.
-    let mut seen: HashSet<Player> = sources.into_iter().collect();
-    let mut frontier: Vec<Player> = seen.iter().copied().collect();
-    while let Some(p) = frontier.pop() {
-        ALL_INPUTS
+    let mut seen: HashMap<Player, u32> = sources.into_iter().map(|p| (p, 0)).collect();
+    let mut queue: VecDeque<Player> = seen.keys().copied().collect();
+    while let Some(p) = queue.pop_front() {
+        let ticks = seen[&p] + 1;
+        CLASSIC_INPUTS
             .iter()
-            .map(|&c| step_player(&level.tiles, p, c))
-            .filter(|(next, outcome)| {
-                *outcome != Outcome::FatalFall && !touches_hazard(&level.tiles, next)
-            })
-            .for_each(|(next, _)| {
-                if seen.insert(next) {
-                    frontier.push(next);
+            .filter_map(|&c| advance(level, tiles, p, c))
+            .for_each(|next| {
+                if let Entry::Vacant(slot) = seen.entry(next) {
+                    slot.insert(ticks);
+                    queue.push_back(next);
                 }
             });
     }
     seen
+}
+
+/// The cavern with its rubble blown up and its gates open.
+fn unlocked(level: &Level) -> Vec<Tile> {
+    level
+        .tiles
+        .iter()
+        .map(|t| match t {
+            Tile::Rubble => Tile::Empty,
+            Tile::Gate(_) => Tile::Gate(Door::Open),
+            other => *other,
+        })
+        .collect()
+}
+
+fn reachable_from(level: &Level, sources: impl IntoIterator<Item = Player>) -> HashSet<Player> {
+    ticks_to_reach(level, &unlocked(level), sources)
+        .into_keys()
+        .collect()
 }
 
 fn reachable(level: &Level) -> HashSet<Player> {
@@ -522,7 +560,7 @@ fn hazards_are_deadly() {
         .enumerate()
         .map(|(i, &t)| if i == 33 { Tile::Hazard } else { t })
         .collect();
-    assert!(touches_hazard(&tiles, &p));
+    assert!(touches_hazard(Space::Flat, &tiles, &p));
 }
 
 // ── Game flow ───────────────────────────────────────────────────────────────
@@ -779,14 +817,341 @@ fn guardian_collision_kills() {
     assert!(effects.contains(&Effect::Died));
 }
 
+// ── Terraces ────────────────────────────────────────────────────────────────
+
+fn furnace() -> Level {
+    init().unwrap().levels[2].clone()
+}
+
+/// Standing on the surface whose top is map row `row`, with the left edge at column `col`.
+fn standing(level: &Level, col: i32, row: i32) -> Player {
+    Player {
+        pos: Point {
+            x: col * TILE,
+            y: row * TILE - PLAYER_H,
+        },
+        facing: Dir::Right,
+        motion: Motion::Grounded,
+        depth: level.space.depth_of_row(row),
+    }
+}
+
+/// Hold `first` for a tick, then let go until back on the ground (or `None` if that kills).
+fn until_landed(level: &Level, p: Player, first: Controls) -> Option<(Player, Vec<Player>)> {
+    let path: Vec<Option<Player>> =
+        std::iter::successors(Some(advance(level, &level.tiles, p, first)), |previous| {
+            previous
+                .filter(|p| p.motion != Motion::Grounded)
+                .map(|p| advance(level, &level.tiles, p, IDLE))
+        })
+        .collect();
+    let path = path.into_iter().collect::<Option<Vec<_>>>()?;
+    path.last().copied().map(|landed| (landed, path))
+}
+
+#[test]
+fn classic_caverns_have_no_depth_and_no_hop() {
+    let state = started();
+    let floor = standing(&state.levels[0], 3, 9);
+    let state = with_cavern(state, |c| Cavern { player: floor, ..c });
+    let on_ledge = playing(&state).cavern.player;
+    let (state, effects) = update_all(state, [Event::Input(HOP), Event::Tick]);
+    assert_eq!(playing(&state).cavern.player, on_ledge, "hop does nothing");
+    assert_eq!(effects, vec![]);
+}
+
+#[test]
+fn jumping_up_a_terrace_lands_further_in_and_only_moves_in_above_the_edge() {
+    let level = furnace();
+    let start = standing(&level, 8, 15);
+    let (landed, path) = until_landed(&level, start, JUMP).unwrap();
+    assert_eq!(landed, standing(&level, 8, 12));
+    let edge = 12 * TILE;
+    assert!(
+        path.iter()
+            .all(|p| p.depth == start.depth || p.pos.y + PLAYER_H <= edge),
+        "moved into the catwalk instead of over it"
+    );
+}
+
+#[test]
+fn walking_off_an_end_comes_back_out_one_terrace() {
+    let level = furnace();
+    let p = standing(&level, 5, 3);
+    let off = (0..60).try_fold(p, |p, _| advance(&level, &level.tiles, p, RIGHT));
+    let p = off.unwrap();
+    assert_eq!(p.motion, Motion::Grounded);
+    assert_eq!(
+        p.depth,
+        level.space.depth_of_row((p.pos.y + PLAYER_H) / TILE)
+    );
+}
+
+#[test]
+fn hopping_off_a_catwalk_lands_on_the_terrace_in_front() {
+    let level = furnace();
+    let (landed, path) = until_landed(&level, standing(&level, 5, 3), HOP).unwrap();
+    assert_eq!(landed, standing(&level, 5, 6));
+    // Clear of the front edge before dropping past it.
+    let start = standing(&level, 5, 3);
+    assert!(
+        path.iter()
+            .filter(|p| p.pos.y > start.pos.y)
+            .all(|p| start.depth - p.depth >= TILE)
+    );
+}
+
+#[test]
+fn hopping_down_two_terraces_is_fatal() {
+    let level = furnace();
+    assert_eq!(until_landed(&level, standing(&level, 2, 3), HOP), None);
+}
+
+#[test]
+fn there_is_no_hopping_through_rock() {
+    let level = furnace();
+    let roof = standing(&level, 2, 12);
+    assert_eq!(advance(&level, &level.tiles, roof, HOP), Some(roof));
+}
+
+#[test]
+fn guardians_only_reach_their_own_terrace() {
+    let level = furnace();
+    let walker = crate::level::walker(Look::Rockling, 11, (8, 9), 1);
+    let same = standing(&level, 8, 12);
+    assert!(hits_guardian(level.space, &same, &[walker]));
+    let in_front = Player { depth: 0, ..same };
+    assert!(!hits_guardian(level.space, &in_front, &[walker]));
+    assert!(hits_guardian(Space::Flat, &in_front, &[walker]));
+}
+
+// ── Levers and gates ────────────────────────────────────────────────────────
+
+fn deep(state: State, f: impl FnOnce(&Level, Cavern) -> Cavern) -> State {
+    let level = state.levels[2].clone();
+    with_cavern(state, |c| f(&level, c))
+}
+
+fn in_furnace() -> State {
+    let state = update(init().unwrap(), Event::Warp { level: 2 }).0;
+    with_cavern(state, |c| Cavern {
+        guardians: vec![],
+        ..c
+    })
+}
+
+fn gates(cavern: &Cavern) -> Vec<Door> {
+    cavern
+        .tiles
+        .iter()
+        .filter_map(|t| match t {
+            Tile::Gate(door) => Some(*door),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_lever_opens_the_gates_for_a_while() {
+    let state = deep(in_furnace(), |level, c| Cavern {
+        player: standing(level, 1, 3),
+        ..c
+    });
+    let (state, effects) = update(state, Event::Tick);
+    assert_eq!(effects, vec![Effect::GatesOpened]);
+    assert_eq!(gates(&playing(&state).cavern), vec![Door::Open; 4]);
+
+    // Nothing runs out while standing at the lever.
+    let (state, effects) = update_all(state, ticks(LATCH_TICKS as usize * 2));
+    assert_eq!(effects, vec![]);
+
+    let state = deep(state, |level, c| Cavern {
+        player: standing(level, 4, 3),
+        ..c
+    });
+    let (state, effects) = update_all(state, ticks(LATCH_TICKS as usize));
+    assert_eq!(gates(&playing(&state).cavern), vec![Door::Shut; 4]);
+    assert_eq!(effects.last(), Some(&Effect::GatesShut));
+    let counts = effects
+        .iter()
+        .filter(|e| matches!(e, Effect::LatchTick { .. }))
+        .count();
+    assert!((8..=16).contains(&counts), "{counts} ticks of the clock");
+}
+
+#[test]
+fn a_gate_waits_for_whoever_is_in_it() {
+    let state = deep(in_furnace(), |level, c| Cavern {
+        player: standing(level, 10, 9),
+        latch: Latch::Open { ticks_left: 1 },
+        tiles: unlocked(level),
+        ..c
+    });
+    let (state, _) = update_all(state, ticks(100));
+    assert_eq!(gates(&playing(&state).cavern), vec![Door::Open; 4]);
+    let (state, _) = update_all(state, [Event::Input(RIGHT)].into_iter().chain(ticks(9)));
+    assert_eq!(gates(&playing(&state).cavern), vec![Door::Shut; 4]);
+}
+
+/// Levers and gates never lock anyone in or out, and give at least twice the time it takes.
+#[test]
+fn every_gate_can_be_made_in_time() {
+    init()
+        .unwrap()
+        .levels
+        .iter()
+        .filter(|level| !level.levers.is_empty())
+        .for_each(|level| {
+            let at = |p: &Player, spot: Point| touches_item(p, spot);
+            let shut = ticks_to_reach(level, &level.tiles, [level.start]);
+            let is_gate = |p: &Player| {
+                crate::physics::cells_of(player_rect(p))
+                    .any(|(c, r)| matches!(tile_at(&level.tiles, c, r), Tile::Gate(_)))
+            };
+            let open = unlocked(level);
+            let (outside, inside): (Vec<Point>, Vec<Point>) = level
+                .levers
+                .iter()
+                .partition(|&&lever| shut.keys().any(|p| at(p, lever)));
+            assert!(!outside.is_empty(), "{}: no lever in reach", level.name);
+            assert!(!inside.is_empty(), "{}: no way out", level.name);
+            let states = ticks_to_reach(level, &open, [level.start]);
+            level.levers.iter().for_each(|&lever| {
+                let from = states.keys().copied().filter(|p| at(p, lever));
+                let run = ticks_to_reach(level, &open, from);
+                let nearest = run
+                    .iter()
+                    .filter(|(p, _)| is_gate(p))
+                    .map(|(_, t)| *t)
+                    .min();
+                let nearest = nearest.expect("a gate in reach of every lever");
+                assert!(
+                    nearest * 2 <= LATCH_TICKS,
+                    "{}: {nearest} ticks from {lever:?} to a gate",
+                    level.name
+                );
+            });
+        });
+}
+
+// ── Dynamite ────────────────────────────────────────────────────────────────
+
+fn rubble(tiles: &[Tile]) -> usize {
+    tiles.iter().filter(|t| **t == Tile::Rubble).count()
+}
+
+/// Next to the rubble with a stick of dynamite in hand.
+fn at_the_rubble() -> State {
+    deep(in_furnace(), |level, c| Cavern {
+        player: standing(level, 6, 15),
+        charges: vec![Charge::Carried],
+        ..c
+    })
+}
+
+#[test]
+fn walking_over_dynamite_picks_it_up() {
+    let state = deep(in_furnace(), |level, c| {
+        let Point { x, y } = level.dynamite[0];
+        let player = standing(level, x / TILE, y / TILE + 1);
+        Cavern { player, ..c }
+    });
+    let (state, effects) = update(state, Event::Tick);
+    assert_eq!(effects, vec![Effect::ChargeTaken]);
+    assert_eq!(playing(&state).cavern.charges, vec![Charge::Carried]);
+}
+
+#[test]
+fn pushing_against_rubble_lights_the_charge_and_running_away_survives_it() {
+    let (state, effects) = update_all(at_the_rubble(), [Event::Input(LEFT), Event::Tick]);
+    assert_eq!(effects, vec![Effect::FuseLit]);
+    let before = rubble(&playing(&state).cavern.tiles);
+    assert!(before > 0);
+
+    let run = [Event::Input(RIGHT)]
+        .into_iter()
+        .chain(ticks(60))
+        .chain([Event::Input(IDLE)])
+        .chain(ticks(FUSE_TICKS as usize - 59));
+    let (state, effects) = update_all(state, run);
+    assert!(effects.iter().any(|e| matches!(e, Effect::Blast { .. })));
+    let cavern = &playing(&state).cavern;
+    assert_eq!(rubble(&cavern.tiles), 0);
+    assert_eq!(cavern.charges, vec![]);
+}
+
+#[test]
+fn staying_with_a_lit_charge_is_deadly() {
+    let events = [Event::Input(LEFT), Event::Tick, Event::Input(IDLE)]
+        .into_iter()
+        .chain(ticks(FUSE_TICKS as usize + 1));
+    let (state, effects) = update_all(at_the_rubble(), events);
+    assert!(effects.contains(&Effect::Died));
+    assert!(matches!(state.phase, Phase::Dying { .. }));
+}
+
+#[test]
+fn a_blast_takes_guardians_with_it_and_spares_the_catwalk_above() {
+    let level = furnace();
+    let bot = crate::level::walker(Look::Drillbot, 14, (7, 7), 1);
+    let state = with_cavern(at_the_rubble(), |c| Cavern {
+        charges: vec![Charge::Lit {
+            at: Point { x: 48, y: 112 },
+            fuse: 0,
+        }],
+        guardians: vec![bot],
+        player: standing(&level, 6, 12),
+        ..c
+    });
+    let (state, _) = update(state, Event::Tick);
+    assert_eq!(playing(&state).cavern.guardians, vec![]);
+    assert!(!blast_rect(Point { x: 48, y: 112 }).overlaps(player_rect(&standing(&level, 6, 12))));
+}
+
+/// Dynamite can be fetched with the rubble in place, and rubble can be reached.
+#[test]
+fn every_rubble_wall_can_be_blasted() {
+    init()
+        .unwrap()
+        .levels
+        .iter()
+        .filter(|level| rubble(&level.tiles) > 0)
+        .for_each(|level| {
+            let states = ticks_to_reach(level, &level.tiles, [level.start]);
+            assert!(!level.dynamite.is_empty(), "{}: no dynamite", level.name);
+            level.dynamite.iter().for_each(|&spot| {
+                assert!(
+                    states.keys().any(|p| touches_item(p, spot)),
+                    "{}: dynamite at {spot:?} out of reach",
+                    level.name
+                );
+            });
+            assert!(
+                states.keys().any(|p| {
+                    let next = Rect {
+                        x: p.pos.x - 1,
+                        w: PLAYER_W + 2,
+                        ..player_rect(p)
+                    };
+                    p.motion == Motion::Grounded
+                        && crate::physics::cells_of(next)
+                            .any(|(c, r)| tile_at(&level.tiles, c, r) == Tile::Rubble)
+                }),
+                "{}: rubble out of reach",
+                level.name
+            );
+        });
+}
+
 // ── Properties ──────────────────────────────────────────────────────────────
 
 fn any_controls() -> impl Strategy<Value = Controls> {
     (
         prop_oneof![Just(Drift::Left), Just(Drift::Still), Just(Drift::Right)],
         prop_oneof![Just(Button::Released), Just(Button::Held)],
+        prop_oneof![Just(Button::Released), Just(Button::Held)],
     )
-        .prop_map(|(drift, jump)| Controls { drift, jump })
+        .prop_map(|(drift, jump, hop)| Controls { drift, jump, hop })
 }
 
 proptest! {
@@ -797,7 +1162,7 @@ proptest! {
         let walls = |p: &Player| {
             let r = player_rect(p);
             (r.y / TILE..=(r.y + r.h - 1) / TILE).any(|row| (r.x / TILE..=(r.x + r.w - 1) / TILE)
-                .any(|col| crate::physics::tile_at(&level.tiles, col, row) == Tile::Wall))
+                .any(|col| crate::physics::tile_at(&level.tiles, col, row).is_solid()))
         };
         inputs.into_iter().try_fold(level.start, |p, c| {
             let (next, _) = step_player(&level.tiles, p, c);
@@ -850,6 +1215,8 @@ fn reach_map() {
                             Tile::Crumble { .. } => '~',
                             Tile::Conveyor(_) => '>',
                             Tile::Hazard => '^',
+                            Tile::Rubble => '%',
+                            Tile::Gate(_) => '|',
                         }
                     }
                 })
@@ -857,4 +1224,152 @@ fn reach_map() {
             println!("{line}");
         });
     });
+}
+
+// ── A whole cavern, played ──────────────────────────────────────────────────
+
+/// What a step on the way through a cavern has to achieve.
+type Goal = (&'static str, fn(&Phase, &Cavern) -> bool);
+
+fn cavern_of(phase: &Phase) -> Option<&Cavern> {
+    match phase {
+        Phase::Playing(run) | Phase::Completing(run) => Some(&run.cavern),
+        Phase::Title | Phase::Dying { .. } | Phase::Victory(_) | Phase::GameOver { .. } => None,
+    }
+}
+
+/// Hold `first` for a few ticks; if that leaves the ground, wait for the landing.
+fn act(levels: &[Level], run: &Run, first: Controls) -> Option<(Phase, Vec<Controls>)> {
+    const HOLD: usize = 8;
+    let held = (0..HOLD).try_fold((Phase::Playing(run.clone()), vec![]), |(phase, log), _| {
+        let Phase::Playing(run) = phase else {
+            return Some((phase, log));
+        };
+        let airborne = run.cavern.player.motion != Motion::Grounded;
+        let controls = if airborne || (first.drift == Drift::Still && !log.is_empty()) {
+            IDLE
+        } else {
+            first
+        };
+        let (phase, _) = play(levels, run, controls);
+        cavern_of(&phase)?;
+        Some((phase, log.into_iter().chain([controls]).collect()))
+    })?;
+    std::iter::successors(Some(Some(held)), |last| {
+        let (phase, log) = last.clone()?;
+        match phase {
+            Phase::Playing(run) if run.cavern.player.motion != Motion::Grounded => {
+                let (phase, _) = play(levels, run, IDLE);
+                let log = log.into_iter().chain([IDLE]).collect();
+                Some(cavern_of(&phase).is_some().then_some((phase, log)))
+            }
+            _ => None,
+        }
+    })
+    .last()
+    .flatten()
+}
+
+/// A quick way from `run` to a goal under the full rules: guardians, gates, fuse and air.
+fn solve(levels: &[Level], run: &Run, (name, reached): Goal) -> (Phase, Vec<Controls>) {
+    struct Node {
+        run: Run,
+        parent: usize,
+        /// The inputs that led here from the parent.
+        log: Vec<Controls>,
+    }
+    let key = |run: &Run| {
+        let c = &run.cavern;
+        let Point { x, y } = c.player.pos;
+        let open = matches!(c.latch, Latch::Open { .. });
+        (x / 4, y, c.tick / 16, open, c.items.len(), c.charges.len())
+    };
+    let mut seen = HashSet::from([key(run)]);
+    let mut nodes = vec![Node {
+        run: run.clone(),
+        parent: 0,
+        log: vec![],
+    }];
+    let mut queue = BTreeSet::from([(run.cavern.tick, 0_usize)]);
+    while let Some((_, at)) = queue.pop_first() {
+        for first in ALL_INPUTS {
+            let Some((phase, log)) = act(levels, &nodes[at].run, first) else {
+                continue;
+            };
+            if cavern_of(&phase).is_some_and(|c| reached(&phase, c)) {
+                let back = std::iter::successors(Some(at), |&i| (i != 0).then(|| nodes[i].parent));
+                let legs: Vec<&Vec<Controls>> = back.map(|i| &nodes[i].log).collect();
+                let log = legs
+                    .into_iter()
+                    .rev()
+                    .flatten()
+                    .copied()
+                    .chain(log)
+                    .collect();
+                return (phase, log);
+            }
+            if let Phase::Playing(run) = phase
+                && seen.insert(key(&run))
+            {
+                queue.insert((run.cavern.tick, nodes.len()));
+                nodes.push(Node {
+                    run,
+                    parent: at,
+                    log,
+                });
+            }
+        }
+    }
+    panic!("no way to: {name}");
+}
+
+const ALL_INPUTS: [Controls; 7] = [LEFT, RIGHT, IDLE, JUMP, JUMP_RIGHT, JUMP_LEFT, HOP];
+
+/// Furnace Deep can be finished, in one life, with air to spare. The inputs also drive the demo
+/// recording: `cargo test -p air_pocket_core furnace -- --nocapture` prints them.
+#[test]
+fn furnace_deep_can_be_played_to_the_end() {
+    let goals: [Goal; 9] = [
+        ("take the dynamite", |_, c| c.charges == [Charge::Carried]),
+        ("light it", |_, c| {
+            matches!(c.charges[..], [Charge::Lit { .. }])
+        }),
+        ("blast the rubble", |_, c| c.charges.is_empty()),
+        ("a crystal", |_, c| c.items.len() == 5),
+        ("a second", |_, c| c.items.len() == 4),
+        ("a third", |_, c| c.items.len() == 3),
+        ("a fourth", |_, c| c.items.len() == 2),
+        ("all but the last", |_, c| c.items.len() == 1),
+        ("the lift", |phase, _| matches!(phase, Phase::Completing(_))),
+    ];
+    let state = init().unwrap();
+    let run = Run {
+        level: 2,
+        score: 0,
+        lives: START_LIVES,
+        cavern: enter(&state.levels[2]),
+    };
+    let (phase, log) = goals.into_iter().fold(
+        (Phase::Playing(run), vec![]),
+        |(phase, log), goal| match phase {
+            Phase::Playing(run) => {
+                let (phase, more) = solve(&state.levels, &run, goal);
+                (phase, log.into_iter().chain(more).collect::<Vec<_>>())
+            }
+            other => (other, log),
+        },
+    );
+    let left = cavern_of(&phase).unwrap().air;
+    let air = state.levels[2].air;
+    assert!(left * 3 > air, "only {left} of {air} air left");
+    let code = |c: &Controls| match (c.drift, c.jump, c.hop) {
+        (_, _, Button::Held) => 'v',
+        (Drift::Left, Button::Released, _) => '<',
+        (Drift::Right, Button::Released, _) => '>',
+        (Drift::Still, Button::Released, _) => '.',
+        (Drift::Left, Button::Held, _) => '\\',
+        (Drift::Right, Button::Held, _) => '/',
+        (Drift::Still, Button::Held, _) => '^',
+    };
+    println!("solution {}", log.iter().map(code).collect::<String>());
 }
