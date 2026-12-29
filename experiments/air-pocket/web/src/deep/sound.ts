@@ -2,7 +2,7 @@
 // a large metal room. Everything is synthesised. It works on any audio context, so it can also be
 // rendered to a file and looked at.
 import { assertNever, type Effect } from "../types";
-import { strokes, type Song } from "../tune";
+import { strokes, type Bar, type Song } from "../tune";
 import { clamp, mix, random, smooth } from "./kit-math";
 
 /** What the music should feel like right now. */
@@ -80,7 +80,7 @@ export const createKit = (ac: BaseAudioContext, out: AudioNode, volume: number) 
   const echo = ac.createGain();
   const [left, right] = [-0.7, 0.7].map((pan) => {
     const d = ac.createDelay(1);
-    d.delayTime.value = 0.336; // three steps of "Fanous"
+    d.delayTime.value = 0.336;
     const p = ac.createStereoPanner();
     p.pan.value = pan;
     d.connect(p).connect(bus(band, 0.5));
@@ -88,6 +88,13 @@ export const createKit = (ac: BaseAudioContext, out: AudioNode, volume: number) 
   }) as [DelayNode, DelayNode];
   echo.connect(left).connect(bus(right, 0.55));
   right.connect(bus(left, 0.55));
+  /** Three steps of whatever is playing. */
+  let repeat = 0.336;
+  const retime = (seconds: number, at: number): void => {
+    if (Math.abs(seconds - repeat) < 0.001) return;
+    repeat = seconds;
+    [left, right].forEach((d) => d.delayTime.setValueAtTime(seconds, at));
+  };
 
   // ── Voices ───────────────────────────────────────────────────────────────
 
@@ -247,22 +254,52 @@ export const createKit = (ac: BaseAudioContext, out: AudioNode, volume: number) 
   const strings = (hz: number, at: number, level: number, seconds: number): void =>
     note(band, { type: "sawtooth", hz: hz * 0.985, slide: hz, slideTime: 0.08, detune: [-11, 0, 10], cutoff: [1300, 2600], at, level, attack: 0.05, decay: 0.12 + seconds, pan: 0.3, room: 0.45 });
 
-  /** One step of the music, `index` steps into the song. */
-  const step = (song: Song, index: number, at: number, { open, pressure }: Mood): void => {
-    const beat = index % song.meter;
-    const round = Math.floor(index / song.meter);
-    const bar = song.bars[round % song.bars.length];
-    if (bar === undefined) return;
-    const { chord, section } = bar;
-    const urgent = pressure === "Urgent";
-    const melody = bar.melody[beat];
-    tone.frequency.setTargetAtTime(mix(500, urgent ? 9000 : 16000, open * open), at, 0.1);
+  /** A brass instrument: the tone brightens as the air gets going, holds, and stops when the breath does.
+   *  `shine`: how many times the pitch its overtones reach. */
+  const brass = (hz: number, at: number, seconds: number, o: { readonly level: number; readonly shine: number; readonly soft?: number } & Sends): void => {
+    const attack = o.soft ?? 0.016;
+    const hold = Math.max(0.03, seconds - attack);
+    const f = ac.createBiquadFilter();
+    f.type = "lowpass";
+    f.Q.value = 1.4;
+    f.frequency.setValueAtTime(hz * 1.2, at);
+    f.frequency.exponentialRampToValueAtTime(Math.min(11000, hz * o.shine), at + attack + 0.03);
+    f.frequency.exponentialRampToValueAtTime(Math.min(9000, hz * o.shine * 0.55), at + attack + 0.03 + hold);
+    const g = ac.createGain();
+    g.gain.setValueAtTime(0, at);
+    g.gain.linearRampToValueAtTime(o.level, at + attack);
+    g.gain.linearRampToValueAtTime(o.level * 0.72, at + attack + hold);
+    g.gain.linearRampToValueAtTime(0, at + attack + hold + 0.045);
+    [-7, 6].forEach((cents) => {
+      const osc = ac.createOscillator();
+      osc.type = "sawtooth";
+      osc.detune.value = cents;
+      osc.frequency.setValueAtTime(hz * 0.965, at);
+      osc.frequency.exponentialRampToValueAtTime(hz, at + attack + 0.02);
+      osc.connect(f);
+      run(osc, at, attack + hold + 0.05);
+    });
+    f.connect(g);
+    route(g, band, o);
+  };
+  /** Short notes low down: the tuba, with a little sub under it. */
+  const tuba = (hz: number, at: number, level: number, seconds: number): void => {
+    note(pumped, { type: "sawtooth", hz: hz * 0.97, slide: hz, slideTime: 0.03, detune: [-4, 4], cutoff: [hz * 7, hz * 2], bite: 1.5, at, level: level * 0.7, attack: 0.012, decay: seconds, pan: -0.1 });
+    note(pumped, { type: "sine", hz, at, level, attack: 0.008, decay: seconds });
+  };
+  /** The big drum on its strap: a beater on one side, a thin stick on the other. */
+  const tapan = (at: number, level: number): void => {
+    note(band, { type: "sine", hz: 105, slide: 58, slideTime: 0.07, at, level, decay: 0.34, pan: 0.1, room: 0.18 });
+    hiss(band, { filter: "lowpass", hz: 900, at, level: level * 0.4, decay: 0.03, pan: 0.1 });
+  };
+  const stick = (at: number, level: number): void => hiss(band, { filter: "bandpass", hz: 4200, q: 1.2, at, level, decay: 0.035, pan: 0.32, room: 0.25 });
 
-    // The beeper hands over to the band, but never leaves entirely.
+  type Moment = { readonly song: Song; readonly bar: Bar; readonly beat: number; readonly round: number; readonly at: number; readonly open: number; readonly urgent: boolean };
+
+  const oudBand = ({ song, bar: { melody: line, chord, section }, beat, round, at, open, urgent }: Moment): void => {
+    const melody = line[beat];
     if (melody) {
       const seconds = melody.steps * song.step;
-      const old = mix(0.07, section === "Soft" ? 0 : 0.009, smooth(0.15, 0.8, open));
-      if (old > 0) beep(melody.hz, at, old, seconds * 0.7);
       if (section === "Soft") {
         bell(band, melody.hz * 2, { at, level: 0.055 * open, decay: 0.7 + seconds, room: 0.5, echo: 0.3, pan: 0.2 });
         oud({ hz: melody.hz / 2, from: melody.hz / 2 }, at, 0.05 * open, seconds);
@@ -286,6 +323,74 @@ export const createKit = (ac: BaseAudioContext, out: AudioNode, volume: number) 
     // Someone is still hammering, far down in the works.
     if (round % 4 === 3 && beat === 12) clank(band, 420, { at, level: 0.07 * open, decay: 0.7, room: 0.7, pan: 0.55 });
     if (round % 4 === 1 && beat === 4) clank(band, 315, { at, level: 0.045 * open, decay: 0.6, room: 0.8, pan: -0.6 });
+  };
+
+  /** The second trumpet: the nearest note of the chord a third or more below the first. */
+  const below = (hz: number, chord: Bar["chord"]): number =>
+    Math.max(hz / 2, ...chord.notes.flatMap((n) => [n, n * 2, n * 4]).filter((n) => n < hz * 0.86));
+
+  const brassBand = ({ song, bar: { melody: line, chord, section }, beat, round, at, open, urgent }: Moment): void => {
+    const melody = line[beat];
+    const soft = section === "Soft";
+    if (melody) {
+      const seconds = (melody.steps - 0.25) * song.step;
+      if (soft) {
+        // One flugelhorn, close by, over a held chord.
+        strokes(melody, song, at).forEach((s) => brass(s.hz, s.at, s.seconds, { level: 0.075 * open, shine: 4, soft: 0.035, pan: -0.1, room: 0.4, echo: 0.2 }));
+      } else {
+        strokes(melody, song, at).forEach((s) => brass(s.hz, s.at, s.seconds, { level: 0.08 * open, shine: 8, pan: -0.25, room: 0.2 }));
+        brass(below(melody.hz, chord), at, seconds, { level: 0.05 * open, shine: 7, pan: 0.3, room: 0.2 });
+        if (section === "High") brass(melody.hz * 2, at, seconds, { level: 0.02 * open, shine: 5, pan: 0.05, room: 0.35 });
+      }
+    }
+    if (open < 0.12) return;
+    const play = song.pattern[beat];
+    if (soft) {
+      if (beat === 0) pad(chord.notes, at, 0.03 * open, song.meter * song.step * 1.1);
+      if (play === "1" || beat === 6) tuba(chord.bass, at, 0.2 * open, song.step * 2.4);
+      if (song.drums.low[beat] === "X") tapan(at, 0.17 * open);
+      if (beat % 2 === 0) hat(at, 0.02, 0.03);
+      return;
+    }
+    if (play === "1" || play === "5") tuba(play === "1" ? chord.bass : chord.fifth, at, 0.27 * open, song.step * 1.5);
+    // The off-beats: three small horns, a little apart.
+    if (play === "c") chord.notes.forEach((hz, i) => brass(hz, at + i * 0.004, song.step * 0.42, { level: 0.034 * open, shine: 6, pan: 0.45 - i * 0.4, room: 0.15 }));
+    const [deep, sharp] = [song.drums.low[beat], song.drums.high[beat]];
+    if (deep === "X") tapan(at, 0.34 * open);
+    if (deep === "X") kick(at, beat === 0 ? 0.36 : 0.22);
+    if (sharp === "X") snare(at, 0.12);
+    if (sharp !== "." || urgent) stick(at, 0.09 * open);
+    hat(at, beat % 2 === 1 ? 0.035 : 0.016, beat === 7 ? 0.09 : 0.03);
+    // A roll into the next eight bars.
+    if (round % 8 === 7 && beat >= 6) [0, 1, 2].forEach((i) => snare(at + (i * song.step) / 3, 0.05 + 0.02 * (beat - 6)));
+  };
+
+  /** One step of the music, `index` steps into the song. */
+  const step = (song: Song, index: number, at: number, { open, pressure }: Mood): void => {
+    const beat = index % song.meter;
+    const round = Math.floor(index / song.meter);
+    const bar = song.bars[round % song.bars.length];
+    if (bar === undefined) return;
+    const urgent = pressure === "Urgent";
+    const melody = bar.melody[beat];
+    tone.frequency.setTargetAtTime(mix(500, urgent ? 9000 : 16000, open * open), at, 0.1);
+    retime(song.step * 3, at);
+    // Brass carries further than strings: hold it back, so that all caverns are equally loud.
+    band.gain.setTargetAtTime(song.band === "Brass" ? 0.62 : 0.8, at, 0.02);
+    // The beeper hands over to the band, but never leaves entirely.
+    const old = mix(0.07, bar.section === "Soft" ? 0 : 0.009, smooth(0.15, 0.8, open));
+    if (melody && old > 0) beep(melody.hz, at, old, melody.steps * song.step * 0.7);
+    const now: Moment = { song, bar, beat, round, at, open, urgent };
+    switch (song.band) {
+      case "Oud":
+        oudBand(now);
+        return;
+      case "Brass":
+        brassBand(now);
+        return;
+      default:
+        assertNever(song.band);
+    }
   };
 
   // ── Cues ─────────────────────────────────────────────────────────────────
@@ -359,6 +464,16 @@ export const createKit = (ac: BaseAudioContext, out: AudioNode, volume: number) 
         return;
       case "Hopped":
         hiss(cues, { filter: "bandpass", hz: 1800, slide: 600, at, level: 0.3, attack: 0.02, decay: 0.2, pan });
+        return;
+      case "HornsBlew":
+        // Two great horns down in the rock, in the key of the tune. It is heard with the music off, too.
+        [[82.4, -0.5], [123.5, 0.5]].forEach(([hz = 0, side = 0]) =>
+          note(cues, { type: "sawtooth", hz: hz * 0.94, slide: hz, slideTime: 0.06, detune: [-9, 8], cutoff: [180, 900], at, level: 0.05, attack: 0.03, decay: 0.42, pan: side, room: 0.5 }));
+        return;
+      case "Blown":
+        note(cues, { type: "sawtooth", hz: 165, slide: 660, slideTime: 0.34, detune: [-12, 0, 11], cutoff: [500, 5200], bite: 2, at, level: 0.12, attack: 0.012, decay: 0.42, pan, room: 0.4 });
+        hiss(cues, { filter: "bandpass", hz: 500, slide: 3800, q: 0.9, at, level: 0.26, attack: 0.02, decay: 0.45, pan, room: 0.35 });
+        thud(at, 140, 0.35, 0.2, pan);
         return;
       case "Landed":
         thud(at, 130, 0.3, 0.13, pan);

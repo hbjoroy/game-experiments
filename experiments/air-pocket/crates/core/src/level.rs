@@ -14,6 +14,8 @@
 //! | `\|`  | gate: solid until a lever opens it for a while |
 //! | `o`  | lever: touch it to open every gate |
 //! | `!`  | dynamite: touch it to carry it, push against rubble to light it |
+//! | `U`  | horn: a floor that throws you up two terraces when it blows |
+//! | `w`  | molten metal: deadly |
 //! | `*`  | item to collect |
 //! | `X`  | exit lift, a 2×2 block (top-left `X` is its position) |
 //! | `P`  | player start: the tile of the player's *feet* (player is 1×2 tiles) |
@@ -22,8 +24,8 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use crate::model::{
-    COLS, Dir, Door, Guardian, Look, Motion, PLAYER_H, Patrol, Player, Point, ROWS, Space, TILE,
-    Tile, Way,
+    COLS, Crane, Dir, Door, Guardian, Look, Motion, PLAYER_H, Patrol, Player, Point, ROWS, Space,
+    TILE, Tile, Way,
 };
 
 /// Colour scheme hint for renderers.
@@ -32,6 +34,7 @@ pub enum Theme {
     Amber,
     Moss,
     Ember,
+    Brass,
 }
 
 /// The place a cavern takes after: a hint for its tune and its decoration.
@@ -40,6 +43,7 @@ pub enum Culture {
     Norwegian,
     Greek,
     Arabic,
+    Balkan,
 }
 
 /// Static description of a cavern, as written by a level designer.
@@ -52,6 +56,7 @@ pub struct LevelDef {
     /// Air supply in ticks.
     pub air: u32,
     pub map: [&'static str; ROWS as usize],
+    pub crane: Option<Crane>,
     pub guardians: &'static [Guardian],
 }
 
@@ -68,6 +73,7 @@ pub struct Level {
     pub levers: Vec<Point>,
     /// Where each stick of dynamite lies.
     pub dynamite: Vec<Point>,
+    pub crane: Option<Crane>,
     pub exit: Point,
     pub start: Player,
     pub guardians: Vec<Guardian>,
@@ -117,6 +123,8 @@ fn cell(ch: char) -> Option<Cell> {
         '^' => Cell::Tile(Tile::Hazard),
         '%' => Cell::Tile(Tile::Rubble),
         '|' => Cell::Tile(Tile::Gate(Door::Shut)),
+        'U' => Cell::Tile(Tile::Horn),
+        'w' => Cell::Tile(Tile::Molten),
         'o' => Cell::Lever,
         '!' => Cell::Dynamite,
         '*' => Cell::Item,
@@ -218,6 +226,7 @@ pub fn parse(def: &LevelDef) -> Result<Level, LevelError> {
         items,
         levers: spots(|c| matches!(c, Cell::Lever)),
         dynamite: spots(|c| matches!(c, Cell::Dynamite)),
+        crane: def.crane,
         exit,
         start: Player {
             pos: start,
@@ -257,6 +266,15 @@ pub const fn flyer(look: Look, col: i32, rows: (i32, i32), period: u8) -> Guardi
         at: rows.0 * TILE,
         way: Way::Forward,
         period,
+    }
+}
+
+/// A crane whose bucket holds the player level with row `row`, its left edge between two columns.
+pub const fn crane(row: i32, cols: (i32, i32)) -> Crane {
+    Crane {
+        y: row * TILE,
+        min: cols.0 * TILE,
+        max: cols.1 * TILE,
     }
 }
 

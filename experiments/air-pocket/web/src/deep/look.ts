@@ -1,6 +1,7 @@
 // Materials of the furnace: painted iron, worn steel and rock, lit by lava. All textures are drawn
 // here, so there is nothing to download.
 import * as T from "three";
+import type { Theme } from "../types";
 import { paint, random } from "./kit";
 
 export const COLOR = {
@@ -180,12 +181,21 @@ export const createLook = (renderer: T.WebGLRenderer) => {
     standard({ color: 0x000000, emissive: color, emissiveIntensity: power });
   const belt = beltMap();
   const glow = glowMap();
+  const rock = standard({ color: 0xffffff, vertexColors: true, roughness: 0.94, metalness: 0, flatShading: true });
+  const painted = standard({ color: COLOR.paint, map: steel, roughness: 0.5, metalness: 0.25, emissive: COLOR.paint, emissiveIntensity: 0.16 });
   return {
+    /** The colours of rock and paint in a cavern. */
+    dress: (theme: Theme): void => {
+      const brass = theme === "Brass";
+      if (brass) rock.color.setRGB(0.62, 0.85, 1.9);
+      else rock.color.setHex(0xffffff);
+      [painted.color, painted.emissive].forEach((c) => c.setHex(brass ? 0xc98a3a : COLOR.paint));
+    },
     environment: surroundings(renderer),
-    rock: standard({ color: 0xffffff, vertexColors: true, roughness: 0.94, metalness: 0, flatShading: true }),
+    rock,
     steel: metal(0x8d8a90),
     dark: metal(0x3c363a, 0.6, 0.7),
-    painted: standard({ color: COLOR.paint, map: steel, roughness: 0.5, metalness: 0.25, emissive: COLOR.paint, emissiveIntensity: 0.16 }),
+    painted,
     grate: standard({ map: grateMap(), alphaTest: 0.5, roughness: 0.42, metalness: 0.75, side: T.DoubleSide }),
     plate: standard({ color: 0xc4b0a8, map: plates(false), bumpMap: plates(true), bumpScale: 2.4, roughness: 0.55, metalness: 0.55 }),
     hazard: standard({ map: stripes("#f2b21c", "#1a1512"), roughness: 0.6, metalness: 0.2 }),
@@ -215,15 +225,21 @@ export type Look = ReturnType<typeof createLook>;
 
 // ── Lava ────────────────────────────────────────────────────────────────────
 
-/** Molten rock that flows along `v`. Brighter than white, so it glows. */
-export const lava = (speed: number, scale: T.Vector2Tuple, edges: "Soft" | "Full"): T.ShaderMaterial =>
+export type Molten = "Lava" | "Brass";
+/** Its skin, its body and its hottest streaks. Brighter than white, so it glows. */
+const HEAT: Readonly<Record<Molten, readonly [T.Vector3Tuple, T.Vector3Tuple, T.Vector3Tuple]>> = {
+  Lava: [[0.1, 0.012, 0.004], [1.5, 0.22, 0.02], [3.2, 1.35, 0.28]],
+  Brass: [[0.07, 0.03, 0.01], [1.25, 0.5, 0.06], [2.7, 1.7, 0.5]],
+};
+/** Molten rock or metal that flows along `v`. */
+export const lava = (speed: number, scale: T.Vector2Tuple, edges: "Soft" | "Full", metal: Molten = "Lava"): T.ShaderMaterial =>
   new T.ShaderMaterial({
-    uniforms: { time: { value: 0 }, speed: { value: speed }, scale: { value: new T.Vector2(...scale) }, soft: { value: edges === "Soft" ? 1 : 0 }, power: { value: 1 } },
+    uniforms: { heat: { value: HEAT[metal].map((c) => new T.Vector3(...c)) }, time: { value: 0 }, speed: { value: speed }, scale: { value: new T.Vector2(...scale) }, soft: { value: edges === "Soft" ? 1 : 0 }, power: { value: 1 } },
     transparent: edges === "Soft",
     side: T.DoubleSide,
     vertexShader: `varying vec2 v; void main() { v = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
     fragmentShader: `
-      uniform float time, speed, soft, power; uniform vec2 scale; varying vec2 v;
+      uniform float time, speed, soft, power; uniform vec2 scale; uniform vec3 heat[3]; varying vec2 v;
       float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       float noise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
         return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y); }
@@ -232,9 +248,9 @@ export const lava = (speed: number, scale: T.Vector2Tuple, edges: "Soft" | "Full
         vec2 p = v * scale; p.y += time * speed;
         float warp = fbm(p * 0.7 + vec2(time * 0.05, 0.0));
         float n = fbm(p + warp * 1.6);
-        float heat = smoothstep(0.32, 0.74, n);
-        vec3 c = mix(vec3(0.10, 0.012, 0.004), vec3(1.5, 0.22, 0.02), heat);
-        c = mix(c, vec3(3.2, 1.35, 0.28), smoothstep(0.74, 1.0, heat));
+        float t = smoothstep(0.32, 0.74, n);
+        vec3 c = mix(heat[0], heat[1], t);
+        c = mix(c, heat[2], smoothstep(0.74, 1.0, t));
         float side = min(v.x, 1.0 - v.x) + (noise(vec2(v.y * 9.0 + time * speed * 0.4, v.x * 3.0)) - 0.5) * 0.16;
         gl_FragColor = vec4(c * power, mix(1.0, smoothstep(0.02, 0.16, side), soft));
         #include <tonemapping_fragment>

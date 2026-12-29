@@ -4,13 +4,15 @@ import * as T from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import type { Scene } from "../types";
 import { COLS, ROWS, clamp, createBatch, loose, mix, noise3, random, rockGeometry, smooth, worldZ, type Batch } from "./kit";
-import { lava, type Look } from "./look";
+import { lava, type Look, type Molten } from "./look";
 
 const FLOOR = 1;
 const WALL = 2;
 const BELT_LEFT = 3;
 const BELT_RIGHT = 4;
 const SPIKES = 5;
+const HORN = 17;
+const MOLTEN = 18;
 
 /** Half the width of a catwalk, front to back. */
 export const HALF_DECK = 0.72;
@@ -132,6 +134,10 @@ export const isRock = (plan: Plan, col: number, row: number): boolean => {
   return joined(-1) || joined(1);
 };
 
+/** The ground: all of the bottom row that is not molten, as [from, to) in units. It goes on past the sides. */
+const grounds = (plan: Plan): readonly (readonly [number, number])[] =>
+  runs(plan, (code, _, row) => row === ROWS - 1 && code !== MOLTEN).map(({ from, to }) => [plan.left(from) - (from === 0 ? 12 : 0), plan.left(to) + (to === COLS ? 12 : 0)]);
+
 const rocks = (plan: Plan): T.BufferGeometry => {
   const [x0, x1] = [plan.left(0), plan.left(COLS)];
   const sides = [...Array(5).keys()].flatMap((k) => {
@@ -147,7 +153,7 @@ const rocks = (plan: Plan): T.BufferGeometry => {
       ...sides,
       ...roofs,
       // The ground, up to where the hillside or the lava takes over.
-      rockGeometry([x0 - 12, x1 + 12], [-1.5, 0], [-1.35, 1.35], 0.2),
+      ...grounds(plan).map((x) => rockGeometry(x, [-1.5, 0], [-1.35, 1.35], 0.2)),
       rockGeometry([x0 - 12, x1 + 12], [14, 22], [plan.back, plan.z(1) + 1.8], 0.5),
       ...stalactites(plan),
       hillside(plan),
@@ -254,13 +260,13 @@ const chamber = (b: Batch, look: Look, plan: Plan): void => {
 
 export type Cave = { readonly update: (tick: number, time: number, heat: number) => void };
 
-export const createCave = (parent: T.Object3D, look: Look, plan: Plan): Cave => {
+export const createCave = (parent: T.Object3D, look: Look, plan: Plan, metal: Molten): Cave => {
   const rock = new T.Mesh(rocks(plan), look.rock);
   rock.castShadow = rock.receiveShadow = true;
   parent.add(rock);
 
   const b = createBatch();
-  const floors = runs(plan, (code) => code === FLOOR);
+  const floors = runs(plan, (code, _, row) => code === FLOOR || (code === HORN && row < ROWS - 1));
   floors.forEach((run) => {
     deck(b, look, plan, run);
     railing(b, look, plan, run);
@@ -279,22 +285,33 @@ export const createCave = (parent: T.Object3D, look: Look, plan: Plan): Cave => 
   spikes(b, look, plan);
   fittings(b, look, plan);
   // Cart rails along the ground.
-  [-0.35, 0.35].forEach((z) => b.box(look.steel, -15, 15, 0, 0.045, z - 0.035, z + 0.035, 1));
-  for (let x = -14.8; x < 15; x += 0.8) b.box(look.wood, x, x + 0.26, -0.02, 0.02, -0.6, 0.6, 1);
+  grounds(plan).map(([from, to]) => [Math.max(-15, from), Math.min(15, to)] as const).forEach(([from, to]) => {
+    [-0.35, 0.35].forEach((z) => b.box(look.steel, from, to, 0, 0.045, z - 0.035, z + 0.035, 1));
+    for (let x = from + 0.2; x < to - 0.3; x += 0.8) b.box(look.wood, x, x + 0.26, -0.02, 0.02, -0.6, 0.6, 1);
+  });
   b.build(parent);
 
-  const pool = lava(0.22, [7, 6], "Full");
+  const pool = lava(0.22, [7, 6], "Full", metal);
   const lake = new T.Mesh(new T.PlaneGeometry(13, 1.4 - plan.back).rotateX(-Math.PI / 2), pool);
   lake.position.set(0, -0.62, (plan.back - 1.4) / 2);
-  const moat = new T.Mesh(new T.PlaneGeometry(COLS + 40, 26).rotateX(-Math.PI / 2), lava(0.08, [22, 11], "Full"));
+  const moat = new T.Mesh(new T.PlaneGeometry(COLS + 40, 26).rotateX(-Math.PI / 2), lava(0.08, [22, 11], "Full", metal));
   moat.position.set(0, -2.6, 14.2);
-  const fall = lava(0.9, [3.4, 4], "Soft");
+  const fall = lava(0.9, [3.4, 4], "Soft", metal);
   const falls = ([[0.4, 4.4, 17, 2.5], [-3.1, 1.2, 17, 2.9], [3.7, 1.5, 17, 2.7]] as const).map(([x, w, h, z]) => {
     const mesh = new T.Mesh(new T.PlaneGeometry(w, h), fall);
     mesh.position.set(x, h / 2 - 1, plan.back + z);
     return mesh;
   });
-  parent.add(lake, moat, ...falls);
+  // Where the ground is open, the lake comes up to the front and runs over the edge.
+  const pits = runs(plan, (code) => code === MOLTEN).flatMap(({ from, to }) => {
+    const [x, w] = [(plan.left(from) + plan.left(to)) / 2, to - from + 0.3];
+    const surface = new T.Mesh(new T.PlaneGeometry(w, 3.1).rotateX(-Math.PI / 2), pool);
+    surface.position.set(x, -0.3, -0.1);
+    const spill = new T.Mesh(new T.PlaneGeometry(w, 2.6), fall);
+    spill.position.set(x, -1.6, 1.44);
+    return [surface, spill];
+  });
+  parent.add(lake, moat, ...falls, ...pits);
   const flowing = [[pool, 0.5], [fall, 0.42], [moat.material, 0.3]] as const;
 
   return {

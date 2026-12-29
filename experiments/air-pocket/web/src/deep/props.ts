@@ -5,23 +5,14 @@ import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js
 import type { Point, Scene } from "../types";
 import { dynamite } from "./actors";
 import { HALF_DECK, runs, type Plan } from "./cave";
-import { clamp, ease, mix, noise3, random, worldX, worldY, worldZ } from "./kit";
+import { createCrane, createHorns } from "./foundry";
+import { add, clamp, ease, mix, noise3, random, solid, worldX, worldY, worldZ } from "./kit";
 import { COLOR, type Look } from "./look";
 import type { Sparks } from "./sparks";
 
-type Prop = { readonly update: (s: Scene, time: number, dt: number) => void };
-type Context = { readonly parent: T.Object3D; readonly look: Look; readonly plan: Plan; readonly sparks: Sparks };
+export type Prop = { readonly update: (s: Scene, time: number, dt: number) => void };
+export type Context = { readonly parent: T.Object3D; readonly look: Look; readonly plan: Plan; readonly sparks: Sparks };
 
-const add = <O extends T.Object3D>(parent: T.Object3D, o: O, x = 0, y = 0, z = 0): O => {
-  o.position.set(x, y, z);
-  parent.add(o);
-  return o;
-};
-const solid = (parent: T.Object3D, shape: T.BufferGeometry, material: T.Material, x = 0, y = 0, z = 0): T.Mesh => {
-  const m = add(parent, new T.Mesh(shape, material), x, y, z);
-  m.castShadow = m.receiveShadow = true;
-  return m;
-};
 /** Middle of the bottom of a tile. */
 const spot = (plan: Plan, { x, y }: Point): T.Vector3 => new T.Vector3(worldX(x) + 0.5, worldY(y + 8), plan.z(Math.floor(y / 8)));
 
@@ -311,7 +302,7 @@ const footprint = ({ parent, look }: Context): Prop => {
 
 export const createProps = (context: Context, s: Scene, leaving: () => boolean): Lift => {
   const cage = lift(context, s, leaving);
-  const all: readonly Prop[] = [crystals(context, s), levers(context, s), gates(context), rubble(context), charges(context, s), crumbling(context), footprint(context), cage];
+  const all: readonly Prop[] = [crystals(context, s), levers(context, s), gates(context), rubble(context), charges(context, s), crumbling(context), createHorns(context), createCrane(context, s), footprint(context), cage];
   return { rise: cage.rise, update: (now, time, dt) => all.forEach((p) => p.update(now, time, dt)) };
 };
 

@@ -7,10 +7,11 @@ use serde::Serialize;
 
 use crate::level::{Culture, Theme};
 use crate::model::{
-    CRUMBLE_LIFE, CRUMBLE_STAGES, Cavern, Charge, Controls, Dir, Door, Drift, FUSE_TICKS,
-    LATCH_TICKS, Latch, Look, Motion, Phase, Point, ROWS, Run, Space, State, Tile, Way,
+    BLOW_FROM, BLOW_UNTIL, Breath, Bucket, CRUMBLE_LIFE, CRUMBLE_STAGES, Cavern, Charge, Controls,
+    Crane, Dir, Door, Drift, FUSE_TICKS, LATCH_TICKS, Latch, Look, Motion, Phase, Point, ROWS, Run,
+    SWELL_FROM, Space, State, Tile, Way,
 };
-use crate::physics::{ground_under, guardian_depth, guardian_pos};
+use crate::physics::{Ground, ground_under, guardian_depth, guardian_pos};
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(tag = "kind")]
@@ -43,6 +44,8 @@ pub struct Scene {
     pub levers: Vec<Point>,
     pub latch: LatchView,
     pub charges: Vec<ChargeView>,
+    pub breath: BreathView,
+    pub crane: CraneView,
     pub air: u32,
     pub air_max: u32,
     pub score: u32,
@@ -80,6 +83,29 @@ pub enum ChargeView {
     Lit { x: i32, y: i32, fuse: f32 },
 }
 
+/// What the horns are doing; `done` goes from 0 to 1.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[serde(tag = "kind")]
+pub enum BreathView {
+    Rest,
+    Swell { done: f32 },
+    Blow { done: f32 },
+}
+
+/// The bucket's left edge and the top of its floor, how far it moved this tick, and its route.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind")]
+pub enum CraneView {
+    None,
+    Running {
+        x: i32,
+        y: i32,
+        dx: i32,
+        min: i32,
+        max: i32,
+    },
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub enum Pose {
     Stand,
@@ -109,7 +135,7 @@ pub struct GuardianView {
 
 /// Compact tile encoding for renderers:
 /// `0` empty, `1` floor, `2` wall, `3` conveyor ←, `4` conveyor →, `5` hazard,
-/// `6` rubble, `7` gate, shut, `16` gate, open,
+/// `6` rubble, `7` gate, shut, `16` gate, open, `17` horn, `18` molten metal,
 /// `8..=15` crumbling floor at wear stage `code - 8` (8 = intact).
 pub fn tile_code(tile: Tile) -> u8 {
     match tile {
@@ -122,6 +148,8 @@ pub fn tile_code(tile: Tile) -> u8 {
         Tile::Rubble => 6,
         Tile::Gate(Door::Shut) => 7,
         Tile::Gate(Door::Open) => 16,
+        Tile::Horn => 17,
+        Tile::Molten => 18,
         Tile::Crumble { wear } => 8 + wear * CRUMBLE_STAGES / CRUMBLE_LIFE,
     }
 }
@@ -140,19 +168,26 @@ pub fn view(state: &State) -> View {
     }
 }
 
-fn scene(state: &State, run: &Run) -> Scene {
-    let level = &state.levels[run.level];
-    let Cavern {
-        tiles,
-        items,
-        player,
-        guardians,
-        latch,
-        charges,
-        air,
-        tick,
-    } = &run.cavern;
-    let pose = match (player.motion, state.controls) {
+fn breath_view(tick: u32) -> BreathView {
+    match Breath::at(tick) {
+        Breath::Rest => BreathView::Rest,
+        Breath::Swell(t) => BreathView::Swell {
+            done: t as f32 / (BLOW_FROM - SWELL_FROM) as f32,
+        },
+        Breath::Blow(t) => BreathView::Blow {
+            done: t as f32 / (BLOW_UNTIL - BLOW_FROM) as f32,
+        },
+    }
+}
+
+fn crane_view(crane: Crane, tick: u32) -> CraneView {
+    let Bucket { x, y, dx } = crane.bucket(tick);
+    let Crane { min, max, .. } = crane;
+    CraneView::Running { x, y, dx, min, max }
+}
+
+fn pose(motion: Motion, controls: Controls) -> Pose {
+    match (motion, controls) {
         (
             Motion::Grounded,
             Controls {
@@ -168,7 +203,21 @@ fn scene(state: &State, run: &Run) -> Scene {
             },
         ) => Pose::Walk,
         (Motion::Jumping { .. } | Motion::Hopping { .. } | Motion::Falling { .. }, _) => Pose::Air,
-    };
+    }
+}
+
+fn scene(state: &State, run: &Run) -> Scene {
+    let level = &state.levels[run.level];
+    let Cavern {
+        tiles,
+        items,
+        player,
+        guardians,
+        latch,
+        charges,
+        air,
+        tick,
+    } = &run.cavern;
     Scene {
         level: run.level,
         level_count: state.levels.len(),
@@ -192,9 +241,9 @@ fn scene(state: &State, run: &Run) -> Scene {
             x: player.pos.x,
             y: player.pos.y,
             depth: player.depth,
-            ground: ground_under(tiles, player),
+            ground: ground_under(Ground::at(level, tiles, *tick), player),
             facing: player.facing,
-            pose,
+            pose: pose(player.motion, state.controls),
         },
         guardians: guardians
             .iter()
@@ -232,6 +281,10 @@ fn scene(state: &State, run: &Run) -> Scene {
                 },
             })
             .collect(),
+        breath: breath_view(*tick),
+        crane: level
+            .crane
+            .map_or(CraneView::None, |c| crane_view(c, *tick)),
         air: *air,
         air_max: level.air,
         score: run.score,

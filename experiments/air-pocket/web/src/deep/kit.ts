@@ -111,3 +111,16 @@ export const rockGeometry = (
   g.computeVertexNormals();
   return g;
 };
+
+/** Put something somewhere. */
+export const add = <O extends T.Object3D>(parent: T.Object3D, o: O, x = 0, y = 0, z = 0): O => {
+  o.position.set(x, y, z);
+  parent.add(o);
+  return o;
+};
+/** The same for a shape with a shadow. */
+export const solid = (parent: T.Object3D, shape: T.BufferGeometry, material: T.Material, x = 0, y = 0, z = 0): T.Mesh => {
+  const m = add(parent, new T.Mesh(shape, material), x, y, z);
+  m.castShadow = m.receiveShadow = true;
+  return m;
+};

@@ -51,6 +51,26 @@ pub const LATCH_TICKS: u32 = 6 * TICKS_PER_SECOND;
 pub const FUSE_TICKS: u32 = 150;
 /// Half the width of a blast: about four tiles to each side.
 pub const BLAST_REACH: i32 = 30;
+/// The horns and the crane keep time with a dance in 9/8: nine steps a bar, counted 2 + 2 + 2 + 3.
+pub const STEP_TICKS: u32 = 11;
+pub const BAR_STEPS: u32 = 9;
+pub const BAR_TICKS: u32 = BAR_STEPS * STEP_TICKS;
+/// Within a bar: when the horns start to draw breath, when they blow (on the long beat), and when
+/// that is over.
+pub const SWELL_FROM: u32 = 3 * STEP_TICKS;
+pub const BLOW_FROM: u32 = 6 * STEP_TICKS;
+pub const BLOW_UNTIL: u32 = 8 * STEP_TICKS;
+/// Being thrown up by a horn, like `JUMP_ARC`: just over two terraces.
+pub const HORN_ARC: [i32; 36] = [
+    -4, -4, -4, -4, -4, -4, -3, -3, -3, -3, -3, -2, -2, -2, -2, -1, -1, -1, -1, 0, 0, 0, //
+    1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 3, 3,
+];
+/// How fast a horn throws the player into the screen (px per tick).
+pub const HORN_DEPTH_SPEED: i32 = 4;
+/// The bucket of a crane is three tiles wide.
+pub const BUCKET_W: i32 = 3 * TILE;
+/// The crane crosses once in every bar, and waits at the end for the rest of it.
+pub const CROSSING_TICKS: u32 = 78;
 /// Air converted to score per tick when a cavern is completed (1 point per unit of air).
 pub const AIR_DRAIN_PER_TICK: u32 = 30;
 
@@ -167,6 +187,10 @@ pub enum Tile {
     Rubble,
     /// Solid while shut. All gates of a cavern share one latch.
     Gate(Door),
+    /// The mouth of a horn: a catwalk that throws you up when it blows.
+    Horn,
+    /// Molten metal: deadly, however far in.
+    Molten,
 }
 
 impl Tile {
@@ -177,7 +201,10 @@ impl Tile {
 
     /// Can be landed on from above, and jumped up through.
     pub const fn is_catwalk(self) -> bool {
-        matches!(self, Self::Floor | Self::Crumble { .. } | Self::Conveyor(_))
+        matches!(
+            self,
+            Self::Floor | Self::Crumble { .. } | Self::Conveyor(_) | Self::Horn
+        )
     }
 
     pub const fn is_standable(self) -> bool {
@@ -191,11 +218,29 @@ pub struct Point {
     pub y: i32,
 }
 
+/// What sent the player up.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Thrust {
+    Legs,
+    Horn,
+}
+
+impl Thrust {
+    /// Vertical movement per tick. No steering mid-air, either way.
+    pub const fn arc(self) -> &'static [i32] {
+        match self {
+            Self::Legs => &JUMP_ARC,
+            Self::Horn => &HORN_ARC,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Motion {
     Grounded,
-    /// Following `JUMP_ARC`; `frame` indexes it. `take_off_y` is where the jump started.
+    /// Following the arc of `thrust`; `frame` indexes it. `take_off_y` is where the jump started.
     Jumping {
+        thrust: Thrust,
         drift: Drift,
         frame: u8,
         take_off_y: i32,
@@ -265,6 +310,69 @@ pub struct Guardian {
     pub way: Way,
     /// Moves one pixel every `period` ticks (1 = fastest).
     pub period: u8,
+}
+
+/// What the horns of a cavern are doing. They all breathe together.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Breath {
+    Rest,
+    /// Drawing breath, for this many ticks so far.
+    Swell(u32),
+    /// Blowing, for this many ticks so far.
+    Blow(u32),
+}
+
+impl Breath {
+    pub const fn at(tick: u32) -> Self {
+        match tick % BAR_TICKS {
+            t @ SWELL_FROM..BLOW_FROM => Self::Swell(t - SWELL_FROM),
+            t @ BLOW_FROM..BLOW_UNTIL => Self::Blow(t - BLOW_FROM),
+            _ => Self::Rest,
+        }
+    }
+}
+
+/// A bucket under a rail, going back and forth for ever.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Crane {
+    /// Top of the bucket's floor.
+    pub y: i32,
+    /// Left edge of the bucket at either end of the route.
+    pub min: i32,
+    pub max: i32,
+}
+
+impl Crane {
+    /// Left edge of the bucket: a pure function of time, easing out of one end and into the other.
+    pub const fn x_at(self, tick: u32) -> i32 {
+        const T: i64 = CROSSING_TICKS as i64;
+        let within = (tick % BAR_TICKS) as i64;
+        let t = if within < T { within } else { T };
+        let gone = ((self.max - self.min) as i64 * t * t * (3 * T - 2 * t) / (T * T * T)) as i32;
+        if (tick / BAR_TICKS).is_multiple_of(2) {
+            self.min + gone
+        } else {
+            self.max - gone
+        }
+    }
+
+    pub const fn bucket(self, tick: u32) -> Bucket {
+        let x = self.x_at(tick);
+        Bucket {
+            x,
+            y: self.y,
+            dx: x - self.x_at(tick.saturating_sub(1)),
+        }
+    }
+}
+
+/// A crane's bucket at one moment: a catwalk that moves.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Bucket {
+    pub x: i32,
+    pub y: i32,
+    /// How far it has moved since the tick before.
+    pub dx: i32,
 }
 
 /// The timed lock on a cavern's gates.
@@ -381,6 +489,10 @@ pub enum Effect {
     },
     /// Left a catwalk by its front edge.
     Hopped,
+    /// The horns of the cavern blow, once in every bar.
+    HornsBlew,
+    /// One of them threw the player up.
+    Blown,
     /// Touched down safely after a jump or fall.
     Landed,
     ItemCollected {

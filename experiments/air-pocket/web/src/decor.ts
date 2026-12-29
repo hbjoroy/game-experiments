@@ -198,6 +198,41 @@ const lanterns = (c: Ctx, tick: number): void =>
     drawSprite(c, LANTERN, { b: "#8a5a1c", g: "#e0902c", r: "#a83a1c" }, px - 3, py);
   });
 
+// ── The Balkans: an old bridge at night ─────────────────────────────────────
+
+const bridge = (c: Ctx): void => {
+  rect(c, "#070b1c", 8, 24, W - 16, 96);
+  range(26).forEach((i) => rect(c, "#26304e", 10 + scatter(i) * 236, 26 + scatter(i + 40) * 40, 1, 1));
+  // Hills with a few houses under tiled roofs.
+  range(W - 16).forEach((i) => {
+    const y = 62 + Math.sin(i * 0.035) * 9 + Math.sin(i * 0.09 + 2) * 4;
+    rect(c, "#0d142a", 8 + i, y, 1, 120 - y);
+  });
+  [22, 38, 56, 196, 214, 232].forEach((x, i) => {
+    const y = 60 + (i % 3) * 5;
+    rect(c, "#1a2038", x - 5, y, 10, 9);
+    range(4).forEach((k) => rect(c, "#3a1c1a", x - 7 + k, y - k, 14 - 2 * k, 1));
+    rect(c, "#6a4a1c", x - 2, y + 3, 2, 3);
+  });
+  // One tall arch, and molten brass below it.
+  rect(c, "#3a2408", 8, 112, W - 16, 8);
+  range(161).forEach((i) => {
+    const x = i - 80;
+    const top = 44 + Math.abs(x) * 0.12;
+    const arch = Math.abs(x) < 54 ? 52 + (1 - Math.sqrt(1 - (x / 54) ** 2)) * 60 : 118;
+    rect(c, "#23243a", 128 + x, top, 1, arch - top);
+    rect(c, "#34344c", 128 + x, top, 1, 2);
+    if (Math.abs(x) < 54) rect(c, "#34344c", 128 + x, arch - 3, 1, 3);
+  });
+};
+
+const festoon = (c: Ctx, tick: number): void =>
+  range(27).forEach((i) => {
+    const t = i / 26;
+    const lit = (Math.floor(tick / 33) + i) % 3 === 0;
+    rect(c, lit ? "#a06a24" : "#4a3012", 14 + t * 226, 30 + Math.abs(Math.sin(t * Math.PI * 3)) * 9, 2, 2);
+  });
+
 // ── Borders ─────────────────────────────────────────────────────────────────
 
 /** Repeating borders, seven pixels high: the Selbu star of knitted mittens, the meander, and the
@@ -205,6 +240,7 @@ const lanterns = (c: Ctx, tick: number): void =>
 const BORDERS: Readonly<Record<Culture, Sprite>> = {
   Norwegian: ["..#...#.......", ".##...##...#..", "..##.##...#.#.", "....#....#...#", "..##.##...#.#.", ".##...##...#..", "..#...#......."],
   Greek: ["#######.", "#.....#.", "#.###.#.", "#.#...#.", "#.#####.", "#.......", "########"],
+  Balkan: ["#.....#.....", ".#...#.#...#", "..#.#...#.#.", "...#..#..#..", "..#.#...#.#.", ".#...#.#...#", "#.....#....."],
   Arabic: ["...#........", ".##.##......", ".#...#...#..", "#..#..#.#.#.", ".#...#...#..", ".##.##......", "...#........"],
 };
 
@@ -219,7 +255,7 @@ export const border = (c: Ctx, culture: Culture, x: number, y: number, width: nu
 
 // ── All together ────────────────────────────────────────────────────────────
 
-const still = (culture: Culture): ((c: Ctx) => void) => ({ Norwegian: fjord, Greek: temple, Arabic: arcade })[culture];
+const still = (culture: Culture): ((c: Ctx) => void) => ({ Norwegian: fjord, Greek: temple, Arabic: arcade, Balkan: bridge })[culture];
 const painted = new Map<Culture, HTMLCanvasElement>();
 
 /** The part that does not move is painted once and kept. */
@@ -246,6 +282,9 @@ export const drawDecor = (ctx: Ctx, culture: Culture, tick: number): void => {
       return;
     case "Arabic":
       lanterns(ctx, tick);
+      return;
+    case "Balkan":
+      festoon(ctx, tick);
       return;
     default:
       assertNever(culture);

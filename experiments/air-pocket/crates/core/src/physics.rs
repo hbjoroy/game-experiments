@@ -3,11 +3,53 @@
 use std::cmp::Ordering;
 use std::ops::ControlFlow;
 
+use crate::level::Level;
 use crate::model::{
-    Button, COLS, CRUMBLE_LIFE, Controls, DEPTH_REACH, DEPTH_SPEED, Dir, Drift, FALL_SPEED,
-    FATAL_DROP, Guardian, HOP_ARC, JUMP_ARC, JUMP_FALL_CREDIT, Motion, PLAYER_H, PLAYER_W, Patrol,
-    Player, Point, ROWS, Space, TILE, Tile, Way,
+    BUCKET_W, Breath, Bucket, Button, COLS, CRUMBLE_LIFE, Controls, DEPTH_REACH, DEPTH_SPEED, Dir,
+    Drift, FALL_SPEED, FATAL_DROP, Guardian, HOP_ARC, HORN_DEPTH_SPEED, JUMP_FALL_CREDIT, Motion,
+    PLAYER_H, PLAYER_W, Patrol, Player, Point, ROWS, Space, TILE, Thrust, Tile, Way,
 };
+
+// ── What there is to stand on ───────────────────────────────────────────────
+
+/// The cavern at one moment, as far as moving about is concerned.
+#[derive(Debug, Clone, Copy)]
+pub struct Ground<'a> {
+    pub tiles: &'a [Tile],
+    pub bucket: Option<Bucket>,
+    pub breath: Breath,
+}
+
+impl<'a> Ground<'a> {
+    /// Only what is on the map.
+    #[cfg(test)]
+    pub const fn still(tiles: &'a [Tile]) -> Self {
+        Self {
+            tiles,
+            bucket: None,
+            breath: Breath::Rest,
+        }
+    }
+
+    pub fn at(level: &Level, tiles: &'a [Tile], tick: u32) -> Self {
+        Self {
+            tiles,
+            bucket: level.crane.map(|crane| crane.bucket(tick)),
+            breath: Breath::at(tick),
+        }
+    }
+}
+
+impl Bucket {
+    const fn is_below(self, x: i32) -> bool {
+        x < self.x + BUCKET_W && self.x < x + PLAYER_W
+    }
+
+    /// Whether a player at `pos` stands in it.
+    const fn holds(self, pos: Point) -> bool {
+        pos.y + PLAYER_H == self.y && self.is_below(pos.x)
+    }
+}
 
 // ── Tile queries ────────────────────────────────────────────────────────────
 
@@ -45,8 +87,12 @@ fn under_feet(tiles: &[Tile], pos: Point) -> impl Iterator<Item = (i32, i32, Til
     })
 }
 
-pub fn is_supported(tiles: &[Tile], pos: Point) -> bool {
+fn on_tiles(tiles: &[Tile], pos: Point) -> bool {
     under_feet(tiles, pos).any(|(_, _, t)| t.is_standable())
+}
+
+pub fn is_supported(ground: Ground, pos: Point) -> bool {
+    on_tiles(ground.tiles, pos) || ground.bucket.is_some_and(|b| b.holds(pos))
 }
 
 fn hits_wall(tiles: &[Tile], pos: Point) -> bool {
@@ -55,7 +101,7 @@ fn hits_wall(tiles: &[Tile], pos: Point) -> bool {
 
 /// Standing on nothing but catwalk, so there is a front edge to hop off.
 fn on_catwalk(tiles: &[Tile], pos: Point) -> bool {
-    is_supported(tiles, pos) && under_feet(tiles, pos).all(|(_, _, t)| !t.is_solid())
+    on_tiles(tiles, pos) && under_feet(tiles, pos).all(|(_, _, t)| !t.is_solid())
 }
 
 /// The first row at or below map row `from` that would hold a player at `x`.
@@ -69,20 +115,24 @@ const fn feet_row(y: i32) -> i32 {
 }
 
 /// The top of what the player stands on or is above: where the shadow falls.
-pub fn ground_under(tiles: &[Tile], player: &Player) -> i32 {
+pub fn ground_under(ground: Ground, player: &Player) -> i32 {
     let from = match player.motion {
         Motion::Hopping { from_y, .. } => feet_row(from_y) + 1,
         Motion::Grounded | Motion::Jumping { .. } | Motion::Falling { .. } => {
             feet_row(player.pos.y)
         }
     };
-    floor_below(tiles, player.pos.x, from).unwrap_or(ROWS - 1) * TILE
+    let floor = floor_below(ground.tiles, player.pos.x, from).unwrap_or(ROWS - 1) * TILE;
+    ground
+        .bucket
+        .filter(|b| b.is_below(player.pos.x) && b.y >= from * TILE)
+        .map_or(floor, |b| floor.min(b.y))
 }
 
 /// Move in or out of the screen towards the catwalk the player is over. A jump stays in front of a
 /// higher catwalk until the feet are above it, and does not lean out over a gap on the way.
-pub fn settle_depth(space: Space, tiles: &[Tile], player: Player) -> Player {
-    let ground = ground_under(tiles, &player);
+pub fn settle_depth(space: Space, ground: Ground, player: Player) -> Player {
+    let ground = ground_under(ground, &player);
     let target = match player.motion {
         Motion::Jumping { take_off_y, .. } if ground > take_off_y + PLAYER_H => player.depth,
         Motion::Grounded
@@ -90,8 +140,18 @@ pub fn settle_depth(space: Space, tiles: &[Tile], player: Player) -> Player {
         | Motion::Hopping { .. }
         | Motion::Falling { .. } => space.depth_of_row(ground / TILE),
     };
+    let speed = match player.motion {
+        Motion::Jumping {
+            thrust: Thrust::Horn,
+            ..
+        } => HORN_DEPTH_SPEED,
+        Motion::Grounded
+        | Motion::Jumping { .. }
+        | Motion::Hopping { .. }
+        | Motion::Falling { .. } => DEPTH_SPEED,
+    };
     Player {
-        depth: player.depth + (target - player.depth).clamp(-DEPTH_SPEED, DEPTH_SPEED),
+        depth: player.depth + (target - player.depth).clamp(-speed, speed),
         ..player
     }
 }
@@ -109,8 +169,38 @@ fn conveyor_under(tiles: &[Tile], pos: Point) -> Option<Dir> {
         | Tile::Crumble { .. }
         | Tile::Hazard
         | Tile::Rubble
-        | Tile::Gate(_) => None,
+        | Tile::Gate(_)
+        | Tile::Horn
+        | Tile::Molten => None,
     })
+}
+
+/// Standing with the middle of the feet over a horn that blows.
+fn is_blown(ground: Ground, pos: Point) -> bool {
+    let feet = pos.y + PLAYER_H;
+    matches!(ground.breath, Breath::Blow(_))
+        && feet % TILE == 0
+        && tile_at(ground.tiles, (pos.x + PLAYER_W / 2) / TILE, feet / TILE) == Tile::Horn
+}
+
+/// Standing in the bucket as it was a tick ago takes the player along. Someone with one foot on a
+/// catwalk stays there until most of them is over the bucket.
+fn carried(ground: Ground, player: Player) -> Player {
+    ground
+        .bucket
+        .filter(|b| {
+            let before = Bucket {
+                x: b.x - b.dx,
+                ..*b
+            };
+            let middle = player.pos.x + PLAYER_W / 2 - before.x;
+            before.holds(player.pos)
+                && ((0..BUCKET_W).contains(&middle) || !on_tiles(ground.tiles, player.pos))
+        })
+        .map_or(player, |b| Player {
+            pos: slide(ground.tiles, player.pos, b.dx),
+            ..player
+        })
 }
 
 // ── Boxes ───────────────────────────────────────────────────────────────────
@@ -154,8 +244,10 @@ pub const fn player_rect(p: &Player) -> Rect {
 
 pub fn touches_hazard(space: Space, tiles: &[Tile], p: &Player) -> bool {
     let r = player_rect(p).inset(1);
-    cells(r.x, r.y, r.w, r.h).any(|(c, row)| {
-        tile_at(tiles, c, row) == Tile::Hazard && within_reach(space.depth_of_row(row), p.depth)
+    cells(r.x, r.y, r.w, r.h).any(|(c, row)| match tile_at(tiles, c, row) {
+        Tile::Hazard => within_reach(space.depth_of_row(row), p.depth),
+        Tile::Molten => true,
+        _ => false,
     })
 }
 
@@ -167,6 +259,8 @@ pub enum Outcome {
     Moved,
     Jumped,
     Hopped,
+    /// Thrown up by a horn.
+    Blown,
     FatalFall,
 }
 
@@ -177,8 +271,8 @@ enum Descent {
 }
 
 /// Move down up to `dy` pixels, stopping on the first standable surface.
-fn descend(tiles: &[Tile], x: i32, y: i32, dy: i32) -> Descent {
-    let support = |y| is_supported(tiles, Point { x, y });
+fn descend(ground: Ground, x: i32, y: i32, dy: i32) -> Descent {
+    let support = |y| is_supported(ground, Point { x, y });
     match (0..dy).try_fold(y, |y, _| {
         if support(y) {
             ControlFlow::Break(y)
@@ -243,20 +337,39 @@ fn facing(current: Dir, drift: Drift) -> Dir {
 }
 
 /// Advance the player by one tick.
-pub fn step_player(tiles: &[Tile], player: Player, controls: Controls) -> (Player, Outcome) {
+pub fn step_player(ground: Ground, player: Player, controls: Controls) -> (Player, Outcome) {
     match player.motion {
-        Motion::Grounded => step_grounded(tiles, player, controls),
+        Motion::Grounded => step_grounded(ground, carried(ground, player), controls),
         Motion::Jumping {
+            thrust,
             drift,
             frame,
             take_off_y,
-        } => step_jump(tiles, player, drift, frame, take_off_y),
-        Motion::Hopping { frame, from_y } => step_hop(tiles, player, frame, from_y),
-        Motion::Falling { from_y } => step_fall(tiles, player, from_y),
+        } => step_jump(ground, player, (thrust, drift), frame, take_off_y),
+        Motion::Hopping { frame, from_y } => step_hop(ground, player, frame, from_y),
+        Motion::Falling { from_y } => step_fall(ground, player, from_y),
     }
 }
 
-fn step_grounded(tiles: &[Tile], player: Player, controls: Controls) -> (Player, Outcome) {
+/// Leave the ground upwards, moving at once.
+fn take_off(ground: Ground, player: Player, thrust: Thrust, drift: Drift) -> (Player, Outcome) {
+    let (next, outcome) = step_jump(ground, player, (thrust, drift), 0, player.pos.y);
+    let started = match thrust {
+        Thrust::Legs => Outcome::Jumped,
+        Thrust::Horn => Outcome::Blown,
+    };
+    (
+        next,
+        if outcome == Outcome::Moved {
+            started
+        } else {
+            outcome
+        },
+    )
+}
+
+fn step_grounded(ground: Ground, player: Player, controls: Controls) -> (Player, Outcome) {
+    let tiles = ground.tiles;
     let belt = conveyor_under(tiles, player.pos);
     // On a belt you are carried; pushing against it only holds you in place.
     let walk = match belt {
@@ -266,10 +379,14 @@ fn step_grounded(tiles: &[Tile], player: Player, controls: Controls) -> (Player,
     };
     let facing = facing(player.facing, controls.drift);
 
+    if is_blown(ground, player.pos) {
+        let player = Player { facing, ..player };
+        return take_off(ground, player, Thrust::Horn, controls.drift);
+    }
     match (controls.jump, controls.hop) {
         (Button::Released, Button::Held) if on_catwalk(tiles, player.pos) => {
             let from_y = player.pos.y;
-            let (next, _) = step_hop(tiles, Player { facing, ..player }, 0, from_y);
+            let (next, _) = step_hop(ground, Player { facing, ..player }, 0, from_y);
             (next, Outcome::Hopped)
         }
         (Button::Held, _) => {
@@ -277,28 +394,11 @@ fn step_grounded(tiles: &[Tile], player: Player, controls: Controls) -> (Player,
                 (Drift::Still, Some(dir)) => Drift::from_dir(dir),
                 (drift, _) => drift,
             };
-            let jumping = Player {
-                facing,
-                motion: Motion::Jumping {
-                    drift,
-                    frame: 0,
-                    take_off_y: player.pos.y,
-                },
-                ..player
-            };
-            let (next, outcome) = step_player(tiles, jumping, Controls::default());
-            (
-                next,
-                if outcome == Outcome::Moved {
-                    Outcome::Jumped
-                } else {
-                    outcome
-                },
-            )
+            take_off(ground, Player { facing, ..player }, Thrust::Legs, drift)
         }
         (Button::Released, _) => {
             let pos = slide(tiles, player.pos, walk.dx());
-            let motion = if is_supported(tiles, pos) {
+            let motion = if is_supported(ground, pos) {
                 Motion::Grounded
             } else {
                 Motion::Falling { from_y: pos.y }
@@ -317,15 +417,15 @@ fn step_grounded(tiles: &[Tile], player: Player, controls: Controls) -> (Player,
 }
 
 fn step_jump(
-    tiles: &[Tile],
+    ground: Ground,
     player: Player,
-    drift: Drift,
+    (thrust, drift): (Thrust, Drift),
     frame: u8,
     take_off_y: i32,
 ) -> (Player, Outcome) {
-    let Some(&dy) = JUMP_ARC.get(usize::from(frame)) else {
+    let Some(&dy) = thrust.arc().get(usize::from(frame)) else {
         return step_fall(
-            tiles,
+            ground,
             Player {
                 motion: Motion::Falling {
                     from_y: take_off_y - JUMP_FALL_CREDIT,
@@ -335,23 +435,20 @@ fn step_jump(
             take_off_y - JUMP_FALL_CREDIT,
         );
     };
-    let pos = slide(tiles, player.pos, drift.dx());
+    let pos = slide(ground.tiles, player.pos, drift.dx());
     let next_frame = Motion::Jumping {
+        thrust,
         drift,
         frame: frame + 1,
         take_off_y,
     };
 
     match dy.cmp(&0) {
-        Ordering::Less => match ascend(tiles, pos.x, pos.y, -dy) {
+        Ordering::Less => match ascend(ground.tiles, pos.x, pos.y, -dy) {
             (y, Bump::Clear) => (
                 Player {
                     pos: Point { y, ..pos },
-                    motion: Motion::Jumping {
-                        drift,
-                        frame: frame + 1,
-                        take_off_y,
-                    },
+                    motion: next_frame,
                     ..player
                 },
                 Outcome::Moved,
@@ -373,7 +470,7 @@ fn step_jump(
             },
             Outcome::Moved,
         ),
-        Ordering::Greater => match descend(tiles, pos.x, pos.y, dy) {
+        Ordering::Greater => match descend(ground, pos.x, pos.y, dy) {
             Descent::Landed(y) => land(Player { pos, ..player }, y, take_off_y - JUMP_FALL_CREDIT),
             Descent::Airborne(y) => (
                 Player {
@@ -388,9 +485,9 @@ fn step_jump(
 }
 
 /// Straight up and over the front edge. The catwalk left behind does not catch the player again.
-fn step_hop(tiles: &[Tile], player: Player, frame: u8, from_y: i32) -> (Player, Outcome) {
+fn step_hop(ground: Ground, player: Player, frame: u8, from_y: i32) -> (Player, Outcome) {
     let Some(&dy) = HOP_ARC.get(usize::from(frame)) else {
-        return step_fall(tiles, player, from_y);
+        return step_fall(ground, player, from_y);
     };
     let Point { x, y } = player.pos;
     let airborne = |y| {
@@ -407,20 +504,20 @@ fn step_hop(tiles: &[Tile], player: Player, frame: u8, from_y: i32) -> (Player, 
         )
     };
     if dy <= 0 {
-        airborne(ascend(tiles, x, y, -dy).0)
+        airborne(ascend(ground.tiles, x, y, -dy).0)
     } else if y + dy <= from_y {
         airborne(y + dy)
     } else {
         let start = y.max(from_y + 1);
-        match descend(tiles, x, start, y + dy - start) {
+        match descend(ground, x, start, y + dy - start) {
             Descent::Landed(y) => land(player, y, from_y),
             Descent::Airborne(y) => airborne(y),
         }
     }
 }
 
-fn step_fall(tiles: &[Tile], player: Player, from_y: i32) -> (Player, Outcome) {
-    match descend(tiles, player.pos.x, player.pos.y, FALL_SPEED) {
+fn step_fall(ground: Ground, player: Player, from_y: i32) -> (Player, Outcome) {
+    match descend(ground, player.pos.x, player.pos.y, FALL_SPEED) {
         Descent::Landed(y) => land(player, y, from_y),
         Descent::Airborne(y) => (
             Player {

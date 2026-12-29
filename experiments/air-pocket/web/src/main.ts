@@ -178,7 +178,7 @@ const main = async (): Promise<void> => {
     news = [...news, ...effects];
   };
 
-  // The shared leaderboard. A run that starts in a later cavern (keys 2 and 3) is practice.
+  // The shared leaderboard. A run that starts in a later cavern (keys 2 to 4) is practice.
   let games: Games | undefined;
   let shown: View["kind"] = "Title";
   let run: "Ranked" | "Practice" = "Practice";
@@ -248,7 +248,7 @@ const main = async (): Promise<void> => {
         ? { kind: "Modern", open: deep?.unfolded() ?? 1, pressure: scene.air < scene.airMax * 0.2 ? "Urgent" : "Calm", pan: (scene.player.x / 128 - 1) * 0.5 }
         : { kind: "Beeper" },
     );
-    if (scene) sound.setPlace(scene.culture, 1 - scene.air / scene.airMax);
+    if (scene) sound.setPlace(scene.culture, 1 - scene.air / scene.airMax, scene.tick);
     news.forEach((effect) => {
       sound.play(effect);
       if (scene) deep?.react(effect, scene, now);

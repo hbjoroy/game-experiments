@@ -1,8 +1,8 @@
 # Air Pocket
 
 > A single-screen platformer in the spirit of *Manic Miner* (1983): grab every crystal in the
-> cavern, then reach the lift before your air runs out. Three caverns, original art and levels.
-> The third one starts as pixels and unfolds into 3D.
+> cavern, then reach the lift before your air runs out. Four caverns, original art and levels.
+> The third one starts as pixels and unfolds into 3D; in the fourth the camera turns as you climb.
 
 **Status:** prototype · **Targets:** web (Rust → wasm, Canvas 2D and three.js), native (macroquad)
 
@@ -26,7 +26,7 @@ a minute or two.
 
 Controls: **←/→** or **A/D** move · **Space/↑/W** jump · **↓/S** hop off the front of a catwalk (3D caverns) ·
 **Space/Enter** start ·
-**1–3** on the title screen start a practice game at that cavern · **M** sound on/off ·
+**1–4** on the title screen start a practice game at that cavern · **M** sound on/off ·
 **N** music normal/low/off · **F** fullscreen · **T** on-screen touch controls.
 A faint bar in the top-right corner (it brightens on hover) holds the same switches: TOUCH, FULLSCREEN,
 SOUND and MUSIC. With TOUCH on, a mouse can also press the on-screen buttons.
@@ -56,7 +56,7 @@ MUSIC buttons replace M/N; TOUCH turns the buttons off again. That choice and th
 | Clearing | leftover air is counted into the score, 1 point per unit | 1 point per air unit |
 | Death | cavern resets (crystals, air, crumbled floors); score kept | same |
 | Lives | 3; extra life every 10,000 points | extra life every 10,000 |
-| After cavern 3 | victory screen, then another lap with score and lives kept | game loops |
+| After cavern 4 | victory screen, then another lap with score and lives kept | game loops |
 
 ### Furnace Deep: into the screen
 
@@ -72,26 +72,39 @@ The rules stay side-on: left, right and jump work as before, and the picture sho
 
 No new buttons are needed to finish: the hop is a shortcut, and levers, gates and dynamite work by touch.
 
+### Brass Foundry: in time with the band
+
+| Mechanic | How it works |
+|----------|--------------|
+| Horns | every horn blows on the long beat of the tune (9/8: 2+2+2+**3**), once per bar of 1.65 s. Whoever stands on one is thrown up two levels, 51 px. The direction held at that moment is the direction of the throw. For half a second before, the horn swells and glows, so it also works with the sound off |
+| Crane | a bucket that goes back and forth over the molten brass on a fixed route, with a stop at each end. It carries you like a conveyor and can be jumped onto from both ledges |
+| Molten brass | deadly, at any depth: it fills the ground between the terraces |
+| Gate | one, on the top level, open for six seconds. From the lever by horn it takes half of that, whenever in the bar you let go |
+
+The horns are the only way to the top level (three crystals, the gate and the lift). They never hurt by themselves, but they
+do throw you into a moth if one happens to be there.
+
 ## Structure
 
 - `crates/core` — pure rules, no platform deps
   - `model.rs` — types and tuning constants (`Phase`, `Run`, `Cavern`, `Player`, `Motion`, `Tile`, `Event`, `Effect`)
   - `level.rs` — text-map format and parser (`LevelError` for bad maps)
-  - `levels.rs` — the three caverns
-  - `physics.rs` — movement, landing, conveyors, crumbling, guardians, collisions, depth
+  - `levels.rs` — the four caverns
+  - `physics.rs` — movement, landing, conveyors, crumbling, guardians, collisions, depth,
+    horns, the crane
   - `devices.rs` — levers, gates, dynamite, rubble
   - `rules.rs` — the phase state machine: `update(State, Event) -> (State, Vec<Effect>)`
   - `view.rs` — serialisable `View` for renderers (tile codes, sprites, HUD values)
   - `tests.rs` — behaviour tests, property tests, a reachability search over every level, and an
-    automatic player that finishes Furnace Deep under the full rules
+    automatic player that finishes both 3D caverns under the full rules
 - `crates/web` — wasm-bindgen `Game` handle (`input`, `confirm`, `warp`, `advance`, `view`)
 - `crates/native` — macroquad shell drawing the same `View` with simple shapes
 - `web/` — Vite + strict TypeScript: Canvas 2D renderer at 256×192, pixel sprites, 3×5 bitmap font,
   WebAudio beeper effects, keyboard + touch input, hi-score in `localStorage`
   - `src/deep/` — the 3D caverns, a separate download: `stage.ts` (camera, light, the unfolding, glow),
     `cave.ts` (rock and ironwork built from the tile map), `props.ts` (crystals, levers, gates, dynamite,
-    lift), `actors.ts` (miner, guardians), `sparks.ts`, `look.ts` (materials, lava), `hud.ts`,
-    `guide.ts` (where to go with the dynamite), `decor.ts` (lanterns, arches, tiles)
+    lift), `foundry.ts` (horns, crane), `actors.ts` (miner, guardians), `sparks.ts`, `look.ts` (materials, lava), `hud.ts`,
+    `guide.ts` (where to go with the dynamite, where to stand for a horn), `decor.ts` (lanterns, arches, tiles, bridge, rugs)
   - `src/tune.ts` — the tunes and their chords; `src/audio.ts` plays them on the beeper, `src/deep/sound.ts` with a band
   - `src/decor.ts` — the pictures behind the pixel caverns, and the borders
 
@@ -104,6 +117,7 @@ Every cavern takes after a place (`Culture` in `level.rs`), which decides its tu
 | Lantern Gallery | Norway | "Gruvemarsj" (mine march): a horn signal, a broad march, and a fiddle tune with a raised fourth over a drone | a fjord with northern lights and a stave church, Selbu stars |
 | Belt Junction | Greece | "Sti stoa" (in the gallery): a sirtaki for bouzouki that starts slow and gets faster as the air runs out | a colonnade over a moonlit bay, olive twigs, amphorae, a meander |
 | Furnace Deep | the Arab world | "Fanous" (the lantern): mode hijaz, rhythm maqsum, for oud, darbuka and strings in the modern band | brass lanterns, horseshoe arches, star tiles |
+| Brass Foundry | the Balkans | "Truba" (the trumpet): a brass band dance in 9/8, mode hijaz, for two trumpets, small horns, tuba and a big drum | an old stone bridge, a wall of giant horns, woven rugs over the railings, strings of lamps |
 
 A tune is text in `src/tune.ts`: eight-bar parts, one line per bar (`"D: D4 _ F#4 A4 _ F#4"`), and the order they are
 played in. A bar of the wrong length or an unknown note stops the game from starting, so the smoke test finds it.
@@ -118,8 +132,8 @@ the scenery from the same map (`?quality=high` keeps the glow on slow machines, 
 so crystals can be collected in any order), or if the lift is unreachable. It lists every problem at
 once. It ignores guardians and treats crumbling floors as permanent, so timing still needs a play test.
 Other tests check that every gate can be reached from a lever in half the time it stays open, and that every
-rubble wall can be blasted. To print the keys the automatic player pressed in Furnace Deep:
-`cargo test -p air_pocket_core furnace -- --nocapture`.
+rubble wall can be blasted. To print the keys the automatic player pressed in caverns 3 and 4:
+`cargo test -p air_pocket_core played -- --nocapture`.
 To see what is reachable:
 `cargo test -p air_pocket_core reach_map -- --ignored --nocapture`.
 
@@ -220,11 +234,23 @@ To see what is reachable:
   kalamatianos to a sirtaki. Both are original: the famous examples are still under copyright, so only the genre
   is borrowed. The sirtaki's quickening follows the air supply, so it doubles as a warning.
 
+- 2026-12-29 — **Cavern 4, Brass Foundry**: goes one step further into 3D (the camera swings up to 34° to the side as
+  you climb, not with `prefers-reduced-motion`) with the same controls: left on the screen stays left.
+- 2026-12-29 — **The tune follows the cavern, not the other way round**: horns and crane are pure functions of the
+  cavern's tick (`Breath::at`, `Crane::x_at`), and the tune is placed on the same clock (`Clocked` in `tune.ts`),
+  so the beat you hear is the blow you get, also after a pause or a new try, and the rules need no audio.
+- 2026-12-29 — **Horns are not a rhythm test**: it is enough to stand on one and wait, at most a bar, and they swell for
+  half a second first. They are the only way to the top, so tests prove that every crystal can be fetched and brought
+  back with them, and that the gate is made in half its time by horn and not at all without.
+- 2026-12-29 — **Half steps**: ledges four rows above the next one down. You can walk off or drop from them safely, but
+  not jump back up: that makes the horns worth using without making them a trap.
+- 2026-12-29 — **Hints come from the first time you need them**: "Stand here" over the nearest horn until one has
+  thrown you, then how to steer. Lessons are remembered by what they say, so each cavern can have its own.
+
 ## Ideas / next steps
 
-- Places for later caverns: the Balkans (brass band, 9/8), Russia (balalaikas, a choir), Germany (Ruhr mine, machines).
-- Caverns 4 and 5: see the terraces from an angle that turns as you climb; catwalks that run into the screen;
-  a lift or crane to ride; several charges with chain reactions; gates on different timers.
+- Cavern 5: Russia (balalaikas, a choir) or Germany (Ruhr mine, machines); catwalks that run into the screen;
+  several charges with chain reactions; gates on different timers.
 
 - Sound and decoration in the native shell (`macroquad::audio`).
 - More tile types: keys that move, a light-beam that drains air.
