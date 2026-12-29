@@ -8,7 +8,9 @@ import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPa
 import type { Effect, Point, Scene } from "../types";
 import { createGuardians, createMiner } from "./actors";
 import { createCave, planOf, type Plan } from "./cave";
-import { createHud, type HudContext } from "./hud";
+import { createDecor } from "./decor";
+import { guideFor, type Guide } from "./guide";
+import { createHud, type HudContext, type Marker } from "./hud";
 import { clamp, ease, mix, smooth, worldX, worldY, worldZ } from "./kit";
 import { COLOR, createLook } from "./look";
 import { createProps, itemSpot, jitter } from "./props";
@@ -87,6 +89,8 @@ export const createStage = (container: HTMLElement, untouched: (level: number) =
   let resolution = 1;
   let slow = 0;
   let known: readonly Point[] = [];
+  /** "Fetch the dynamite" stays up for a while after walking away from the rubble. */
+  let fetch: { readonly guide: Guide; readonly until: number } | undefined;
   // `?quality=high` keeps everything on however slow it gets, for screenshots.
   const pinned = new URLSearchParams(location.search).get("quality") === "high";
 
@@ -102,6 +106,7 @@ export const createStage = (container: HTMLElement, untouched: (level: number) =
     const sparks = createSparks(root);
     const embers = createEmbers(root, plan.back);
     const cave = createCave(root, look, plan);
+    const decor = createDecor(root, look, plan, s.culture);
     const props = createProps({ parent: root, look, plan, sparks }, s, () => moment === "Completing" || moment === "Victory");
     const guardians = createGuardians(root, look, s);
     const miner = createMiner(root, look);
@@ -115,6 +120,7 @@ export const createStage = (container: HTMLElement, untouched: (level: number) =
         const heat = 0.85 + Math.sin(time * 1.7) * 0.08 + Math.sin(time * 4.3) * 0.04;
         cave.update(now.tick, time, heat * mix(0.35, 1, unfolded));
         embers.update(time, size.unit * renderer.getPixelRatio(), unfolded);
+        decor.update(time);
         props.update(now, time, dt);
         guardians.update(now, time, dt);
         miner.update(now, doing === "Dying" ? "Dying" : doing === "Playing" ? "Working" : "Leaving", dt, time);
@@ -197,11 +203,27 @@ export const createStage = (container: HTMLElement, untouched: (level: number) =
     bloom.strength = 0.34 * open;
   };
 
+  const guideNow = (s: Scene): Guide | undefined => {
+    const guide = guideFor(s);
+    if (guide?.kind === "Fetch") fetch = { guide, until: clock + 6 };
+    const wanted = s.charges.some((c) => c.kind === "Stowed") && fetch !== undefined && clock < fetch.until;
+    return guide ?? (wanted ? fetch?.guide : undefined);
+  };
+  /** Where a guide is on the page, once the camera has been aimed. */
+  const locate = (s: Scene, plan: Plan): Marker | undefined => {
+    const guide = guideNow(s);
+    if (!guide) return undefined;
+    const spot = new T.Vector3(worldX(guide.at.x) + 0.5, worldY(guide.at.y + 8) + (guide.kind === "Blast" ? 2.1 : 1.15), plan.z(Math.floor(guide.at.y / 8)) + (guide.kind === "Blast" ? 1 : 0.3));
+    world.localToWorld(spot).project(camera);
+    return { guide, x: ((spot.x + 1) / 2) * size.w, y: ((1 - spot.y) / 2) * size.h };
+  };
+
   return {
     resize,
     /** Coming from a flat cavern: play the change from pixels to depth. */
     enter: (): void => {
       unfolded = reduced.matches ? 1 : 0;
+      fetch = undefined;
       shake = 0;
       container.classList.add("deep");
     },
@@ -279,7 +301,7 @@ export const createStage = (container: HTMLElement, untouched: (level: number) =
       set.update(s, doing, clock, dt);
       known = s.items;
       aim(s, dt);
-      hud.update(s, set.total, doing, now, c);
+      hud.update(s, set.total, doing, now, c, locate(s, set.plan));
       if (quality === "Full") composer.render(dt);
       else renderer.render(scene, camera);
     },

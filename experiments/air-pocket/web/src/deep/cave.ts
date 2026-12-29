@@ -122,7 +122,7 @@ const stalactites = (plan: Plan): readonly T.BufferGeometry[] => {
 const isBorder = (col: number, row: number): boolean => col === 0 || col === COLS - 1 || row === 0 || row === ROWS - 1;
 
 /** Interior walls joined to the side of the cavern are rock; the rest were built. */
-const isRock = (plan: Plan, col: number, row: number): boolean => {
+export const isRock = (plan: Plan, col: number, row: number): boolean => {
   if (isBorder(col, row)) return true;
   const joined = (step: -1 | 1): boolean => {
     let c = col;
@@ -212,7 +212,7 @@ const spikes = (b: Batch, look: Look, plan: Plan): void =>
       });
   });
 
-/** Pipes and lamps on the rock, to give the eye something to measure depth with. */
+/** Pipes on the rock, to give the eye something to measure depth with. */
 const fittings = (b: Batch, look: Look, plan: Plan): void => {
   const pipe = look.metal(0xa85a3a, 0.4, 0.8);
   ([[-14.2, 0.2], [-13.7, 0.13], [13.9, 0.18], [14.35, 0.12]] as const).forEach(([x, r]) => {
@@ -226,24 +226,27 @@ const fittings = (b: Batch, look: Look, plan: Plan): void => {
       b.add(look.steel, new T.SphereGeometry(r * 1.35, 10, 8), ...p);
     });
   });
-  ([[-9.4, 12], [8.6, 12], [-14.6, 9], [14.6, 9], [-9.6, 6], [9.6, 6], [-13.6, 3], [13.4, 3], [-5, 15], [5, 15], [12, 15]] as const).forEach(([x, row]) => {
-    const [y, z] = [plan.top(row) + 1.9, plan.z(row) - 1.05];
-    b.box(look.dark, x - 0.24, x + 0.24, y + 0.06, y + 0.16, z - 0.25, z + 0.12, 1);
-    b.box(look.lamp, x - 0.17, x + 0.17, y - 0.02, y + 0.06, z - 0.12, z + 0.08, 1);
-  });
+};
+
+/** The floors of the middle chamber, and how many bays its back wall has between the posts. */
+export const CHAMBER_ROWS = [9, 6, 3] as const;
+export const BAYS = 5;
+/** From side to side between the bulkheads, if there are any. */
+export const chamberOf = (plan: Plan): { readonly x0: number; readonly x1: number } | undefined => {
+  const cols = runs(plan, (code, col, row) => code === WALL && !isRock(plan, col, row)).map((w) => w.from);
+  const [from, to] = [Math.min(...cols), Math.max(...cols)];
+  return Number.isFinite(from) && from !== to ? { x0: plan.left(from) + 0.9, x1: plan.left(to) + 0.1 } : undefined;
 };
 
 /** The cage around the middle chamber: a back wall of plate, open where the lava shows. */
 const chamber = (b: Batch, look: Look, plan: Plan): void => {
-  const walls = runs(plan, (code, col, row) => code === WALL && !isRock(plan, col, row) && plan.at(col, row) === WALL);
-  const cols = walls.map((w) => w.from);
-  const [from, to] = [Math.min(...cols), Math.max(...cols)];
-  if (!Number.isFinite(from) || from === to) return;
-  const [x0, x1] = [plan.left(from) + 0.9, plan.left(to) + 0.1];
-  [9, 6, 3].forEach((row) => {
+  const room = chamberOf(plan);
+  if (!room) return;
+  const { x0, x1 } = room;
+  CHAMBER_ROWS.forEach((row) => {
     const [y, z] = [plan.top(row), plan.z(row) - HALF_DECK - 0.25];
     b.box(look.plate, x0, x1, y - 0.5, y + 0.55, z - 0.14, z, 0.5);
-    for (let x = x0; x <= x1 + 0.01; x += (x1 - x0) / 5) b.box(look.dark, x - 0.09, x + 0.09, y + 0.5, y + 3, z - 0.12, z, 1);
+    for (let x = x0; x <= x1 + 0.01; x += (x1 - x0) / BAYS) b.box(look.dark, x - 0.09, x + 0.09, y + 0.5, y + 3, z - 0.12, z, 1);
   });
 };
 

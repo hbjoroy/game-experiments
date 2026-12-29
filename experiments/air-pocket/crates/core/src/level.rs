@@ -34,11 +34,20 @@ pub enum Theme {
     Ember,
 }
 
+/// The place a cavern takes after: a hint for its tune and its decoration.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Culture {
+    Norwegian,
+    Greek,
+    Arabic,
+}
+
 /// Static description of a cavern, as written by a level designer.
 #[derive(Debug, Clone, Copy)]
 pub struct LevelDef {
     pub name: &'static str,
     pub theme: Theme,
+    pub culture: Culture,
     pub space: Space,
     /// Air supply in ticks.
     pub air: u32,
@@ -51,6 +60,7 @@ pub struct LevelDef {
 pub struct Level {
     pub name: String,
     pub theme: Theme,
+    pub culture: Culture,
     pub space: Space,
     pub air: u32,
     pub tiles: Vec<Tile>,
@@ -201,6 +211,7 @@ pub fn parse(def: &LevelDef) -> Result<Level, LevelError> {
     Ok(Level {
         name: def.name.to_owned(),
         theme: def.theme,
+        culture: def.culture,
         space: def.space,
         air: def.air,
         tiles,

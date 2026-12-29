@@ -150,6 +150,12 @@ const rubble = ({ parent, look, plan }: Context): Prop => {
     solid(root, new T.IcosahedronGeometry(0.42, 0), hot, 0, -0.1, front - 0.75);
     return { root, index: row * 32 + col };
   });
+  // A sign on the rock above says what gets rid of it.
+  runs(plan, (code, col, row) => code === 6 && plan.at(col, row - 1) === 2).forEach(({ row, from, to }) => {
+    const sign = add(parent, new T.Group(), (plan.left(from) + plan.left(to)) / 2, plan.top(row - 1) - 0.5, plan.front(row - 1) + 0.16);
+    solid(sign, new T.BoxGeometry(0.92, 0.92, 0.12), look.dark, 0, 0, -0.07);
+    solid(sign, new T.PlaneGeometry(0.86, 0.86), look.blastSign);
+  });
   return {
     update: (now, time) => {
       // The cracks glow brighter once there is something to blast them with.
@@ -163,19 +169,23 @@ const rubble = ({ parent, look, plan }: Context): Prop => {
 const charges = ({ parent, look, plan, sparks }: Context, s: Scene): Prop => {
   const sticks = s.charges.map(() => {
     const root = add(parent, new T.Group());
-    const bundle = add(root, dynamite(look), 0, 0.42);
-    const crate = solid(root, new T.BoxGeometry(0.86, 0.26, 0.7), look.wood, 0, 0.13);
+    const bundle = add(root, dynamite(look), 0, 0.72);
+    const crate = solid(root, new T.BoxGeometry(0.96, 0.46, 0.7), look.wood, 0, 0.23);
+    solid(crate, new T.PlaneGeometry(0.9, 0.4), look.tnt, 0, 0, 0.356);
     const halo = add(root, new T.Sprite(look.halo(0xff5a30, 0.4)), 0, 0.5, 0.2);
     halo.scale.setScalar(2.2);
     // How far the blast reaches: four tiles to each side.
     const reach = look.light(0xff3018, 2.5);
     reach.transparent = true;
     const edges = [-1, 1].map((side) => solid(root, new T.BoxGeometry(0.07, 0.05, HALF_DECK * 2), reach, side * 3.75, 0.04));
-    return { root, bundle, crate, halo, reach, edges };
+    // Everything within is in danger.
+    const danger = new T.MeshBasicMaterial({ color: 0xff2a10, transparent: true, depthWrite: false });
+    const zone = add(root, new T.Mesh(new T.PlaneGeometry(7.5, HALF_DECK * 2).rotateX(-Math.PI / 2), danger), 0, 0.06);
+    return { root, bundle, crate, halo, reach, edges, danger, zone };
   });
   return {
     update: (now, time) =>
-      sticks.forEach(({ root, bundle, crate, halo, reach, edges }, i) => {
+      sticks.forEach(({ root, bundle, crate, halo, reach, edges, danger, zone }, i) => {
         const charge = now.charges[i];
         root.visible = charge !== undefined && charge.kind !== "Carried";
         if (charge === undefined || charge.kind === "Carried") return;
@@ -183,12 +193,14 @@ const charges = ({ parent, look, plan, sparks }: Context, s: Scene): Prop => {
         const lit = charge.kind === "Lit";
         crate.visible = !lit;
         edges.forEach((edge) => (edge.visible = lit));
-        bundle.position.y = lit ? 0.12 : 0.42 + Math.sin(time * 2.6) * 0.05;
+        zone.visible = lit;
+        bundle.position.y = lit ? 0.12 : 0.72 + Math.sin(time * 2.6) * 0.05;
         bundle.rotation.y = lit ? 0.5 : time * 0.8;
         halo.scale.setScalar(lit ? 2.4 + Math.sin(time * 30) * 0.4 : 2.2);
         if (!lit) return;
         const pulse = 0.5 + 0.5 * Math.sin(time * mix(34, 9, charge.fuse));
         reach.opacity = 0.25 + pulse * 0.75;
+        danger.opacity = 0.12 + pulse * 0.22;
         bundle.scale.setScalar(0.82 + pulse * 0.07);
         sparks.burst(root.position.clone().add(new T.Vector3(0.12, 0.55, 0.15)), { count: 2, speed: 3.2, color: 0xffd890, life: 0.25, spread: 0.03 });
       }),

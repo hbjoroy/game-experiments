@@ -5,6 +5,8 @@ export type Dir = "Left" | "Right";
 export type Drift = "Left" | "Still" | "Right";
 export type Button = "Released" | "Held";
 export type Theme = "Amber" | "Moss" | "Ember";
+/** The place a cavern takes after, in its tune and its decoration. */
+export type Culture = "Norwegian" | "Greek" | "Arabic";
 export type Look = "Rockling" | "Drillbot" | "Lampmoth";
 export type Pose = "Stand" | "Walk" | "Air";
 
@@ -23,6 +25,7 @@ export type Scene = {
   readonly levelCount: number;
   readonly name: string;
   readonly theme: Theme;
+  readonly culture: Culture;
   readonly space: { readonly kind: "Flat" } | { readonly kind: "Terraced"; readonly rise: number; readonly step: number };
   /** Distance into the screen of what is in each map row, in pixels. */
   readonly depths: readonly number[];

@@ -1,7 +1,9 @@
 // Canvas 2D renderer: draws a core `View` at the native 256×192 resolution.
 // Mutation is confined to the canvas; everything is derived from the view each frame.
 
-import { drawText } from "./font";
+import type { MusicLevel } from "./audio";
+import { border, drawDecor } from "./decor";
+import { drawText, textWidth } from "./font";
 import {
   CRYSTAL,
   DRILLBOT,
@@ -184,7 +186,10 @@ const drawDevices = (ctx: CanvasRenderingContext2D, s: Scene): void => {
 const drawHud = (ctx: CanvasRenderingContext2D, s: Scene, c: Colors, hiScore: number, sound: string): void => {
   rect(ctx, "#000", 0, PLAY_H, SCREEN_W, SCREEN_H - PLAY_H);
   rect(ctx, c.band, 0, PLAY_H, SCREEN_W, 9);
-  drawText(ctx, `${s.level + 1}/${s.levelCount}  ${s.name}`, SCREEN_W / 2, PLAY_H + 2, WHITE, { align: "center" });
+  const title = `${s.level + 1}/${s.levelCount}  ${s.name}`;
+  const side = Math.floor((SCREEN_W - textWidth(title)) / 2) - 8;
+  [4, SCREEN_W - 4 - side].forEach((x) => border(ctx, s.culture, x, PLAY_H + 1, side, c.mortar));
+  drawText(ctx, title, SCREEN_W / 2, PLAY_H + 2, WHITE, { align: "center" });
 
   const frac = s.airMax > 0 ? s.air / s.airMax : 0;
   drawText(ctx, "AIR", 6, PLAY_H + 14, WHITE);
@@ -196,12 +201,15 @@ const drawHud = (ctx: CanvasRenderingContext2D, s: Scene, c: Colors, hiScore: nu
     align: "right",
   });
   [...Array(Math.max(0, s.lives - 1)).keys()].forEach((i) => drawSprite(ctx, MINER.stand, MINER_PALETTE, 6 + i * 12, PLAY_H + 38));
+  const charge = s.charges.find((c) => c.kind !== "Stowed");
+  if (charge) drawText(ctx, charge.kind === "Lit" ? "FUSE LIT: RUN!" : "DYNAMITE: WALK INTO THE RUBBLE", SCREEN_W / 2, PLAY_H + 42, "#ffd23f", { align: "center" });
   drawText(ctx, sound, SCREEN_W - 6, SCREEN_H - 8, DIM, { align: "right" });
 };
 
 const drawScene = (ctx: CanvasRenderingContext2D, s: Scene): void => {
   const c = THEMES[s.theme];
   rect(ctx, c.bg, 0, 0, SCREEN_W, PLAY_H);
+  drawDecor(ctx, s.culture, s.tick);
   s.tiles.forEach((code, i) => drawTile(ctx, code, (i % COLS) * TILE, Math.floor(i / COLS) * TILE, c, s.tick));
   drawExit(ctx, s.exit, c, s.tick);
   s.items.forEach((item, i) => {
@@ -253,15 +261,17 @@ export type RenderContext = {
   readonly now: number;
   readonly hiScore: number;
   readonly muted: boolean;
-  readonly music: boolean;
+  readonly music: MusicLevel;
   /** Touch layout: hints name taps and on-screen buttons instead of keys. */
   readonly touch: boolean;
   /** A game controller is connected: hints name its buttons (unless touch is on). */
   readonly gamepad: boolean;
 };
 
+const MUSIC_LABEL: Readonly<Record<MusicLevel, string>> = { Normal: "ON", Low: "LOW", Off: "OFF" };
+
 export const soundLabel = ({ muted, music, touch }: RenderContext): string =>
-  `${touch ? "" : "M: "}SOUND ${muted ? "OFF" : "ON"}  ${touch ? "" : "N: "}MUSIC ${music && !muted ? "ON" : "OFF"}`;
+  `${touch ? "" : "M: "}SOUND ${muted ? "OFF" : "ON"}  ${touch ? "" : "N: "}MUSIC ${muted ? "OFF" : MUSIC_LABEL[music]}`;
 
 export const render = (ctx: CanvasRenderingContext2D, view: View, rc: RenderContext): void => {
   const { now, hiScore } = rc;

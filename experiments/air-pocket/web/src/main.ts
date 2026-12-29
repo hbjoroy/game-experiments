@@ -1,5 +1,5 @@
 import init, { Game } from "./wasm/game";
-import { createSound } from "./audio";
+import { createSound, nextMusicLevel, type MusicLevel } from "./audio";
 import { connectGames, type Games } from "./games";
 import type { FlatFrame, Stage } from "./deep/stage";
 import { attachInput, type Splits, type Toggle, type Zone } from "./input";
@@ -10,6 +10,12 @@ import { registerOffline } from "./pwa";
 const HI_SCORE_KEY = "air-pocket.hi-score";
 /** "on" / "off" once chosen with the TOUCH button; unset means: decide by the device. */
 const TOUCH_KEY = "air-pocket.touch-controls";
+const MUSIC_KEY = "air-pocket.music";
+
+const storedMusic = (): MusicLevel => {
+  const stored = localStorage.getItem(MUSIC_KEY);
+  return stored === "Low" || stored === "Off" ? stored : "Normal";
+};
 
 const element = <T extends HTMLElement>(id: string): T => {
   const el = document.getElementById(id);
@@ -91,7 +97,8 @@ const isDeep = (scene: Scene | undefined): scene is Scene => scene !== undefined
 const main = async (): Promise<void> => {
   await init();
   const game = new Game();
-  const sound = createSound();
+  let music = storedMusic();
+  const sound = createSound(music);
   const canvas = element<HTMLCanvasElement>("screen");
   canvas.width = SCREEN_W;
   canvas.height = SCREEN_H;
@@ -101,7 +108,6 @@ const main = async (): Promise<void> => {
   // Shell state: the hi-score (persisted) and the sound toggles.
   let hiScore = Number(localStorage.getItem(HI_SCORE_KEY) ?? 0) || 0;
   let muted = false;
-  let music = true;
   const stored = localStorage.getItem(TOUCH_KEY);
   let touch = stored === null ? window.matchMedia("(pointer: coarse)").matches : stored === "on";
   const pad = element<HTMLElement>("pad");
@@ -133,7 +139,8 @@ const main = async (): Promise<void> => {
     element("toggle-touch").classList.toggle("off", !touch);
     fullscreen.textContent = document.fullscreenElement ? "WINDOW" : "FULLSCREEN";
     element("toggle-mute").classList.toggle("off", muted);
-    element("toggle-music").classList.toggle("off", muted || !music);
+    element("toggle-music").classList.toggle("off", muted || music === "Off");
+    element("toggle-music").textContent = music === "Low" ? "MUSIC LOW" : "MUSIC";
   };
   const setTouch = (on: boolean): void => {
     touch = on;
@@ -156,7 +163,9 @@ const main = async (): Promise<void> => {
         showToggles();
         return;
       case "music":
-        music = sound.toggleMusic();
+        music = nextMusicLevel(music);
+        sound.setMusicLevel(music);
+        localStorage.setItem(MUSIC_KEY, music);
         showToggles();
         return;
     }
@@ -239,6 +248,7 @@ const main = async (): Promise<void> => {
         ? { kind: "Modern", open: deep?.unfolded() ?? 1, pressure: scene.air < scene.airMax * 0.2 ? "Urgent" : "Calm", pan: (scene.player.x / 128 - 1) * 0.5 }
         : { kind: "Beeper" },
     );
+    if (scene) sound.setCulture(scene.culture);
     news.forEach((effect) => {
       sound.play(effect);
       if (scene) deep?.react(effect, scene, now);

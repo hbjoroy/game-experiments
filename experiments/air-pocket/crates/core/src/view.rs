@@ -5,7 +5,7 @@
 
 use serde::Serialize;
 
-use crate::level::Theme;
+use crate::level::{Culture, Theme};
 use crate::model::{
     CRUMBLE_LIFE, CRUMBLE_STAGES, Cavern, Charge, Controls, Dir, Door, Drift, FUSE_TICKS,
     LATCH_TICKS, Latch, Look, Motion, Phase, Point, ROWS, Run, Space, State, Tile, Way,
@@ -30,6 +30,7 @@ pub struct Scene {
     pub level_count: usize,
     pub name: String,
     pub theme: Theme,
+    pub culture: Culture,
     pub space: Space,
     /// Distance into the screen of what is in each map row, in pixels. All 0 in a flat cavern.
     pub depths: Vec<i32>,
@@ -173,6 +174,7 @@ fn scene(state: &State, run: &Run) -> Scene {
         level_count: state.levels.len(),
         name: level.name.clone(),
         theme: level.theme,
+        culture: level.culture,
         space: level.space,
         depths: (0..ROWS).map(|row| level.space.depth_of_row(row)).collect(),
         tiles: tiles.iter().copied().map(tile_code).collect(),

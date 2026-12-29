@@ -6,7 +6,7 @@ use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use proptest::prelude::*;
 
 use crate::devices::blast_rect;
-use crate::level::{Level, LevelDef, Theme, parse};
+use crate::level::{Culture, Level, LevelDef, Theme, parse};
 use crate::levels::LEVELS;
 use crate::model::{
     Button, CRUMBLE_LIFE, Cavern, Charge, Controls, DYING_TICKS, Dir, Door, Drift,
@@ -61,6 +61,7 @@ fn test_level(map: [&'static str; 16]) -> Level {
     parse(&LevelDef {
         name: "test",
         theme: Theme::Amber,
+        culture: Culture::Norwegian,
         space: Space::Flat,
         air: 10_000,
         map,

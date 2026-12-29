@@ -94,6 +94,42 @@ const beltMap = () =>
     for (let x = 0; x < 128; x += 64) c.fillRect(x + 56, 0, 5, 128);
   });
 
+/** Stencilled lid of a crate. */
+const crateMap = () =>
+  paint(256, 128, (c) => {
+    c.fillStyle = "#c8281c";
+    c.fillRect(0, 0, 256, 128);
+    speckle(c, 256, 128, 260, 13, "#3a0805", "#ff9a80");
+    c.fillStyle = "#fff0d8";
+    c.fillRect(0, 10, 256, 8);
+    c.fillRect(0, 110, 256, 8);
+    c.font = "bold 92px sans-serif";
+    c.textAlign = "center";
+    c.textBaseline = "middle";
+    c.fillText("TNT", 128, 68);
+  });
+
+/** Warning sign: an explosion on yellow. */
+const blastMap = () =>
+  paint(256, 256, (c) => {
+    c.fillStyle = "#1a1210";
+    c.fillRect(0, 0, 256, 256);
+    c.fillStyle = "#ffc81f";
+    c.fillRect(12, 12, 232, 232);
+    const star = (r: number, color: string, turn: number) => {
+      c.fillStyle = color;
+      c.beginPath();
+      for (let i = 0; i < 20; i++) {
+        const [a, d] = [(i / 20) * Math.PI * 2 + turn, i % 2 === 0 ? r : r * 0.55];
+        c.lineTo(128 + Math.cos(a) * d, 128 + Math.sin(a) * d);
+      }
+      c.fill();
+    };
+    star(104, "#1a1210", 0);
+    star(72, "#e8341c", 0.16);
+    star(38, "#fff0d8", 0);
+  });
+
 const glowMap = () =>
   paint(128, 128, (c) => {
     const g = c.createRadialGradient(64, 64, 0, 64, 64, 64);
@@ -153,6 +189,11 @@ export const createLook = (renderer: T.WebGLRenderer) => {
     grate: standard({ map: grateMap(), alphaTest: 0.5, roughness: 0.42, metalness: 0.75, side: T.DoubleSide }),
     plate: standard({ color: 0xc4b0a8, map: plates(false), bumpMap: plates(true), bumpScale: 2.4, roughness: 0.55, metalness: 0.55 }),
     hazard: standard({ map: stripes("#f2b21c", "#1a1512"), roughness: 0.6, metalness: 0.2 }),
+    tnt: standard({ map: crateMap(), roughness: 0.6, emissive: 0xc8281c, emissiveIntensity: 0.12 }),
+    blastSign: (() => {
+      const map = blastMap();
+      return standard({ map, emissiveMap: map, emissive: 0xffffff, emissiveIntensity: 0.3, roughness: 0.5 });
+    })(),
     wood: standard({ color: 0xb06a3c, map: steel, bumpMap: steel, bumpScale: 1.2, roughness: 0.9, metalness: 0 }),
     lamp: light(COLOR.lamp, 5),
     warm: light(COLOR.ember, 3.2),

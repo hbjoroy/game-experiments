@@ -1,9 +1,9 @@
 // 1-bit "beeper" sound: hard square waves at constant volume, no envelopes — the character of
-// early home-computer sound. Effects are synthesised on the fly; the in-game tune is original.
-// The 3D caverns hand the same cues and the same tune to a modern kit instead (deep/sound.ts).
+// early home-computer sound. Effects are synthesised on the fly; the tunes are original (tune.ts).
+// The 3D caverns hand the same cues and their tune to a modern kit instead (deep/sound.ts).
 import { createKit, type Kit, type Mood } from "./deep/sound";
-import { EIGHTH, TUNE } from "./tune";
-import { assertNever, type Effect } from "./types";
+import { PHRASE, SONGS, strokes, type Bar, type Song, type Stroke } from "./tune";
+import { assertNever, type Culture, type Effect } from "./types";
 
 /** Pitch steps: [frequency Hz (0 = silence), duration seconds]. */
 type Steps = readonly (readonly [number, number])[];
@@ -78,54 +78,95 @@ const effectSteps = (effect: Effect): Steps => {
 
 // ── Music ───────────────────────────────────────────────────────────────────
 
-const ARTICULATION = 0.7; // beeper staccato: sound for 70% of each step
+/** Levels of the two voices and the drum that play a tune. */
+const LEAD = 0.07;
+const BACKING = 0.03;
+const DRUM = 0.05;
+
+/** What the second voice plays on one step of a bar: a bass note, or a chord as a quick arpeggio. */
+const backing = (bar: Bar, song: Song, beat: number): Steps => {
+  const { bass, fifth, notes } = bar.chord;
+  // A soft part has only the first bass note of each bar, a lonely one nothing at all.
+  if (bar.section === "Alone" || (bar.section === "Soft" && beat > 0)) return [];
+  switch (song.pattern[beat]) {
+    case "1":
+      return [[bass, song.step * 0.8]];
+    case "5":
+      return [[fifth, song.step * 0.8]];
+    case "c":
+      return arpeggio(notes, 0.022);
+    default:
+      return [];
+  }
+};
+
+/** Drums out of a beeper: a falling blip for a stamp of the foot, a click for a clap. */
+const drum = (bar: Bar, song: Song, beat: number): Steps => {
+  if (bar.section === "Alone" || bar.section === "Soft") return [];
+  if (song.drums.low[beat] === "X") return [130, 95, 70, 50].map((hz) => [hz, 0.009] as const);
+  return song.drums.high[beat] === "X" ? [[2100, 0.002], [0, 0.002], [2900, 0.002]] : [];
+};
 
 // ── Engine ──────────────────────────────────────────────────────────────────
 
 /** Which instruments play. `pan` is where the player is: -1 left, 1 right. */
 export type Style = { readonly kind: "Beeper" } | ({ readonly kind: "Modern"; readonly pan: number } & Mood);
 
+/** How loud the tune is next to the effects. */
+export type MusicLevel = "Normal" | "Low" | "Off";
+export const nextMusicLevel = (level: MusicLevel): MusicLevel => (level === "Normal" ? "Low" : level === "Low" ? "Off" : "Normal");
+const VOLUME: Readonly<Record<MusicLevel, number>> = { Normal: 0.5, Low: 0.2, Off: 0 };
+
 export type Sound = {
   /** Call from a user gesture (key/touch): browsers only start audio after one. */
   readonly unlock: () => void;
   readonly play: (effect: Effect) => void;
   readonly setStyle: (style: Style) => void;
+  /** Which tune belongs to where the player is. */
+  readonly setCulture: (culture: Culture) => void;
   /** Whether the tune should be playing right now (e.g. only during play). */
   readonly setMusicActive: (active: boolean) => void;
   readonly toggleMute: () => boolean;
-  readonly toggleMusic: () => boolean;
+  readonly setMusicLevel: (level: MusicLevel) => void;
 };
 
-export const createSound = (): Sound => {
+export const createSound = (level: MusicLevel): Sound => {
   let ctx: AudioContext | undefined;
   let master: GainNode | undefined;
+  let tune: GainNode | undefined;
   let muted = false;
-  let musicOn = true;
+  let musicLevel = level;
   let musicActive = false;
   let nextNoteAt = 0;
-  let noteIndex = 0;
+  /** Which tune, and how many steps into it. */
+  let song = SONGS.Norwegian;
+  let position = 0;
   let style: Style = { kind: "Beeper" };
   let kit: Kit | undefined;
 
-  const audio = (): { readonly ac: AudioContext; readonly out: GainNode } | undefined => {
+  /** `out` is for effects, `music` for the beeper's tune. */
+  const audio = (): { readonly ac: AudioContext; readonly out: GainNode; readonly music: GainNode } | undefined => {
     if (ctx === undefined && typeof AudioContext !== "undefined") {
       ctx = new AudioContext();
       master = ctx.createGain();
       master.gain.value = muted ? 0 : 1;
       master.connect(ctx.destination);
+      tune = ctx.createGain();
+      tune.gain.value = VOLUME[musicLevel];
+      tune.connect(master);
     }
-    return ctx !== undefined && master !== undefined ? { ac: ctx, out: master } : undefined;
+    return ctx !== undefined && master !== undefined && tune !== undefined ? { ac: ctx, out: master, music: tune } : undefined;
   };
 
   /** The modern instruments, set up the first time they are needed. */
   const modern = (): Kit | undefined => {
     const a = audio();
-    if (a !== undefined) kit ??= createKit(a.ac, a.out);
+    if (a !== undefined) kit ??= createKit(a.ac, a.out, VOLUME[musicLevel]);
     return kit;
   };
 
   /** One square-wave voice stepping through `steps` from `start`, at a constant `level`. */
-  const voice = (steps: Steps, start: number, level: number, articulation = 1): void => {
+  const voice = (steps: Steps, start: number, level: number, to: AudioNode): void => {
     const a = audio();
     if (a === undefined || steps.length === 0) return;
     const osc = a.ac.createOscillator();
@@ -136,27 +177,38 @@ export const createSound = (): Sound => {
       if (freq > 0) {
         osc.frequency.setValueAtTime(freq, t);
         gain.gain.setValueAtTime(level, t);
-        gain.gain.setValueAtTime(0, t + dur * articulation);
+        gain.gain.setValueAtTime(0, t + dur);
       }
       return t + dur;
     }, start);
-    osc.connect(gain).connect(a.out);
+    osc.connect(gain).connect(to);
     osc.start(start);
     osc.stop(end + 0.01);
   };
+
+  const lead = ({ at, seconds, hz, from }: Stroke, to: AudioNode): void =>
+    voice(from === hz ? [[hz, seconds]] : [[from, 0.03], [(from + hz) / 2, 0.03], [hz, seconds - 0.06]], at, LEAD, to);
 
   // Look-ahead scheduler for the tune: queue notes a little ahead of the audio clock.
   const LOOKAHEAD = 0.2;
   const scheduleMusic = (): void => {
     const a = audio();
-    if (a === undefined || !musicOn || !musicActive || a.ac.state !== "running") return;
+    if (a === undefined || musicLevel === "Off" || !musicActive || a.ac.state !== "running") return;
     const now = a.ac.currentTime;
     if (nextNoteAt < now) nextNoteAt = now + 0.05;
     while (nextNoteAt < now + LOOKAHEAD) {
-      if (style.kind === "Modern") modern()?.step(noteIndex, nextNoteAt, style);
-      else voice([[TUNE[noteIndex % TUNE.length] ?? 0, EIGHTH]], nextNoteAt, 0.07, ARTICULATION);
-      nextNoteAt += EIGHTH;
-      noteIndex += 1;
+      const at = nextNoteAt;
+      const beat = position % song.meter;
+      const bar = song.bars[Math.floor(position / song.meter) % song.bars.length];
+      if (style.kind === "Modern") modern()?.step(song, position, at, style);
+      else if (bar) {
+        const note = bar.melody[beat];
+        if (note) strokes(note, song, at).forEach((stroke) => lead(stroke, a.music));
+        voice(backing(bar, song, beat), at, BACKING, a.music);
+        voice(drum(bar, song, beat), at, DRUM, a.music);
+      }
+      nextNoteAt += song.step;
+      position += 1;
     }
   };
   setInterval(scheduleMusic, 50);
@@ -167,14 +219,21 @@ export const createSound = (): Sound => {
       if (a !== undefined && a.ac.state === "suspended") void a.ac.resume();
     },
     play: (effect) => {
-      if (effect.kind === "CavernEntered") noteIndex = 0;
+      // A new try goes on with the next part, so that a hard cavern is not always the same few bars.
+      const part = PHRASE * song.meter;
+      if (effect.kind === "CavernEntered") position = Math.ceil(position / part) * part;
       const a = audio();
       if (a === undefined) return;
       if (style.kind === "Modern") modern()?.cue(effect, a.ac.currentTime, style.pan);
-      else voice(effectSteps(effect), a.ac.currentTime, 0.12);
+      else voice(effectSteps(effect), a.ac.currentTime, 0.12, a.out);
     },
     setStyle: (next) => {
       style = next;
+    },
+    setCulture: (culture) => {
+      if (song === SONGS[culture]) return;
+      song = SONGS[culture];
+      position = 0;
     },
     setMusicActive: (active) => {
       musicActive = active;
@@ -184,9 +243,11 @@ export const createSound = (): Sound => {
       if (master !== undefined && ctx !== undefined) master.gain.setValueAtTime(muted ? 0 : 1, ctx.currentTime);
       return muted;
     },
-    toggleMusic: () => {
-      musicOn = !musicOn;
-      return musicOn;
+    setMusicLevel: (next) => {
+      musicLevel = next;
+      if (ctx === undefined) return;
+      tune?.gain.setTargetAtTime(VOLUME[next], ctx.currentTime, 0.04);
+      kit?.setVolume(VOLUME[next], ctx.currentTime);
     },
   };
 };
