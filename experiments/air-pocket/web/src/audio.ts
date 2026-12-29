@@ -2,7 +2,7 @@
 // early home-computer sound. Effects are synthesised on the fly; the tunes are original (tune.ts).
 // The 3D caverns hand the same cues and their tune to a modern kit instead (deep/sound.ts).
 import { createKit, type Kit, type Mood } from "./deep/sound";
-import { PHRASE, SONGS, strokes, type Bar, type Song, type Stroke } from "./tune";
+import { PHRASE, SONGS, paced, strokes, type Bar, type Song, type Stroke } from "./tune";
 import { assertNever, type Culture, type Effect } from "./types";
 
 /** Pitch steps: [frequency Hz (0 = silence), duration seconds]. */
@@ -122,8 +122,8 @@ export type Sound = {
   readonly unlock: () => void;
   readonly play: (effect: Effect) => void;
   readonly setStyle: (style: Style) => void;
-  /** Which tune belongs to where the player is. */
-  readonly setCulture: (culture: Culture) => void;
+  /** Which tune belongs to where the player is, and how much of the air there is used up, 0 to 1. */
+  readonly setPlace: (culture: Culture, used: number) => void;
   /** Whether the tune should be playing right now (e.g. only during play). */
   readonly setMusicActive: (active: boolean) => void;
   readonly toggleMute: () => boolean;
@@ -138,9 +138,10 @@ export const createSound = (level: MusicLevel): Sound => {
   let musicLevel = level;
   let musicActive = false;
   let nextNoteAt = 0;
-  /** Which tune, and how many steps into it. */
-  let song = SONGS.Norwegian;
+  /** Which tune, how many steps into it, and how much air is gone. */
+  let culture: Culture = "Norwegian";
   let position = 0;
+  let airUsed = 0;
   let style: Style = { kind: "Beeper" };
   let kit: Kit | undefined;
 
@@ -198,6 +199,7 @@ export const createSound = (level: MusicLevel): Sound => {
     if (nextNoteAt < now) nextNoteAt = now + 0.05;
     while (nextNoteAt < now + LOOKAHEAD) {
       const at = nextNoteAt;
+      const song = paced(SONGS[culture], airUsed);
       const beat = position % song.meter;
       const bar = song.bars[Math.floor(position / song.meter) % song.bars.length];
       if (style.kind === "Modern") modern()?.step(song, position, at, style);
@@ -220,7 +222,7 @@ export const createSound = (level: MusicLevel): Sound => {
     },
     play: (effect) => {
       // A new try goes on with the next part, so that a hard cavern is not always the same few bars.
-      const part = PHRASE * song.meter;
+      const part = PHRASE * SONGS[culture].meter;
       if (effect.kind === "CavernEntered") position = Math.ceil(position / part) * part;
       const a = audio();
       if (a === undefined) return;
@@ -230,9 +232,10 @@ export const createSound = (level: MusicLevel): Sound => {
     setStyle: (next) => {
       style = next;
     },
-    setCulture: (culture) => {
-      if (song === SONGS[culture]) return;
-      song = SONGS[culture];
+    setPlace: (next, used) => {
+      airUsed = used;
+      if (culture === next) return;
+      culture = next;
       position = 0;
     },
     setMusicActive: (active) => {

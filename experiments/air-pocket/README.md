@@ -101,8 +101,8 @@ Every cavern takes after a place (`Culture` in `level.rs`), which decides its tu
 
 | Cavern | Takes after | Tune | Decoration |
 |--------|-------------|------|------------|
-| Lantern Gallery | Norway | "Gruvehalling": 6/8, raised fourth, drones and quick turns like a Hardanger fiddle | a fjord with northern lights and a stave church, Selbu stars |
-| Belt Junction | Greece | "Sti stoa" (in the gallery): a kalamatianos in 7/8 (3 + 2 + 2), tremolo like a bouzouki | a colonnade over a moonlit bay, olive twigs, amphorae, a meander |
+| Lantern Gallery | Norway | "Gruvemarsj" (mine march): a horn signal, a broad march, and a fiddle tune with a raised fourth over a drone | a fjord with northern lights and a stave church, Selbu stars |
+| Belt Junction | Greece | "Sti stoa" (in the gallery): a sirtaki for bouzouki that starts slow and gets faster as the air runs out | a colonnade over a moonlit bay, olive twigs, amphorae, a meander |
 | Furnace Deep | the Arab world | "Fanous" (the lantern): mode hijaz, rhythm maqsum, for oud, darbuka and strings in the modern band | brass lanterns, horseshoe arches, star tiles |
 
 A tune is text in `src/tune.ts`: eight-bar parts, one line per bar (`"D: D4 _ F#4 A4 _ F#4"`), and the order they are
@@ -213,8 +213,12 @@ To see what is reachable:
   are original, and take 80 to 115 s before they repeat instead of 14; a new try goes on with the next part
   instead of starting over. The hints are craft, buildings and dance music, not flags or religious signs.
   Decoration is darker than anything that matters for play.
-- 2026-12-29 — **A second voice and a drum for the beeper**: seven-eight and six-eight need a beat to be heard.
+- 2026-12-29 — **A second voice and a drum for the beeper**: dances need a beat to be heard.
   The tune still plays as plain square waves.
+- 2026-12-29 — **March and sirtaki**: after play-testing, the Norwegian tune went from a halling to a march in the
+  spirit of the old regimental marches, with the fiddle kept for the middle part, and the Greek one from a
+  kalamatianos to a sirtaki. Both are original: the famous examples are still under copyright, so only the genre
+  is borrowed. The sirtaki's quickening follows the air supply, so it doubles as a warning.
 
 ## Ideas / next steps
 

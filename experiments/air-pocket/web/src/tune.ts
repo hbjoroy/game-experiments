@@ -24,9 +24,13 @@ export type Bar = {
 /** Per step of a bar: "X" strong, "x" soft, "." nothing. */
 export type Drums = { readonly low: string; readonly high: string };
 
+/** Whether a tune keeps its speed, or gets faster while the air runs out, `to` this many seconds per step. */
+export type Pace = { readonly kind: "Steady" } | { readonly kind: "Quickening"; readonly to: number };
+
 export type Song = {
-  /** Seconds per step. */
+  /** Seconds per step, to begin with. */
   readonly step: number;
+  readonly pace: Pace;
   /** Steps in a bar. */
   readonly meter: number;
   /** Per step of a bar what the accompaniment plays: "1" the bass, "5" its fifth, "c" the chord. */
@@ -39,6 +43,10 @@ export type Song = {
 
 /** Every part of a tune is this many bars long. */
 export const PHRASE = 8;
+
+/** A song at the speed it has once a share of the air (0 to 1) is used up. */
+export const paced = (song: Song, used: number): Song =>
+  song.pace.kind === "Steady" ? song : { ...song, step: song.step * Math.pow(song.pace.to / song.step, Math.pow(used, 0.75)) };
 
 /** One stroke of the bow or the plectrum. `from`: the pitch it slides up from. */
 export type Stroke = { readonly at: number; readonly seconds: number; readonly hz: number; readonly from: number };
@@ -116,72 +124,89 @@ const song = ({ chords, parts, order, ...rest }: Sheet): Song => ({
 
 // ── Norway ──────────────────────────────────────────────────────────────────
 
-/** "Gruvehalling": a dance in six-eight for Hardanger fiddle, with its raised fourth and its drones. */
+/** "Gruvemarsj" (mine march): a signal on the horn, a broad march for brass band, and in the middle a
+ *  fiddle tune over a drone, with the raised fourth of the valleys. */
 const NORWEGIAN = song({
-  step: 0.165,
-  meter: 6,
-  pattern: "1..5..",
+  step: 0.134,
+  pace: { kind: "Steady" },
+  meter: 8,
+  pattern: "1.c.5.c.",
   ornament: "Turn",
-  drums: { low: "X.....", high: "...X.." },
-  chords: { D: "D3 A3 A3 D4 F#4 A4", A: "A2 E3 A3 C#4 E4", E: "E3 B3 G#3 B3 E4", Bm: "B2 F#3 B3 D4 F#4", G: "G2 D3 G3 B3 D4" },
+  drums: { low: "X...X...", high: "..x...X." },
+  chords: {
+    D: "D3 A3 A3 D4 F#4", A: "A2 E3 A3 C#4 E4", G: "G2 D3 G3 B3 D4", Em: "E3 B3 G3 B3 E4", E: "E3 B3 G#3 B3 E4", Bm: "B2 F#3 B3 D4 F#4",
+    drone: "G2 D3 G3 D4 G4",
+  },
   parts: {
-    A: [
-      "D: D4 _ F#4 A4 _ F#4", "E: G#4~ _ A4 B4 A4 G#4", "D: F#4 _ A4 D5 _ A4", "A: C#5 B4 A4 E4 _ _",
-      "D: D4 _ F#4 A4 _ F#4", "E: G#4~ _ A4 B4 C#5 D5", "A: C#5 A4 E4 G#4 F#4 E4", "D: D4 _ _ D4 _ -",
+    signal: [
+      "D: D5 _ _ A4 D5 _ _ _", "D: F#5 _ _ E5 D5 _ A4 _", "D: A5 _ _ F#5 D5 _ F#5 _", "A: E5 _ _ _ _ _ - -",
+      "D: D5 _ _ A4 D5 _ _ _", "G: B5 _ _ A5 G5 _ D5 _", "A: E5 _ F#5 _ E5 _ C#5 _", "D: D5 _ _ _ _ _ - -",
     ],
-    A2: [
-      "D: D5 _ C#5 D5 _ A4", "E: B4~ _ A4 G#4 A4 B4", "D: D5 _ C#5 D5 _ E5", "D: F#5 E5 D5 A4 _ _",
-      "D: D5 _ C#5 D5 _ A4", "E: B4~ _ A4 G#4 F#4 E4", "A: C#4 E4 A4 G#4 F#4 E4", "D: D4 _ _ D4 _ -",
+    march: [
+      "D: A4 _ _ B4 A4 _ F#4 _", "D: D5 _ _ C#5 B4 _ A4 _", "G: B4 _ _ C#5 D5 _ B4 _", "D: A4 _ _ _ F#4 _ _ _",
+      "Em: G4 _ _ A4 B4 _ G4 _", "D: F#4 _ _ G4 A4 _ D5 _", "E: B4 _ _ A4 G#4 _ B4 _", "A: A4 _ _ _ _ _ A4 _",
     ],
-    B: [
-      "D: F#5~ _ E5 D5 _ A4", "A: E5 F#5 E5 C#5 _ A4", "D: F#5~ _ E5 D5 E5 F#5", "E: G#5 F#5 E5 B4 _ _",
-      "D: A5~ _ G#5 F#5 _ D5", "A: E5 F#5 E5 C#5 _ A4", "E: B4 C#5 D5 E5 D5 B4", "D: D5 _ _ D5 _ -",
+    answer: [
+      "D: A4 _ _ B4 A4 _ F#4 _", "D: D5 _ _ E5 F#5 _ D5 _", "G: G5 _ _ F#5 E5 _ D5 _", "D: F#5~ _ _ _ D5 _ _ _",
+      "G: B4 _ _ C#5 D5 _ B4 _", "D: A4 _ _ D5 F#5 _ A4 _", "A: E5 _ D5 _ C#5 _ E5 _", "D: D5 _ _ _ D5 _ - -",
     ],
-    C: [
-      "Bm: B4 _ D5 F#5 _ D5", "Bm: C#5~ _ B4 F#4 _ _", "G: G4 _ B4 D5 _ B4", "D: A4~ _ F#4 D4 _ _",
-      "Bm: B4 _ D5 F#5 _ E5", "Bm: D5 C#5 B4 F#4 _ B4", "E: E4 F#4 G#4 B4 _ G#4", "A: A4 _ _ E4 _ _",
+    brisk: [
+      "D: F#5 _ F#5 G5 A5 _ F#5 _", "A: E5 _ E5 F#5 G5 _ E5 _", "D: D5 _ F#5 _ A5 _ F#5 D5", "A: E5 _ C#5 _ A4 _ _ _",
+      "Bm: F#5 _ F#5 G5 F#5 _ D5 _", "G: B4 _ D5 _ G5 _ D5 _", "A: E5 D5 C#5 B4 A4 _ C#5 _", "D: D5 _ A4 _ D5 _ - -",
     ],
-    D: [
-      "D: D5 - A4 F#4 A4 D5", "A: C#5 - A4 E4 A4 C#5", "E: B4 - G#4 E4 G#4 B4", "D: A4 F#4 D4 F#4 A4 _",
-      "D: D5 - A4 F#4 A4 D5", "A: E5 - C#5 A4 C#5 E5", "E: G#5 E5 B4 G#4 B4 D5", "D: D5 A4 F#4 D4 _ -",
+    fiddle: [
+      "drone: D5 _ B4 C#5 D5 _ B4 _", "drone: A4 B4 G4 _ D4 _ G4 _", "drone: B4 _ B4 C#5 D5 _ E5 _", "drone: D5~ _ _ _ B4 _ _ _",
+      "drone: D5 _ B4 C#5 D5 _ G5 _", "drone: F#5 E5 D5 C#5 D5 _ B4 _", "drone: A4 B4 C#5 A4 B4 _ A4 _", "drone: G4 _ _ _ G4 _ - -",
+    ],
+    dance: [
+      "drone: G5 _ F#5 E5 D5 _ B4 _", "drone: C#5~ _ D5 E5 D5 _ B4 _", "drone: G5 _ F#5 E5 D5 C#5 B4 C#5", "drone: D5 _ _ _ D5 _ _ _",
+      "drone: E5 D5 C#5 E5 D5 _ B4 _", "drone: C#5 B4 A4 C#5 B4 _ G4 _", "A: A4 B4 C#5 D5 E5 _ C#5 _", "D: D5 _ B4 _ A4 _ - -",
     ],
   },
-  order: [["A", "Alone"], ["A", "Full"], ["A2", "Full"], ["B", "High"], ["A2", "Full"], ["C", "Soft"], ["C", "Soft"], ["D", "Full"], ["B", "High"], ["A", "Full"]],
+  order: [
+    ["signal", "Alone"], ["march", "Full"], ["answer", "Full"], ["brisk", "High"], ["answer", "Full"],
+    ["fiddle", "Soft"], ["dance", "Full"], ["signal", "Full"], ["march", "Full"], ["answer", "High"],
+  ],
 });
 
 // ── Greece ──────────────────────────────────────────────────────────────────
 
-/** "Sti stoa" (in the gallery): a kalamatianos, danced in seven-eight as 3 + 2 + 2, for bouzouki. */
+/** "Sti stoa" (in the gallery): a sirtaki for bouzouki. It starts as a slow, heavy dance and gets faster and
+ *  faster, here as the air runs out. */
 const GREEK = song({
-  step: 0.168,
-  meter: 7,
-  pattern: "1..c.c.",
+  step: 0.255,
+  pace: { kind: "Quickening", to: 0.108 },
+  meter: 8,
+  pattern: "1.c.5.c.",
   ornament: "Tremolo",
-  drums: { low: "X......", high: "...x.X." },
-  chords: { Am: "A2 E3 A3 C4 E4", Dm: "D3 A3 A3 D4 F4", E: "E2 B2 G#3 B3 E4", C: "C3 G3 G3 C4 E4", G: "G2 D3 G3 B3 D4", F: "F2 C3 A3 C4 F4" },
+  drums: { low: "X.......", high: "..X...X." },
+  chords: { D: "D3 A3 A3 D4 F#4", A: "A2 E3 A3 C#4 E4", G: "G2 D3 G3 B3 D4", Dm: "D3 A3 A3 D4 F4", Gm: "G2 D3 G3 Bb3 D4" },
   parts: {
-    A: [
-      "Am: A4 _ B4 C5 B4 A4 _", "Am: E5 _ D5 C5 B4 A4 _", "Dm: D5 _ E5 F5 E5 D5 _", "Am: C5 _ D5 E5~ _ _ _",
-      "Dm: F5 _ E5 D5 C5 D5 _", "Am: E5 _ D5 C5 B4 A4 _", "E: B4 _ C5 B4 A4 G#4 _", "Am: A4 _ _ A4 _ A4 _",
+    slow: [
+      "D: F#4 _ G4 A4 _ _ A4 _", "D: B4 A4 G4 F#4 _ _ D4 _", "D: F#4 _ G4 A4 _ _ D5 _", "A: C#5 B4 A4 G4 E4~ _ _ _",
+      "A: E4 _ F#4 G4 _ _ G4 _", "A: A4 G4 F#4 E4 _ _ C#4 _", "A: E4 _ G4 _ B4 _ A4 G4", "D: F#4 _ _ D4 _ _ - -",
     ],
-    A2: [
-      "Am: A4 B4 C5 E5 C5 B4 A4", "Am: E5 D5 C5 B4 C5 A4 _", "Dm: D5 E5 F5 A5 F5 E5 D5", "Am: C5 D5 E5 E5~ _ _ _",
-      "Dm: F5 E5 D5 A4 D5 F5 _", "Am: E5 D5 C5 B4 C5 A4 _", "E: B4 C5 D5 E5 D5 C5 B4", "Am: A4 _ _ A4 _ - -",
+    rise: [
+      "D: A4 _ D5 F#5 _ _ E5 D5", "G: B4 _ D5 G5 _ _ F#5 E5", "D: F#5 _ E5 D5 _ B4 A4 _", "A: E5~ _ _ _ C#5 _ A4 _",
+      "D: A4 _ D5 F#5 _ _ E5 D5", "G: B4 _ D5 G5 _ A5 G5 F#5", "A: E5 _ D5 C#5 B4 _ C#5 _", "D: D5 _ _ _ D5 _ - -",
     ],
-    B: [
-      "C: G5~ _ E5 G5 E5 C5 _", "G: D5 _ E5 F5 E5 D5 _", "F: C5 _ D5 F5 D5 C5 _", "C: E5~ _ _ G4 _ C5 _",
-      "C: G5~ _ E5 G5 E5 C5 _", "G: D5 _ E5 F5 E5 D5 _", "E: E5 _ D5 B4 D5 G#4 _", "Am: A4 _ _ A4 _ - -",
+    run: [
+      "D: D5 D5 F#5 D5 A4 A4 D5 A4", "G: B4 C#5 D5 E5 G5 _ D5 _", "A: E5 E5 G5 E5 C#5 C#5 E5 C#5", "A: A4 B4 C#5 D5 E5 _ C#5 _",
+      "G: G5 G5 B5 G5 D5 D5 G5 D5", "D: F#5 E5 D5 B4 A4 _ F#4 _", "A: G4 A4 B4 C#5 E5 D5 B4 C#5", "D: D5 _ D5 _ D5 _ - -",
     ],
-    C: [
-      "E: E4 _ F4 G#4 _ B4 _", "E: B4 _ A4 G#4 F4 E4 _", "Dm: F4 _ A4 D5 _ A4 _", "E: B4~ _ _ G#4 _ E4 _",
-      "E: E4 _ F4 G#4 _ B4 _", "Dm: D5 _ C5 A4 _ F4 _", "E: G#4 A4 B4 A4 G#4 F4 _", "E: E4 _ _ E4 _ - -",
+    dark: [
+      "Dm: D5~ _ _ _ A4 _ F4 _", "Gm: Bb4 _ A4 G4 A4 _ Bb4 _", "A: C#5 _ Bb4 A4 G4 _ A4 _", "A: E4 _ G4 _ A4~ _ _ _",
+      "Dm: F5~ _ _ _ D5 _ A4 _", "Gm: D5 _ C5 Bb4 A4 _ G4 _", "A: A4 Bb4 C#5 Bb4 A4 G4 F4 E4", "Dm: D4 _ _ D4 _ _ - -",
     ],
-    D: [
-      "Am: A5~ _ _ G5 F5 E5 _", "Dm: F5~ _ _ E5 D5 A4 _", "G: D5~ _ _ G5 F5 D5 _", "C: E5~ _ _ C5 _ E5 _",
-      "Dm: F5 E5 D5 A5 F5 D5 _", "Am: E5 C5 A4 E5 C5 A4 _", "E: B4 C5 D5 C5 B4 G#4 _", "Am: A4 _ _ A4 _ A4 _",
+    whirl: [
+      "D: A5~ _ _ _ F#5 _ D5 _", "G: B5~ _ _ _ G5 _ D5 _", "A: A5 G5 F#5 E5 G5 F#5 E5 D5", "D: F#5 _ D5 _ A4 _ _ _",
+      "D: A5~ _ _ _ F#5 _ D5 _", "G: B5~ _ _ _ G5 _ D5 _", "A: E5 F#5 G5 E5 C#5 D5 E5 C#5", "D: D5 _ A4 _ D5 _ - -",
     ],
   },
-  order: [["A", "Alone"], ["A2", "Full"], ["B", "High"], ["A2", "Full"], ["C", "Soft"], ["C", "Soft"], ["D", "High"], ["B", "Full"], ["A", "Full"]],
+  order: [
+    ["slow", "Full"], ["rise", "Full"], ["run", "Full"], ["dark", "Full"], ["rise", "High"], ["whirl", "High"],
+    ["run", "Full"], ["dark", "Soft"], ["whirl", "High"], ["run", "High"],
+  ],
 });
 
 // ── The Arab world ──────────────────────────────────────────────────────────
@@ -189,6 +214,7 @@ const GREEK = song({
 /** "Fanous" (the lantern): in the mode hijaz on D, over the rhythm maqsum, for oud. */
 const ARABIC = song({
   step: 0.112,
+  pace: { kind: "Steady" },
   meter: 16,
   pattern: "1.....1.1...5...",
   ornament: "Slide",
