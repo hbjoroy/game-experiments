@@ -40,6 +40,10 @@ const effectSteps = (effect: Effect): Steps => {
     // The rest of the beeper's vocabulary is only heard if a 3D cavern cannot use the modern kit.
     case "Hopped":
       return [[180, 0.02]];
+    case "HornsBlew":
+      return []; // on the long beat of the tune, where the bass is
+    case "Blown":
+      return [...Array(16).keys()].map((i) => [220 * Math.pow(1.09, i), 0.014] as const);
     case "GatesOpened":
       return arpeggio([196, 262, 330, 392], 0.04);
     case "LatchTick":
@@ -122,8 +126,9 @@ export type Sound = {
   readonly unlock: () => void;
   readonly play: (effect: Effect) => void;
   readonly setStyle: (style: Style) => void;
-  /** Which tune belongs to where the player is, and how much of the air there is used up, 0 to 1. */
-  readonly setPlace: (culture: Culture, used: number) => void;
+  /** Which tune belongs to where the player is, how much of the air there is used up (0 to 1), and how many
+   *  ticks the cavern has run. */
+  readonly setPlace: (culture: Culture, used: number, tick: number) => void;
   /** Whether the tune should be playing right now (e.g. only during play). */
   readonly setMusicActive: (active: boolean) => void;
   readonly toggleMute: () => boolean;
@@ -142,6 +147,9 @@ export const createSound = (level: MusicLevel): Sound => {
   let culture: Culture = "Norwegian";
   let position = 0;
   let airUsed = 0;
+  /** For a tune that follows the cavern's clock: its step 0, and when that was (audio time). */
+  let origin = 0;
+  let zero = 0;
   let style: Style = { kind: "Beeper" };
   let kit: Kit | undefined;
 
@@ -192,14 +200,23 @@ export const createSound = (level: MusicLevel): Sound => {
 
   // Look-ahead scheduler for the tune: queue notes a little ahead of the audio clock.
   const LOOKAHEAD = 0.2;
+  /** When step `index` of a clocked tune is due: early, by as much as the device plays late. */
+  const due = (index: number, step: number, ac: AudioContext): number =>
+    zero + (index - origin) * step - Math.min(0.15, [ac.baseLatency, ac.outputLatency].reduce((sum, lag) => sum + (Number.isFinite(lag) ? lag : 0), 0));
   const scheduleMusic = (): void => {
     const a = audio();
     if (a === undefined || musicLevel === "Off" || !musicActive || a.ac.state !== "running") return;
     const now = a.ac.currentTime;
-    if (nextNoteAt < now) nextNoteAt = now + 0.05;
+    const tune = SONGS[culture];
+    if (tune.pace.kind === "Clocked") {
+      // Skip what is already past, and start over from here after a jump in time.
+      const next = origin + Math.max(0, Math.ceil((now + 0.005 - due(origin, tune.step, a.ac)) / tune.step));
+      if (position < next || position > next + 3) position = next;
+      nextNoteAt = due(position, tune.step, a.ac);
+    } else if (nextNoteAt < now) nextNoteAt = now + 0.05;
     while (nextNoteAt < now + LOOKAHEAD) {
       const at = nextNoteAt;
-      const song = paced(SONGS[culture], airUsed);
+      const song = paced(tune, airUsed);
       const beat = position % song.meter;
       const bar = song.bars[Math.floor(position / song.meter) % song.bars.length];
       if (style.kind === "Modern") modern()?.step(song, position, at, style);
@@ -223,7 +240,7 @@ export const createSound = (level: MusicLevel): Sound => {
     play: (effect) => {
       // A new try goes on with the next part, so that a hard cavern is not always the same few bars.
       const part = PHRASE * SONGS[culture].meter;
-      if (effect.kind === "CavernEntered") position = Math.ceil(position / part) * part;
+      if (effect.kind === "CavernEntered") origin = position = Math.ceil(position / part) * part;
       const a = audio();
       if (a === undefined) return;
       if (style.kind === "Modern") modern()?.cue(effect, a.ac.currentTime, style.pan);
@@ -232,11 +249,14 @@ export const createSound = (level: MusicLevel): Sound => {
     setStyle: (next) => {
       style = next;
     },
-    setPlace: (next, used) => {
+    setPlace: (next, used, tick) => {
       airUsed = used;
+      // The two clocks are compared once a frame, so even the difference out unless it really jumped.
+      const start = (ctx?.currentTime ?? 0) - tick * TICK;
+      zero = Math.abs(start - zero) > 0.08 ? start : zero + (start - zero) * 0.05;
       if (culture === next) return;
       culture = next;
-      position = 0;
+      origin = position = 0;
     },
     setMusicActive: (active) => {
       musicActive = active;

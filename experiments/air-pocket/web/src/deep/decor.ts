@@ -3,12 +3,13 @@
 import * as T from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { LAMPS } from "../decor";
-import { assertNever, type Culture } from "../types";
+import { assertNever, type Breath, type Culture } from "../types";
 import { BAYS, CHAMBER_ROWS, chamberOf, isRock, runs, type Plan } from "./cave";
 import { createBatch, loose, mix, paint } from "./kit";
+import { createHornWall } from "./foundry";
 import type { Look } from "./look";
 
-type Decor = { readonly update: (time: number) => void };
+type Decor = { readonly update: (time: number, breath: Breath) => void };
 const STILL: Decor = { update: () => undefined };
 
 const add = (parent: T.Object3D, shape: T.BufferGeometry, material: T.Material): void => {
@@ -214,6 +215,104 @@ const tiles = (parent: T.Object3D, look: Look, plan: Plan): void => {
   add(parent, mergeGeometries(faces), look.standard({ map, roughness: 0.28, metalness: 0.05, emissive: 0xffffff, emissiveMap: map, emissiveIntensity: 0.1 }));
 };
 
+// ── The Balkans ─────────────────────────────────────────────────────────────
+
+/** Old masonry: courses of uneven blocks. */
+const masonryMap = () =>
+  paint(256, 256, (c) => {
+    c.fillStyle = "#3a3440";
+    c.fillRect(0, 0, 256, 256);
+    [...Array(8).keys()].forEach((row) => {
+      const wide = row % 2 === 0 ? 64 : 51.2;
+      [...Array(6).keys()].forEach((i) => {
+        const shade = 118 + ((row * 37 + i * 53) % 46);
+        c.fillStyle = `rgb(${shade + 14}, ${shade + 2}, ${shade - 8})`;
+        c.fillRect(i * wide + 2, row * 32 + 2, wide - 4, 28);
+      });
+    });
+  });
+
+/** An old stone bridge under the topmost catwalk, one tall arch across the ravine. */
+const bridge = (parent: T.Object3D, look: Look, plan: Plan): void => {
+  const [half, top] = [7.6, plan.top(3) - 0.28];
+  const shape = new T.Shape([new T.Vector2(-half, -1), new T.Vector2(half, -1), new T.Vector2(half, top), new T.Vector2(-half, top)]);
+  const arch = new T.Path();
+  arch.moveTo(-5.5, -0.9);
+  arch.lineTo(-5.5, 3.6);
+  arch.absellipse(0, 3.6, 5.5, top - 4.5, Math.PI, 0, true);
+  arch.lineTo(5.5, -0.9);
+  arch.closePath();
+  shape.holes.push(arch);
+  const wall = new T.ExtrudeGeometry(shape, { depth: 1, bevelEnabled: false, curveSegments: 40 });
+  const map = masonryMap();
+  map.repeat.set(0.3, 0.3);
+  const z = plan.z(3) - 1.75;
+  add(parent, wall.translate(0, 0, z), look.standard({ color: 0x9a90a8, map, roughness: 0.95 }));
+  // The stones of the arch itself stand out a little.
+  const stones = [...Array(27).keys()].map((i) => {
+    const a = (Math.PI * (i + 0.5)) / 27;
+    const [x, y] = [Math.cos(a) * 5.62, 3.6 + Math.sin(a) * (top - 4.38)];
+    return loose(new T.BoxGeometry(0.52, 0.6, 1.16)).rotateZ(Math.atan2(Math.sin(a) * 5.62, Math.cos(a) * (top - 4.38)) - Math.PI / 2).translate(x, y, z + 0.5);
+  });
+  add(parent, mergeGeometries(stones), look.standard({ color: 0x8a7c84, roughness: 0.9 }));
+};
+
+/** Woven rug: stripes with stepped diamonds. */
+const rugMap = () =>
+  paint(192, 256, (c) => {
+    const band = (y: number, h: number, color: string): void => {
+      c.fillStyle = color;
+      c.fillRect(0, y, 192, h);
+    };
+    band(0, 256, "#8c1f24");
+    [0, 236].forEach((y) => band(y, 20, "#1c2a4a"));
+    [24, 226].forEach((y) => band(y, 6, "#d8b46a"));
+    const diamond = (x: number, y: number, n: number, color: string): void => {
+      c.fillStyle = color;
+      [...Array(2 * n + 1).keys()].forEach((k) => {
+        const w = (n + 1 - Math.abs(k - n)) * 12;
+        c.fillRect(x - w / 2, y + (k - n) * 6 - 3, w, 6);
+      });
+    };
+    [80, 176].forEach((y) =>
+      [48, 144].forEach((x) => {
+        diamond(x, y, 6, "#d8b46a");
+        diamond(x, y, 4, "#1c2a4a");
+        diamond(x, y, 2, "#c8602a");
+      }));
+    diamond(96, 128, 4, "#e8d8b0");
+    diamond(96, 128, 2, "#1c2a4a");
+  });
+
+/** Rugs hung out over the railings: middle, and the row of the catwalk. */
+const RUGS = [[-13.6, 9], [-9.5, 7], [-14.6, 3], [2.5, 7], [12.6, 9], [9.4, 9], [12.4, 3]] as const;
+const rugs = (parent: T.Object3D, look: Look, plan: Plan): void => {
+  const map = rugMap();
+  const cloth = new T.PlaneGeometry(1.15, 0.98);
+  add(parent, mergeGeometries(RUGS.map(([x, row]) => cloth.clone().translate(x, plan.top(row) + 0.52, plan.z(row) - 0.6))), look.standard({ map, roughness: 1, side: T.DoubleSide, emissive: 0xffffff, emissiveMap: map, emissiveIntensity: 0.12 }));
+};
+
+/** Strings of little lamps over the catwalks, as for a wedding. */
+const strings = (parent: T.Object3D, look: Look, plan: Plan): void => {
+  const lines = runs(plan, (code, _, row) => (code === 1 || code === 17) && row < 13).filter(({ from, to }) => to - from >= 3);
+  const bulbs = lines.map(({ row, from, to }) => {
+    const n = Math.round((to - from) / 0.62);
+    return [...Array(n + 1).keys()].map((i) => {
+      const t = i / n;
+      return new T.Vector3(mix(plan.left(from) + 0.1, plan.left(to) - 0.1, t), plan.top(row) + 2.05 - Math.sin(t * Math.PI) * 0.4, plan.z(row) - 0.66);
+    });
+  });
+  const wire = bulbs.map((line) => loose(new T.TubeGeometry(new T.CatmullRomCurve3(line), line.length * 2, 0.014, 4)));
+  add(parent, mergeGeometries(wire), look.dark);
+  [0xffc060, 0xff7a30, 0xffe0a0].forEach((color, k) => {
+    const mine = bulbs.flatMap((line) => line.filter((_, i) => i % 3 === k));
+    if (mine.length > 0) parent.add(new T.Mesh(mergeGeometries(mine.map((p) => new T.SphereGeometry(0.062, 8, 6).translate(p.x, p.y - 0.07, p.z))), look.light(color, 2.4)));
+  });
+};
+
+/** x, height and size of the great horns under the bridge. */
+const GREAT_HORNS = [[-3.7, 4.6, 1.05], [0, 4.3, 1.25], [3.7, 4.6, 1.05], [-2.05, 7.7, 1.05], [2.05, 7.7, 1.05], [0, 10.1, 0.8]] as const;
+
 // ── All together ────────────────────────────────────────────────────────────
 
 export const createDecor = (parent: T.Object3D, look: Look, plan: Plan, culture: Culture): Decor => {
@@ -226,6 +325,13 @@ export const createDecor = (parent: T.Object3D, look: Look, plan: Plan, culture:
       arches(parent, look, plan);
       tiles(parent, look, plan);
       return lanterns(parent, look, plan);
+    case "Balkan": {
+      bridge(parent, look, plan);
+      rugs(parent, look, plan);
+      strings(parent, look, plan);
+      const blow = createHornWall(parent, look, plan, GREAT_HORNS);
+      return { update: (_, breath) => blow(breath) };
+    }
     default:
       return assertNever(culture);
   }

@@ -27,20 +27,22 @@ const DOWN: Readonly<Record<Hints, string>> = { keys: "↓", touch: "▼", pad: 
 const GO_ON: Readonly<Record<Hints, string>> = { keys: "Space", touch: "Tap", pad: "A" };
 
 /** What to say the first time something new turns up. */
-const lesson = (e: Effect, hints: Hints): string | undefined => {
+const lesson = (e: Effect, s: Scene, hints: Hints): string | undefined => {
   switch (e.kind) {
-    case "CavernEntered": return `New move: press ${DOWN[hints]} to hop off the front of a catwalk`;
+    case "Blown": return "Hold a direction as it blows to be thrown that way";
+    case "CavernEntered": return s.culture === "Balkan" ? "The horns blow on the long beat of the dance" : `New move: press ${DOWN[hints]} to hop off the front of a catwalk`;
     case "GatesOpened": return "The gates are open, but not for long";
     default: return undefined;
   }
 };
 
 /** The marker over what the dynamite is about, and the line that explains it. */
-const MARKER: Readonly<Record<Guide["kind"], string>> = { Blast: "Blast here", Fetch: "Dynamite", Run: "Run!" };
+const MARKER: Readonly<Record<Guide["kind"], string>> = { Blast: "Blast here", Fetch: "Dynamite", Run: "Run!", Stand: "Stand here" };
 const EXPLAIN: Readonly<Record<Guide["kind"], string>> = {
   Blast: "You have dynamite. Walk into the rubble to blast it away",
   Fetch: "This rubble won't budge. Fetch the dynamite",
   Run: "The fuse is lit. Run!",
+  Stand: "Stand on the horn. When it blows, it throws you up",
 };
 /** A guide and where it is on the page (CSS px). */
 export type Marker = { readonly guide: Guide; readonly x: number; readonly y: number };
@@ -73,18 +75,18 @@ export const createHud = (parent: HTMLElement) => {
   const marker = el(root, "hud-marker");
   const markerText = text(el(marker, "hud-marker-text"));
   const fuse = el(el(marker, "hud-fuse"), "hud-fill");
-  const learned = new Set<Effect["kind"]>();
+  const learned = new Set<string>();
   let toastUntil = 0;
   let hints: Hints = "keys";
   /** Once some rubble has been blasted, the marker is enough. */
   let blasting: "New" | "Known" = "New";
 
   return {
-    react: (e: Effect, now: number): void => {
+    react: (e: Effect, s: Scene, now: number): void => {
       if (e.kind === "Blast") blasting = "Known";
-      const line = lesson(e, hints);
-      if (line === undefined || learned.has(e.kind)) return;
-      learned.add(e.kind);
+      const line = lesson(e, s, hints);
+      if (line === undefined || learned.has(line)) return;
+      learned.add(line);
       toast.textContent = line;
       toastUntil = now + (e.kind === "CavernEntered" ? 9000 : 4500);
     },
@@ -103,7 +105,7 @@ export const createHud = (parent: HTMLElement) => {
       sound(c.sound);
       const playing = moment === "Playing";
       const guide = playing ? mark?.guide : undefined;
-      if (guide && (blasting === "New" || guide.kind === "Run")) {
+      if (guide && (blasting === "New" || guide.kind === "Run" || guide.kind === "Stand")) {
         toast.textContent = EXPLAIN[guide.kind];
         toastUntil = now + 300;
       }

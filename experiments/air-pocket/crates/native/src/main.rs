@@ -7,8 +7,8 @@
 
 use air_pocket_core::level::Theme;
 use air_pocket_core::{
-    self as game, Button, ChargeView, Controls, Drift, Event, FixedStep, LatchView, Lock, Look,
-    Scene, State, TICKS_PER_SECOND, View,
+    self as game, BreathView, Button, ChargeView, Controls, CraneView, Drift, Event, FixedStep,
+    LatchView, Lock, Look, Scene, State, TICKS_PER_SECOND, View,
 };
 use macroquad::prelude::*;
 
@@ -134,6 +134,15 @@ fn colors(theme: Theme) -> Colors {
             hazard: c(0xff_e14d),
             band: c(0x6a_1c14),
         },
+        Theme::Brass => Colors {
+            bg: c(0x05_0814),
+            floor: c(0xe0_a040),
+            wall: c(0x3a_3a66),
+            crumble: c(0xd0_a060),
+            belt: c(0xb8_bcd0),
+            hazard: c(0xff_7a3d),
+            band: c(0x3a_3a66),
+        },
     }
 }
 
@@ -176,7 +185,7 @@ fn draw(view: &View) {
                 );
             });
             centred(
-                "Arrows/A D move, Space/Up jump, Down hop, 1-3 practice",
+                "Arrows/A D move, Space/Up jump, Down hop, 1-4 practice",
                 150.0,
                 8.0,
                 GRAY,
@@ -213,7 +222,7 @@ fn draw(view: &View) {
     }
 }
 
-/// Levers and dynamite.
+/// Levers, dynamite and the crane.
 fn draw_devices(s: &Scene, c: &Colors) {
     let lever = match s.latch {
         LatchView::Shut => RED,
@@ -229,11 +238,12 @@ fn draw_devices(s: &Scene, c: &Colors) {
         };
         block(x as f32 + 1.0, y as f32 + 4.0, 6.0, 4.0, c.hazard);
     });
+    if let CraneView::Running { x, y, .. } = s.crane {
+        block(x as f32, y as f32, 24.0, 4.0, c.belt);
+    }
 }
 
-fn draw_scene(s: &Scene) {
-    let c = colors(s.theme);
-    block(0.0, 0.0, SCREEN_W, PLAY_H, c.bg);
+fn draw_tiles(s: &Scene, c: &Colors) {
     s.tiles.iter().enumerate().for_each(|(i, &code)| {
         let (x, y) = ((i % 32) as f32 * 8.0, (i / 32) as f32 * 8.0);
         match code {
@@ -249,10 +259,25 @@ fn draw_scene(s: &Scene) {
             6 => block(x, y, 7.0, 7.0, c.crumble),
             7 => block(x + 2.0, y, 4.0, 8.0, c.belt),
             16 => block(x + 2.0, y, 4.0, 1.0, c.belt),
+            17 => {
+                let color = match s.breath {
+                    BreathView::Rest => c.floor,
+                    BreathView::Swell { .. } => ORANGE,
+                    BreathView::Blow { .. } => WHITE,
+                };
+                block(x, y, 8.0, 4.0, color);
+            }
+            18 => block(x, y, 8.0, 8.0, ORANGE),
             8..=15 => block(x, y, 8.0 - f32::from(code - 8), 3.0, c.crumble),
             _ => {}
         }
     });
+}
+
+fn draw_scene(s: &Scene) {
+    let c = colors(s.theme);
+    block(0.0, 0.0, SCREEN_W, PLAY_H, c.bg);
+    draw_tiles(s, &c);
     draw_devices(s, &c);
     let exit_color = match s.exit.lock {
         Lock::Open if (s.tick / 6).is_multiple_of(2) => WHITE,

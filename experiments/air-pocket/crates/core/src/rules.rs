@@ -6,12 +6,12 @@ use crate::devices::{
 use crate::level::{Level, LevelError, parse};
 use crate::levels::LEVELS;
 use crate::model::{
-    AIR_DRAIN_PER_TICK, Button, Cavern, Charge, Controls, DYING_TICKS, EXIT_SIZE, EXTRA_LIFE_EVERY,
-    Effect, Event, ITEM_POINTS, Latch, Motion, Phase, Player, Point, Run, START_LIVES, Space,
-    State,
+    AIR_DRAIN_PER_TICK, Breath, Button, Cavern, Charge, Controls, DYING_TICKS, EXIT_SIZE,
+    EXTRA_LIFE_EVERY, Effect, Event, ITEM_POINTS, Latch, Motion, Phase, Player, Point, Run,
+    START_LIVES, Space, State, Thrust, Tile,
 };
 use crate::physics::{
-    Outcome, Rect, hits_guardian, player_rect, settle_depth, step_guardian, step_player,
+    Ground, Outcome, Rect, hits_guardian, player_rect, settle_depth, step_guardian, step_player,
     touches_hazard, wear_floor,
 };
 
@@ -168,20 +168,26 @@ fn move_player(
         Space::Terraced { .. } => controls,
     };
     let was_airborne = cavern.player.motion != Motion::Grounded;
-    let (player, outcome) = step_player(&cavern.tiles, cavern.player, controls);
-    let player = settle_depth(level.space, &cavern.tiles, player);
+    let ground = Ground::at(level, &cavern.tiles, cavern.tick.wrapping_add(1));
+    let (player, outcome) = step_player(ground, cavern.player, controls);
+    let player = settle_depth(level.space, ground, player);
     let started = match outcome {
         Outcome::Jumped => Some(Effect::Jumped),
         Outcome::Hopped => Some(Effect::Hopped),
+        Outcome::Blown => Some(Effect::Blown),
         Outcome::Moved | Outcome::FatalFall => None,
     };
     let airborne = match player.motion {
-        Motion::Jumping { frame, .. } => Some(Effect::JumpStep { frame }),
+        Motion::Jumping {
+            thrust: Thrust::Legs,
+            frame,
+            ..
+        } => Some(Effect::JumpStep { frame }),
         Motion::Falling { from_y } => Some(Effect::FallStep {
             drop: player.pos.y - from_y,
         }),
         Motion::Grounded if was_airborne && outcome == Outcome::Moved => Some(Effect::Landed),
-        Motion::Grounded | Motion::Hopping { .. } => None,
+        Motion::Grounded | Motion::Jumping { .. } | Motion::Hopping { .. } => None,
     };
     let effects = started.into_iter().chain(airborne).collect();
     (player, outcome, effects)
@@ -228,8 +234,10 @@ pub(crate) fn play(levels: &[Level], run: Run, controls: Controls) -> (Phase, Ve
     let (run, scored) = add_score(Run { cavern, ..run }, ITEM_POINTS * taken.len() as u32);
 
     let left = run.cavern.items.len();
+    let horns = Breath::at(tick) == Breath::Blow(0) && run.cavern.tiles.contains(&Tile::Horn);
     let effects = moves
         .into_iter()
+        .chain(horns.then_some(Effect::HornsBlew))
         .chain(latched)
         .chain(dynamite)
         .chain(taken.iter().map(|_| Effect::ItemCollected { left }))

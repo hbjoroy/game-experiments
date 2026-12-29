@@ -58,6 +58,10 @@ const THEMES: Readonly<Record<Theme, Colors>> = {
     bg: "#140605", floor: "#ff8a3d", floorDark: "#9a3a12", wall: "#6a1c14", mortar: "#2a0806",
     crumble: "#ffb36b", belt: "#d0c0b8", beltDark: "#5a3a30", hazard: "#ffe14d", accent: "#ff5a3d", band: "#6a1c14",
   },
+  Brass: {
+    bg: "#050814", floor: "#e0a040", floorDark: "#7a4c18", wall: "#3a3a66", mortar: "#14142c",
+    crumble: "#d0a060", belt: "#b8bcd0", beltDark: "#3a3e5a", hazard: "#ff7a3d", accent: "#ffc04a", band: "#3a3a66",
+  },
 };
 
 const CRYSTAL_COLORS = ["#7dfcff", "#ff7dfc", "#fff17d", "#7dff9a"] as const;
@@ -74,7 +78,9 @@ const rect = (ctx: CanvasRenderingContext2D, color: string, x: number, y: number
 /** Deterministic per-pixel noise in [0, 1) for crumble holes. */
 const noise = (x: number, y: number): number => (((x * 73856093) ^ (y * 19349663)) >>> 0) % 1000 / 1000;
 
-const drawTile = (ctx: CanvasRenderingContext2D, code: number, x: number, y: number, c: Colors, tick: number): void => {
+const range = (n: number): readonly number[] => [...Array(n).keys()];
+
+const drawTile = (ctx: CanvasRenderingContext2D, code: number, x: number, y: number, c: Colors, { tick, breath }: Scene): void => {
   switch (code) {
     case 0:
       return;
@@ -120,6 +126,21 @@ const drawTile = (ctx: CanvasRenderingContext2D, code: number, x: number, y: num
       rect(ctx, c.beltDark, x + 1, y, 1, TILE);
       rect(ctx, c.beltDark, x + 6, y, 1, TILE);
       return;
+    case 17: {
+      // horn: a bell set into the floor
+      const [rim, deep] = [breath.kind === "Blow" ? WHITE : breath.kind === "Swell" && breath.done > 0.5 ? c.accent : c.floor, "#1a0e04"];
+      rect(ctx, rim, x, y, TILE, 2);
+      rect(ctx, deep, x, y + 2, TILE, 1);
+      rect(ctx, c.floorDark, x + 1, y + 3, TILE - 2, 3);
+      if (breath.kind === "Blow") [1, 4, 6].forEach((dx, i) => rect(ctx, "#ffe6b0", x + dx, y - 6 - breath.done * 34 - i * 5, 1, 5));
+      return;
+    }
+    case 18: {
+      // molten metal: a slow, bright surface
+      rect(ctx, "#a85a10", x, y, TILE, TILE);
+      range(TILE).forEach((px) => rect(ctx, "#ffd060", x + px, y + 1 + Math.round(Math.sin((x + px) * 0.4 + tick * 0.06)), 1, 2));
+      return;
+    }
     default: {
       if (code >= 8 && code <= 15) {
         // Crumbling floor sinks: its rows slide down one pixel per stage, emptying from the top.
@@ -181,6 +202,18 @@ const drawDevices = (ctx: CanvasRenderingContext2D, s: Scene): void => {
   });
 };
 
+/** A bucket on two cables from a rail. */
+const drawCrane = (ctx: CanvasRenderingContext2D, crane: Scene["crane"], c: Colors): void => {
+  if (crane.kind === "None") return;
+  const { x, y, min, max } = crane;
+  rect(ctx, c.beltDark, min - 4, y - 32, max - min + 32, 2);
+  rect(ctx, c.belt, x + 9, y - 32, 6, 3);
+  [2, 21].forEach((dx) => rect(ctx, c.belt, x + dx, y - 29, 1, 29));
+  rect(ctx, c.belt, x + 2, y - 30, 20, 1);
+  rect(ctx, c.accent, x, y, 24, 2);
+  range(4).forEach((i) => rect(ctx, c.beltDark, x + 1 + i, y + 2 + i, 22 - 2 * i, 1));
+};
+
 // ── Screens ─────────────────────────────────────────────────────────────────
 
 const drawHud = (ctx: CanvasRenderingContext2D, s: Scene, c: Colors, hiScore: number, sound: string): void => {
@@ -210,7 +243,8 @@ const drawScene = (ctx: CanvasRenderingContext2D, s: Scene): void => {
   const c = THEMES[s.theme];
   rect(ctx, c.bg, 0, 0, SCREEN_W, PLAY_H);
   drawDecor(ctx, s.culture, s.tick);
-  s.tiles.forEach((code, i) => drawTile(ctx, code, (i % COLS) * TILE, Math.floor(i / COLS) * TILE, c, s.tick));
+  s.tiles.forEach((code, i) => drawTile(ctx, code, (i % COLS) * TILE, Math.floor(i / COLS) * TILE, c, s));
+  drawCrane(ctx, s.crane, c);
   drawExit(ctx, s.exit, c, s.tick);
   s.items.forEach((item, i) => {
     const color = CRYSTAL_COLORS[(Math.floor(s.tick / 8) + i) % CRYSTAL_COLORS.length] ?? WHITE;
@@ -234,8 +268,8 @@ export const hintsFor = ({ touch, gamepad }: RenderContext): Hints => (touch ? "
 
 const HELP: Readonly<Record<Hints, readonly string[]>> = {
   touch: ["LEFT THUMB: MOVE    RIGHT THUMB: JUMP", "HOLD A DIRECTION AND TAP JUMP", "TO JUMP SIDEWAYS", "TAP TO START"],
-  keys: ["ARROWS / A D: MOVE    SPACE / UP: JUMP", "PRACTICE: 1-3    M: SOUND    N: MUSIC", "F: FULLSCREEN    T: TOUCH CONTROLS", "PRESS SPACE TO START"],
-  pad: ["D-PAD / STICK: MOVE    A / B: JUMP", "PRACTICE: 1-3    M: SOUND    N: MUSIC", "F: FULLSCREEN    T: TOUCH CONTROLS", "PRESS A OR START"],
+  keys: ["ARROWS / A D: MOVE    SPACE / UP: JUMP", "PRACTICE: 1-4    M: SOUND    N: MUSIC", "F: FULLSCREEN    T: TOUCH CONTROLS", "PRESS SPACE TO START"],
+  pad: ["D-PAD / STICK: MOVE    A / B: JUMP", "PRACTICE: 1-4    M: SOUND    N: MUSIC", "F: FULLSCREEN    T: TOUCH CONTROLS", "PRESS A OR START"],
 };
 
 /** The button that continues, for short prompts. */
@@ -244,14 +278,14 @@ const PRESS: Readonly<Record<Hints, string>> = { touch: "TAP", keys: "SPACE", pa
 const drawTitle = (ctx: CanvasRenderingContext2D, levels: readonly string[], now: number, hints: Hints): void => {
   rect(ctx, "#0b0d14", 0, 0, SCREEN_W, SCREEN_H);
   drawText(ctx, "AIR POCKET", SCREEN_W / 2, 18, "#ffd23f", { scale: 3, align: "center" });
-  drawText(ctx, "A SHIFT IN THREE CAVERNS", SCREEN_W / 2, 40, DIM, { align: "center" });
+  drawText(ctx, "A SHIFT IN FOUR CAVERNS", SCREEN_W / 2, 40, DIM, { align: "center" });
   drawSprite(ctx, MINER.stand, MINER_PALETTE, 40, 56);
   drawSprite(ctx, CRYSTAL, { c: "#7dfcff", C: WHITE }, 60, 64);
   drawSprite(ctx, LAMPMOTH[Math.floor(now / 200) % 2] ?? LAMPMOTH[0], LAMPMOTH_PALETTE, 200, 60);
   drawText(ctx, "GRAB EVERY CRYSTAL, THEN", SCREEN_W / 2, 60, WHITE, { align: "center" });
   drawText(ctx, "RIDE THE LIFT OUT", SCREEN_W / 2, 68, WHITE, { align: "center" });
   drawText(ctx, "BEFORE YOUR AIR RUNS OUT.", SCREEN_W / 2, 76, WHITE, { align: "center" });
-  levels.forEach((name, i) => drawText(ctx, `${i + 1}. ${name}`, SCREEN_W / 2, 96 + i * 9, "#9effa0", { align: "center" }));
+  levels.forEach((name, i) => drawText(ctx, `${i + 1}. ${name}`, SCREEN_W / 2, 93 + i * 9, "#9effa0", { align: "center" }));
   const help = HELP[hints];
   help.slice(0, 3).forEach((line, i) => drawText(ctx, line, SCREEN_W / 2, 136 + i * 9, DIM, { align: "center" }));
   if (Math.floor(now / 500) % 2 === 0) drawText(ctx, help[3] ?? "", SCREEN_W / 2, 172, WHITE, { align: "center" });

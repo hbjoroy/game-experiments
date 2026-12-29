@@ -24,8 +24,9 @@ export type Bar = {
 /** Per step of a bar: "X" strong, "x" soft, "." nothing. */
 export type Drums = { readonly low: string; readonly high: string };
 
-/** Whether a tune keeps its speed, or gets faster while the air runs out, `to` this many seconds per step. */
-export type Pace = { readonly kind: "Steady" } | { readonly kind: "Quickening"; readonly to: number };
+/** Whether a tune keeps its speed, follows the clock of the cavern (its horns blow on the long beat), or
+ *  gets faster while the air runs out, `to` this many seconds per step. */
+export type Pace = { readonly kind: "Steady" } | { readonly kind: "Clocked" } | { readonly kind: "Quickening"; readonly to: number };
 
 export type Song = {
   /** Seconds per step, to begin with. */
@@ -38,6 +39,8 @@ export type Song = {
   /** What marks an ornamented note: a quick turn (fiddle), a tremolo (bouzouki) or a slide (oud). */
   readonly ornament: "Turn" | "Tremolo" | "Slide";
   readonly drums: Drums;
+  /** Who plays it where there is a whole band (deep/sound.ts). */
+  readonly band: "Oud" | "Brass";
   readonly bars: readonly Bar[];
 };
 
@@ -46,7 +49,7 @@ export const PHRASE = 8;
 
 /** A song at the speed it has once a share of the air (0 to 1) is used up. */
 export const paced = (song: Song, used: number): Song =>
-  song.pace.kind === "Steady" ? song : { ...song, step: song.step * Math.pow(song.pace.to / song.step, Math.pow(used, 0.75)) };
+  song.pace.kind !== "Quickening" ? song : { ...song, step: song.step * Math.pow(song.pace.to / song.step, Math.pow(used, 0.75)) };
 
 /** One stroke of the bow or the plectrum. `from`: the pitch it slides up from. */
 export type Stroke = { readonly at: number; readonly seconds: number; readonly hz: number; readonly from: number };
@@ -133,6 +136,7 @@ const NORWEGIAN = song({
   pattern: "1.c.5.c.",
   ornament: "Turn",
   drums: { low: "X...X...", high: "..x...X." },
+  band: "Oud",
   chords: {
     D: "D3 A3 A3 D4 F#4", A: "A2 E3 A3 C#4 E4", G: "G2 D3 G3 B3 D4", Em: "E3 B3 G3 B3 E4", E: "E3 B3 G#3 B3 E4", Bm: "B2 F#3 B3 D4 F#4",
     drone: "G2 D3 G3 D4 G4",
@@ -180,6 +184,7 @@ const GREEK = song({
   pattern: "1.c.5.c.",
   ornament: "Tremolo",
   drums: { low: "X.......", high: "..X...X." },
+  band: "Oud",
   chords: { D: "D3 A3 A3 D4 F#4", A: "A2 E3 A3 C#4 E4", G: "G2 D3 G3 B3 D4", Dm: "D3 A3 A3 D4 F4", Gm: "G2 D3 G3 Bb3 D4" },
   parts: {
     slow: [
@@ -219,6 +224,7 @@ const ARABIC = song({
   pattern: "1.....1.1...5...",
   ornament: "Slide",
   drums: { low: "X.......X.......", high: "..x...x.....X..x" },
+  band: "Oud",
   chords: { D: "D2 A2 A3 D4 F#4", D5: "D2 A2 A3 D4 A4", Gm: "G1 D2 G3 Bb3 D4", Cm: "C2 G2 G3 C4 Eb4", Eb: "Eb2 Bb2 G3 Bb3 Eb4" },
   parts: {
     A: [
@@ -249,4 +255,44 @@ const ARABIC = song({
   order: [["A", "Alone"], ["A", "Full"], ["B", "High"], ["D", "Full"], ["C", "Soft"], ["A", "Full"], ["B", "Soft"], ["D", "High"]],
 });
 
-export const SONGS: Readonly<Record<Culture, Song>> = { Norwegian: NORWEGIAN, Greek: GREEK, Arabic: ARABIC };
+// ── The Balkans ─────────────────────────────────────────────────────────────
+
+/** "Truba" (horn): a dance for brass band in nine, counted 2 + 2 + 2 + 3. A step lasts as long as
+ *  STEP_TICKS in the core, so that the horns of the cavern blow on the long beat. */
+const BALKAN = song({
+  step: 11 / 60,
+  pace: { kind: "Clocked" },
+  meter: 9,
+  pattern: "1c5c1c5cc",
+  ornament: "Turn",
+  drums: { low: "X...X.X..", high: "..X..x.XX" },
+  band: "Brass",
+  chords: {
+    E: "E2 B2 G#3 B3 E4", F: "F2 C3 A3 C4 F4", Am: "A2 E3 A3 C4 E4", Dm: "D3 A2 A3 D4 F4", G: "G2 D3 B3 D4 G4", C: "C3 G2 G3 C4 E4",
+  },
+  parts: {
+    call: [
+      "E: B4 _ B4 C5 B4 A4 G#4 A4 B4", "E: A4 _ G#4 A4 F4 _ E4 _ _", "E: B4 _ B4 C5 D5 C5 B4 A4 G#4", "F: A4 _ C5 _ A4 G#4 F4~ _ _",
+      "E: E4 F4 G#4 A4 B4 _ C5 B4 A4", "Dm: A4 _ F4 A4 D5 _ C5 B4 A4", "F: C5 B4 A4 C5 B4 A4 G#4 A4 F4", "E: E4 _ E4 _ E4 _ - - -",
+    ],
+    song: [
+      "Am: C5 _ _ B4 A4 _ E5 _ _", "Dm: D5 _ C5 D5 F5 _ E5 D5 C5", "G: B4 _ D5 _ G5 _ F5 E5 D5", "C: E5~ _ _ D5 C5 _ G4 _ _",
+      "Am: A4 B4 C5 D5 E5 _ A5 _ _", "Dm: F5 E5 D5 E5 F5 _ D5 C5 B4", "E: B4 _ G#4 B4 D5 C5 B4 _ G#4", "Am: A4 _ A4 _ A4 _ - - -",
+    ],
+    answer: [
+      "E: E5 _ E5 F5 E5 D5 C5 B4 C5", "E: B4 _ C5 B4 A4 G#4 B4 _ _", "F: A4 _ C5 F5 E5 D5 C5 B4 A4", "E: G#4 A4 B4 G#4 E4 _ B4~ _ _",
+      "E: E5 _ E5 F5 G#5 F5 E5 D5 C5", "Dm: D5 _ F5 _ A5 _ G#5 F5 D5", "F: C5 D5 C5 A4 F4 A4 C5 B4 A4", "E: G#4 _ E4 _ E5 _ - - -",
+    ],
+    slow: [
+      "Am: E5~ _ _ _ D5 _ C5 B4 A4", "E: B4~ _ _ _ G#4 _ E4 _ _", "Dm: F4 _ A4 _ D5 _ F5 E5 D5", "Am: E5~ _ _ _ C5 _ A4 _ _",
+      "F: A5~ _ _ _ F5 _ E5 D5 C5", "C: G5 _ E5 _ C5 _ E5 _ _", "Dm: D5 C5 A4 F4 A4 _ D5 C5 B4", "E: B4 _ G#4 _ E4 _ - - -",
+    ],
+    shout: [
+      "E: E5 E5 - E5 E5 - G#5 A5 B5", "E: B5 _ A5 G#5 F5 _ E5~ _ _", "F: F5 F5 - F5 F5 - A5 G#5 F5", "E: E5 _ G#5 _ E5 _ B4 _ _",
+      "Am: A5 _ _ G#5 A5 _ E5 C5 A4", "Dm: F5 _ _ E5 F5 _ D5 A4 F4", "E: E4 G#4 B4 D5 C5 B4 A4 G#4 F4", "E: E4 _ E5 _ E4 _ - - -",
+    ],
+  },
+  order: [["call", "Full"], ["answer", "High"], ["song", "Full"], ["shout", "High"], ["slow", "Soft"], ["call", "Full"], ["song", "High"], ["shout", "High"]],
+});
+
+export const SONGS: Readonly<Record<Culture, Song>> = { Norwegian: NORWEGIAN, Greek: GREEK, Arabic: ARABIC, Balkan: BALKAN };

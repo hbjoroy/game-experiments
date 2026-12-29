@@ -5,7 +5,7 @@ import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
-import type { Effect, Point, Scene } from "../types";
+import type { Effect, Point, Scene, Theme } from "../types";
 import { createGuardians, createMiner } from "./actors";
 import { createCave, planOf, type Plan } from "./cave";
 import { createDecor } from "./decor";
@@ -20,6 +20,16 @@ export type Moment = "Playing" | "Dying" | "Completing" | "Victory";
 
 /** Where the pixel version draws the cavern on the page (CSS px): the 3D view starts out in the same place. */
 export type FlatFrame = { readonly centreX: number; readonly centreY: number; readonly tile: number };
+
+/** Light and air of a cavern, and how far the camera swings round while the player climbs (radians). */
+type Air = { readonly dark: number; readonly fog: number; readonly above: number; readonly below: number; readonly glow: number; readonly swing: number };
+const FURNACE: Air = { dark: 0x0c0405, fog: 0x1c0806, above: 0xa3a4d8, below: 0xd2521c, glow: 0xff5a1a, swing: 0 };
+const AIR: Readonly<Record<Theme, Air>> = {
+  Amber: FURNACE,
+  Moss: FURNACE,
+  Ember: FURNACE,
+  Brass: { dark: 0x04060f, fog: 0x0a1030, above: 0x8fa6ff, below: 0xc98a30, glow: 0xffb030, swing: 0.6 },
+};
 
 /** Seconds for the flat picture to unfold into depth. */
 const UNFOLD = 3.4;
@@ -37,8 +47,9 @@ export const createStage = (container: HTMLElement, untouched: (level: number) =
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
 
   const scene = new T.Scene();
-  scene.background = new T.Color(0x0c0405);
-  scene.fog = new T.Fog(0x1c0806, 40, 80);
+  const [dark, fog] = [new T.Color(FURNACE.dark), new T.Fog(FURNACE.fog, 40, 80)];
+  scene.background = dark;
+  scene.fog = fog;
   scene.environment = look.environment;
   const camera = new T.PerspectiveCamera(28, 1, 1, 200);
   // Squashed flat at first, then stretched into the screen.
@@ -46,7 +57,7 @@ export const createStage = (container: HTMLElement, untouched: (level: number) =
   scene.add(world);
 
   // Cool light from above against the warm glow from below: that contrast is what shows the shapes.
-  const sky = new T.HemisphereLight(0xa3a4d8, 0xd2521c, 1);
+  const sky = new T.HemisphereLight(FURNACE.above, FURNACE.below, 1);
   const key = new T.DirectionalLight(0xffeee0, 1);
   key.castShadow = true;
   key.shadow.mapSize.set(2048, 2048);
@@ -55,9 +66,9 @@ export const createStage = (container: HTMLElement, untouched: (level: number) =
   Object.assign(key.shadow.camera, { left: -19, right: 19, top: 15, bottom: -13, near: 1, far: 60 });
   key.position.set(-7, 25, 19);
   key.target.position.set(0, 6, -4);
-  const furnace = new T.PointLight(0xff5a1a, 0, 26, 1.5);
+  const furnace = new T.PointLight(FURNACE.glow, 0, 26, 1.5);
   furnace.position.set(0, 3, -10.5);
-  const under = new T.PointLight(0xff6a24, 0, 20, 1.6);
+  const under = new T.PointLight(FURNACE.glow, 0, 20, 1.6);
   under.position.set(0, -1.6, 6);
   const flash = new T.PointLight(0xffc070, 0, 30, 1.2);
   scene.add(sky, key, key.target, furnace, under, flash);
@@ -85,6 +96,9 @@ export const createStage = (container: HTMLElement, untouched: (level: number) =
   let clock = 0;
   let shake = 0;
   let follow = { x: 0, y: 7 };
+  let swing = 0;
+  /** Marker over the horns until one has thrown the player. */
+  let horns: "New" | "Known" = "New";
   let quality: "Full" | "NoGlow" = "Full";
   let resolution = 1;
   let slow = 0;
@@ -103,9 +117,16 @@ export const createStage = (container: HTMLElement, untouched: (level: number) =
     const root = new T.Group();
     world.add(root);
     const plan = planOf(s);
+    const air = AIR[s.theme];
+    dark.setHex(air.dark);
+    fog.color.setHex(air.fog);
+    sky.color.setHex(air.above);
+    sky.groundColor.setHex(air.below);
+    [furnace, under].forEach((lamp) => lamp.color.setHex(air.glow));
+    look.dress(s.theme);
     const sparks = createSparks(root);
     const embers = createEmbers(root, plan.back);
-    const cave = createCave(root, look, plan);
+    const cave = createCave(root, look, plan, s.theme === "Brass" ? "Brass" : "Lava");
     const decor = createDecor(root, look, plan, s.culture);
     const props = createProps({ parent: root, look, plan, sparks }, s, () => moment === "Completing" || moment === "Victory");
     const guardians = createGuardians(root, look, s);
@@ -120,7 +141,7 @@ export const createStage = (container: HTMLElement, untouched: (level: number) =
         const heat = 0.85 + Math.sin(time * 1.7) * 0.08 + Math.sin(time * 4.3) * 0.04;
         cave.update(now.tick, time, heat * mix(0.35, 1, unfolded));
         embers.update(time, size.unit * renderer.getPixelRatio(), unfolded);
-        decor.update(time);
+        decor.update(time, now.breath);
         props.update(now, time, dt);
         guardians.update(now, time, dt);
         miner.update(now, doing === "Dying" ? "Dying" : doing === "Playing" ? "Working" : "Leaving", dt, time);
@@ -182,15 +203,23 @@ export const createStage = (container: HTMLElement, untouched: (level: number) =
     // Leaning the camera with the player shows the depth between catwalks.
     const drift = reduced.matches ? 0 : open * (worldX(p.x) - follow.x * 0.4) * 0.12;
     camera.position.set(look.x + drift + jitter(clock, 1) * wobble, look.y + Math.sin(pitch) * distance + jitter(clock, 2) * wobble, look.z + Math.cos(pitch) * distance);
+    // Higher up the camera swings round, slowly even when a horn throws the player: left stays left.
+    const turn = reduced.matches ? 0 : open * smooth(1.5, 12, worldY(p.y + 16)) * AIR[s.theme].swing;
+    swing = dt > 0 ? ease(swing, turn, 1.5, dt) : turn;
+    const back = Math.cos(pitch) * distance;
+    camera.position.x += Math.sin(swing) * back;
+    camera.position.z += (Math.cos(swing) - 1) * back;
+    // Seen from the side, what is further in moves across the picture. Follow the player there.
+    const aside = (look.z - worldZ(p.depth)) * Math.tan(swing) * smooth(0.5, 5, roam);
+    camera.position.x += aside;
+    look.x += aside;
     camera.near = Math.max(0.5, distance - 32);
     camera.far = distance + 60;
     camera.lookAt(look);
     camera.updateProjectionMatrix();
     size.unit = size.h / tall;
-    if (scene.fog instanceof T.Fog) {
-      scene.fog.near = distance - 1;
-      scene.fog.far = distance + mix(80, 34, open);
-    }
+    fog.near = distance - 1;
+    fog.far = distance + mix(80, 34, open);
     // Even, shadowless light for the flat picture; lava and lamps for the deep one.
     const flicker = 1 + Math.sin(clock * 7.3) * 0.05 + Math.sin(clock * 12.7) * 0.04;
     sky.intensity = mix(3.4, 0.5, open);
@@ -204,7 +233,7 @@ export const createStage = (container: HTMLElement, untouched: (level: number) =
   };
 
   const guideNow = (s: Scene): Guide | undefined => {
-    const guide = guideFor(s);
+    const guide = guideFor(s, horns);
     if (guide?.kind === "Fetch") fetch = { guide, until: clock + 6 };
     const wanted = s.charges.some((c) => c.kind === "Stowed") && fetch !== undefined && clock < fetch.until;
     return guide ?? (wanted ? fetch?.guide : undefined);
@@ -239,8 +268,9 @@ export const createStage = (container: HTMLElement, untouched: (level: number) =
       composer.render(0);
     },
     react: (e: Effect, s: Scene, now: number): void => {
-      hud.react(e, now);
+      hud.react(e, s, now);
       if (!set) return;
+      if (e.kind === "Blown") horns = "Known";
       const { plan, sparks } = set;
       const feet = new T.Vector3(worldX(s.player.x) + 0.5, worldY(s.player.y + 16), worldZ(s.player.depth));
       switch (e.kind) {
@@ -277,6 +307,10 @@ export const createStage = (container: HTMLElement, untouched: (level: number) =
           shake = 1;
           return;
         }
+        case "Blown":
+          sparks.burst(feet, { count: 26, speed: 9, color: 0xffd890, heat: 2.2, life: 0.55, spread: 0.7 });
+          shake = Math.max(shake, 0.3);
+          return;
         case "Died":
           sparks.burst(feet.add(new T.Vector3(0, 0.9, 0)), { count: 34, speed: 6, color: 0xff4030, heat: 3 });
           shake = Math.max(shake, 0.5);

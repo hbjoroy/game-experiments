@@ -4,9 +4,9 @@
 export type Dir = "Left" | "Right";
 export type Drift = "Left" | "Still" | "Right";
 export type Button = "Released" | "Held";
-export type Theme = "Amber" | "Moss" | "Ember";
+export type Theme = "Amber" | "Moss" | "Ember" | "Brass";
 /** The place a cavern takes after, in its tune and its decoration. */
-export type Culture = "Norwegian" | "Greek" | "Arabic";
+export type Culture = "Norwegian" | "Greek" | "Arabic" | "Balkan";
 export type Look = "Rockling" | "Drillbot" | "Lampmoth";
 export type Pose = "Stand" | "Walk" | "Air";
 
@@ -20,6 +20,14 @@ export type Charge =
   | { readonly kind: "Carried" }
   | ({ readonly kind: "Lit"; readonly fuse: number } & Point);
 
+/** What the horns of a cavern are doing; `done` runs from 0 to 1. */
+export type Breath = { readonly kind: "Rest" } | { readonly kind: "Swell" | "Blow"; readonly done: number };
+
+/** The bucket's left edge, the top of its floor, how far it moved this tick, and its route. */
+export type Crane =
+  | { readonly kind: "None" }
+  | ({ readonly kind: "Running"; readonly dx: number; readonly min: number; readonly max: number } & Point);
+
 export type Scene = {
   readonly level: number;
   readonly levelCount: number;
@@ -30,7 +38,7 @@ export type Scene = {
   /** Distance into the screen of what is in each map row, in pixels. */
   readonly depths: readonly number[];
   /** Row-major tile codes: 0 empty, 1 floor, 2 wall, 3 belt ←, 4 belt →, 5 hazard, 6 rubble, 7 gate (shut),
-   *  8..15 crumble stage, 16 gate (open). */
+   *  8..15 crumble stage, 16 gate (open), 17 horn, 18 molten metal. */
   readonly tiles: readonly number[];
   readonly items: readonly Point[];
   readonly exit: Point & { readonly lock: "Locked" | "Open" };
@@ -41,6 +49,8 @@ export type Scene = {
   /** `left` runs from 1 to 0. */
   readonly latch: { readonly kind: "Shut" } | { readonly kind: "Open"; readonly left: number };
   readonly charges: readonly Charge[];
+  readonly breath: Breath;
+  readonly crane: Crane;
   readonly air: number;
   readonly airMax: number;
   readonly score: number;
@@ -62,6 +72,8 @@ export type Effect =
   | { readonly kind: "JumpStep"; readonly frame: number }
   | { readonly kind: "FallStep"; readonly drop: number }
   | { readonly kind: "Hopped" }
+  | { readonly kind: "HornsBlew" }
+  | { readonly kind: "Blown" }
   | { readonly kind: "Landed" }
   | { readonly kind: "ItemCollected"; readonly left: number }
   | { readonly kind: "ExitOpened" }

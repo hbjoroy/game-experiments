@@ -1,13 +1,13 @@
 //! The caverns. Original designs for this experiment.
 
-use crate::level::{Culture, LevelDef, Theme, flyer, from_end, walker};
+use crate::level::{Culture, LevelDef, Theme, crane, flyer, from_end, walker};
 use crate::model::{Look, Space, TICKS_PER_SECOND};
 
 const fn seconds(s: u32) -> u32 {
     s * TICKS_PER_SECOND
 }
 
-pub const LEVELS: [LevelDef; 3] = [
+pub const LEVELS: [LevelDef; 4] = [
     LevelDef {
         name: "Lantern Gallery",
         theme: Theme::Amber,
@@ -33,6 +33,7 @@ pub const LEVELS: [LevelDef; 3] = [
             "#P.........^^...............XX.#",
             "################################",
         ],
+        crane: None,
         guardians: &[
             walker(Look::Rockling, 14, (14, 26), 2),
             walker(Look::Drillbot, 8, (8, 15), 3),
@@ -63,6 +64,7 @@ pub const LEVELS: [LevelDef; 3] = [
             "#XX...........P............^...#",
             "################################",
         ],
+        crane: None,
         guardians: &[
             walker(Look::Rockling, 14, (3, 12), 2),
             from_end(walker(Look::Drillbot, 11, (21, 26), 2)),
@@ -95,11 +97,46 @@ pub const LEVELS: [LevelDef; 3] = [
             "#*..%%........P...^........^.!.#",
             "################################",
         ],
+        crane: None,
         guardians: &[
             from_end(walker(Look::Rockling, 14, (20, 26), 2)),
             walker(Look::Drillbot, 14, (7, 13), 2),
             flyer(Look::Lampmoth, 18, (4, 7), 2),
             from_end(flyer(Look::Lampmoth, 25, (1, 10), 2)),
+        ],
+    },
+    LevelDef {
+        name: "Brass Foundry",
+        theme: Theme::Brass,
+        culture: Culture::Balkan,
+        // Horns that throw you up, and a crane across the brass, all in time with the music.
+        space: Space::Terraced { rise: 3, step: 16 },
+        air: seconds(130),
+        #[rustfmt::skip]
+        map: [
+            "################################",
+            "#......................|....XX.#",
+            "#*.........*...........|o...XX.#",
+            "#=====~~~~===~~~~======##======#",
+            "#..............................#",
+            "#.......*......................#",
+            "#..............................#",
+            "#....====........===...........#",
+            "#.............................*#",
+            "#UU==...............=UU========#",
+            "#..............*...............#",
+            "#..............................#",
+            "#........==..........==........#",
+            "#....==........................#",
+            "#P.....................^....*.o#",
+            "###UU######wwwwwwwwww####UU#####",
+        ],
+        crane: Some(crane(12, (11, 18))),
+        guardians: &[
+            flyer(Look::Lampmoth, 3, (3, 5), 2),
+            from_end(flyer(Look::Lampmoth, 15, (4, 8), 2)),
+            walker(Look::Drillbot, 8, (27, 29), 3),
+            from_end(walker(Look::Rockling, 14, (27, 29), 2)),
         ],
     },
 ];
