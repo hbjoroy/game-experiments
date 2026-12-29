@@ -123,11 +123,23 @@ const surroundings = (renderer: T.WebGLRenderer): T.Texture => {
   return map;
 };
 
+/** Brightest value a surface may have. */
+const BRIGHTEST = 24;
+/** Keep every surface's colour a sane number. One pixel that is not (a light right on top of polished
+ *  metal, a normal without a direction) would be spread by the glow into a white flash of the screen. */
+const guardColors = (): void => {
+  const guard = `
+    if (any(isnan(gl_FragColor.rgb)) || any(isinf(gl_FragColor.rgb))) gl_FragColor.rgb = vec3(0.0);
+    gl_FragColor.rgb = clamp(gl_FragColor.rgb, 0.0, ${BRIGHTEST.toFixed(1)});`;
+  if (!T.ShaderChunk.opaque_fragment.includes(guard)) T.ShaderChunk.opaque_fragment += guard;
+};
+
 export const createLook = (renderer: T.WebGLRenderer) => {
+  guardColors();
   const steel = steelMap();
   const standard = (o: T.MeshStandardMaterialParameters) => new T.MeshStandardMaterial(o);
-  const metal = (color: number, roughness = 0.45, metalness = 0.85) =>
-    standard({ color, map: steel, bumpMap: steel, bumpScale: 0.6, roughness, metalness });
+  // No bump map here: on thin bars and cables it leaves some pixels without a normal (see guardColors).
+  const metal = (color: number, roughness = 0.45, metalness = 0.85) => standard({ color, map: steel, roughness, metalness });
   const light = (color: number, power: number) =>
     standard({ color: 0x000000, emissive: color, emissiveIntensity: power });
   const belt = beltMap();

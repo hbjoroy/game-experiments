@@ -181,6 +181,9 @@ To see what is reachable:
   (the jump still follows its arc). Synthesised in WebAudio, like the beeper.
 - 2026-12-29 — **New obstacles work by touch**, not with an action button, to keep the game at three controls.
   Gates stay open twice as long as the slowest route needs; difficulty is to be tuned after play-testing.
+- 2026-12-29 — **Every surface colour is checked before the glow** (`guardColors` in `deep/look.ts`): one pixel
+  without a valid colour is enough for the glow to turn the whole screen white for a frame. It came from bump
+  maps on thin cables, so thin metal has none.
 - 2026-12-29 — `[profile.test] opt-level = 2`: the automatic player searches many states, minutes in a
   debug build and under a second like this.
 

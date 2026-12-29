@@ -231,9 +231,10 @@ export const createStage = (container: HTMLElement, untouched: (level: number) =
           known.filter(({ x, y }) => !left.has(`${x},${y}`)).forEach((item) => {
             const at = itemSpot(plan, item);
             [0x7dfcff, 0xff7dfc, 0xfff17d].forEach((color) => sparks.burst(at, { count: 12, speed: 5, color, heat: 2.6, weight: 0.3, life: 0.7 }));
-            flash.position.copy(at);
+            // In front of the miner, who is standing right there.
+            flash.position.copy(at).add(new T.Vector3(0, 0.5, 1.6));
             flash.color.setHex(0x9ff0ff);
-            flash.intensity = 45;
+            flash.intensity = 40;
           });
           return;
         }

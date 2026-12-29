@@ -70,7 +70,8 @@ export const createMiner = (parent: T.Object3D, look: Look) => {
   halo.position.set(0, 0.14, 0.45);
   helmet.add(halo);
   const beam = new T.SpotLight(0xffe6b0, 0, 11, 0.5, 0.7, 1.1);
-  beam.position.set(0, 0.14, 0.35);
+  // Ahead of the brim, or the helmet would catch the full force of it.
+  beam.position.set(0, 0.2, 0.75);
   beam.target.position.set(0, -0.5, 4);
   helmet.add(beam, beam.target);
 
