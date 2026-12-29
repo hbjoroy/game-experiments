@@ -93,11 +93,11 @@ const rocks = (plan: Plan, base: number): T.BufferGeometry => {
     rough(hillside(), 0.4),
     rough(new T.BoxGeometry(2 * edge, 2, 3.4, 50, 3, 6).translate(0, -1.02, 0), 0.1, 0.8),
     ...roofs,
-    // What the mine is cut out of.
+    // What the mine is cut out of. The pieces have the same corners where they meet, or the sky shines through.
     ...[-1, 1].flatMap((side) => [
-      rough(new T.PlaneGeometry(44, floor + 4, 44, 24).translate(side * (edge + 22), floor / 2 - 2, 1.4), 0.3, 0.8),
+      rough(new T.PlaneGeometry(60, floor + 4, 48, 26).translate(side * (edge + 30), floor / 2 - 2, 1.4), 0.3, 0.8),
       rough(new T.PlaneGeometry(18, floor + 4, 20, 26).rotateY((-side * Math.PI) / 2).translate(side * edge, floor / 2 - 2, -7.6), 0.3),
-      rough(new T.PlaneGeometry(60, 48, 24, 16).rotateX(-Math.PI / 2).translate(side * (edge + 31), floor - 0.1, -22.5), 0.3, 0.9),
+      rough(new T.PlaneGeometry(60, 48, 48, 16).rotateX(-Math.PI / 2).translate(side * (edge + 30), floor, -22.6), 0.3, 0.9),
     ]),
     rough(new T.PlaneGeometry(120, 12, 60, 10).translate(0, -7.9, 1.5), 0.3, 0.6),
   ]);
