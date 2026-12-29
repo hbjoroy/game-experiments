@@ -7,8 +7,8 @@
 
 use air_pocket_core::level::Theme;
 use air_pocket_core::{
-    self as game, Button, Controls, Drift, Event, FixedStep, Lock, Look, Scene, State,
-    TICKS_PER_SECOND, View,
+    self as game, BreathView, Button, ChargeView, Controls, CordView, CraneView, Drift, Event,
+    FixedStep, LatchView, Lock, Look, PowderView, Scene, State, TICKS_PER_SECOND, View,
 };
 use macroquad::prelude::*;
 
@@ -17,6 +17,14 @@ const SCREEN_W: f32 = 256.0;
 const SCREEN_H: f32 = 192.0;
 const PLAY_H: f32 = 128.0;
 const MAX_STEPS_PER_FRAME: u32 = 5;
+/// Practice: the first cavern, the second, …
+const CAVERN_KEYS: [KeyCode; 5] = [
+    KeyCode::Key1,
+    KeyCode::Key2,
+    KeyCode::Key3,
+    KeyCode::Key4,
+    KeyCode::Key5,
+];
 
 fn window_conf() -> Conf {
     Conf {
@@ -57,7 +65,7 @@ fn frame(state: State, carry: f32, last: Controls, frame_dt: f32) -> (State, f32
                 .then_some(Event::Confirm),
         )
         .chain(
-            [KeyCode::Key1, KeyCode::Key2, KeyCode::Key3]
+            CAVERN_KEYS
                 .into_iter()
                 .position(is_key_pressed)
                 .map(|level| Event::Warp { level }),
@@ -78,12 +86,18 @@ fn read_controls() -> Controls {
         (false, true) => Drift::Right,
         (true, true) | (false, false) => Drift::Still,
     };
-    let jump = if any(&[KeyCode::Space, KeyCode::Up, KeyCode::W]) {
-        Button::Held
-    } else {
-        Button::Released
+    let button = |keys: &[KeyCode]| {
+        if any(keys) {
+            Button::Held
+        } else {
+            Button::Released
+        }
     };
-    Controls { drift, jump }
+    Controls {
+        drift,
+        jump: button(&[KeyCode::Space, KeyCode::Up, KeyCode::W]),
+        hop: button(&[KeyCode::Down, KeyCode::S]),
+    }
 }
 
 // ── Drawing ─────────────────────────────────────────────────────────────────
@@ -128,11 +142,41 @@ fn colors(theme: Theme) -> Colors {
             hazard: c(0xff_e14d),
             band: c(0x6a_1c14),
         },
+        Theme::Brass => Colors {
+            bg: c(0x05_0814),
+            floor: c(0xe0_a040),
+            wall: c(0x3a_3a66),
+            crumble: c(0xd0_a060),
+            belt: c(0xb8_bcd0),
+            hazard: c(0xff_7a3d),
+            band: c(0x3a_3a66),
+        },
+        Theme::Malachite => Colors {
+            bg: c(0x03_100e),
+            floor: c(0xe0_8a48),
+            wall: c(0x1c_5a48),
+            crumble: c(0xa8_7048),
+            belt: c(0xb8_d0c8),
+            hazard: c(0xff_5a30),
+            band: c(0x1c_5a48),
+        },
     }
 }
 
 fn block(x: f32, y: f32, w: f32, h: f32, color: Color) {
     draw_rectangle(x * SCALE, y * SCALE, w * SCALE, h * SCALE, color);
+}
+
+/// Where on the screen something in the cavern is. A round cavern is wider than the screen: it turns
+/// with the player in the middle.
+fn screen_x(s: &Scene, x: i32) -> f32 {
+    let width = s.cols * 8;
+    let middle = SCREEN_W as i32 / 2 - 4;
+    if width as f32 > SCREEN_W {
+        ((x - s.player.x + width / 2).rem_euclid(width) - width / 2 + middle) as f32
+    } else {
+        x as f32
+    }
 }
 
 fn text(s: &str, x: f32, y: f32, size: f32, color: Color) {
@@ -170,7 +214,7 @@ fn draw(view: &View) {
                 );
             });
             centred(
-                "Arrows/A D move, Space/Up jump, 1-3 practice",
+                "Arrows/A D move, Space/Up jump, Down hop, 1-5 practice",
                 150.0,
                 8.0,
                 GRAY,
@@ -207,11 +251,51 @@ fn draw(view: &View) {
     }
 }
 
-fn draw_scene(s: &Scene) {
-    let c = colors(s.theme);
-    block(0.0, 0.0, SCREEN_W, PLAY_H, c.bg);
-    s.tiles.iter().enumerate().for_each(|(i, &code)| {
-        let (x, y) = ((i % 32) as f32 * 8.0, (i / 32) as f32 * 8.0);
+/// Levers, dynamite, powder barrels and the crane.
+fn draw_devices(s: &Scene, c: &Colors) {
+    let lever = match s.latch {
+        LatchView::Shut => RED,
+        LatchView::Open { .. } => GREEN,
+    };
+    s.levers
+        .iter()
+        .for_each(|p| block(screen_x(s, p.x) + 3.0, p.y as f32 + 1.0, 2.0, 7.0, lever));
+    s.charges.iter().for_each(|charge| {
+        let (x, y) = match *charge {
+            ChargeView::Stowed { x, y } | ChargeView::Lit { x, y, .. } => (x, y),
+            ChargeView::Carried => (s.player.x, s.player.y + 6),
+        };
+        block(screen_x(s, x) + 1.0, y as f32 + 4.0, 6.0, 4.0, c.hazard);
+    });
+    if let PowderView::Laid {
+        plunger,
+        kegs,
+        cord,
+    } = &s.powder
+    {
+        let (gone, handle) = match *cord {
+            CordView::Whole => (0, 0.0),
+            CordView::Burning { gone, .. } => (gone, 3.0),
+            CordView::Burnt => (kegs.len(), 3.0),
+        };
+        let (x, y) = (screen_x(s, plunger.x), plunger.y as f32);
+        block(x + 1.0, y + 4.0, 6.0, 4.0, RED);
+        block(x + 2.0, y + handle, 4.0, 1.0, WHITE);
+        kegs.iter().enumerate().skip(gone).for_each(|(i, keg)| {
+            let burning = matches!(cord, CordView::Burning { .. });
+            let next = burning && i == gone && (s.tick / 6).is_multiple_of(2);
+            let color = if next { WHITE } else { c.hazard };
+            block(screen_x(s, keg.x) + 1.0, keg.y as f32, 6.0, 8.0, color);
+        });
+    }
+    if let CraneView::Running { x, y, .. } = s.crane {
+        block(screen_x(s, x), y as f32, 24.0, 4.0, c.belt);
+    }
+}
+
+fn draw_tiles(s: &Scene, c: &Colors) {
+    s.tiles.iter().zip(0..).for_each(|(&code, i)| {
+        let (x, y) = (screen_x(s, i % s.cols * 8), (i / s.cols * 8) as f32);
         match code {
             1 => block(x, y, 8.0, 3.0, c.floor),
             2 => block(x, y, 8.0, 8.0, c.wall),
@@ -222,17 +306,37 @@ fn draw_scene(s: &Scene) {
                 vec2((x + 4.0) * SCALE, (y + 1.0) * SCALE),
                 c.hazard,
             ),
+            6 => block(x, y, 7.0, 7.0, c.crumble),
+            7 => block(x + 2.0, y, 4.0, 8.0, c.belt),
+            16 => block(x + 2.0, y, 4.0, 1.0, c.belt),
+            17 => {
+                let color = match s.breath {
+                    BreathView::Rest => c.floor,
+                    BreathView::Swell { .. } => ORANGE,
+                    BreathView::Blow { .. } => WHITE,
+                };
+                block(x, y, 8.0, 4.0, color);
+            }
+            18 => block(x, y, 8.0, 8.0, ORANGE),
+            19 => block(x, y, 8.0, 8.0, Color::new(0.6, 0.9, 1.0, 0.4)),
             8..=15 => block(x, y, 8.0 - f32::from(code - 8), 3.0, c.crumble),
             _ => {}
         }
     });
+}
+
+fn draw_scene(s: &Scene) {
+    let c = colors(s.theme);
+    block(0.0, 0.0, SCREEN_W, PLAY_H, c.bg);
+    draw_tiles(s, &c);
+    draw_devices(s, &c);
     let exit_color = match s.exit.lock {
         Lock::Open if (s.tick / 6).is_multiple_of(2) => WHITE,
         Lock::Open => GOLD,
         Lock::Locked => DARKGRAY,
     };
     draw_rectangle_lines(
-        s.exit.x as f32 * SCALE,
+        screen_x(s, s.exit.x) * SCALE,
         s.exit.y as f32 * SCALE,
         16.0 * SCALE,
         16.0 * SCALE,
@@ -241,7 +345,7 @@ fn draw_scene(s: &Scene) {
     );
     s.items.iter().for_each(|p| {
         draw_poly(
-            (p.x as f32 + 4.0) * SCALE,
+            (screen_x(s, p.x) + 4.0) * SCALE,
             (p.y as f32 + 4.0) * SCALE,
             4,
             3.0 * SCALE,
@@ -259,10 +363,11 @@ fn draw_scene(s: &Scene) {
             Look::Rockling => BROWN,
             Look::Drillbot => LIGHTGRAY,
             Look::Lampmoth => VIOLET,
+            Look::Cart => DARKBROWN,
         };
-        block(g.x as f32, g.y as f32, w as f32, h as f32, color);
+        block(screen_x(s, g.x), g.y as f32, w as f32, h as f32, color);
     });
-    let (px, py) = (s.player.x as f32, s.player.y as f32);
+    let (px, py) = (screen_x(s, s.player.x), s.player.y as f32);
     block(px + 1.0, py + 6.0, 6.0, 10.0, BLUE);
     block(px + 2.0, py + 2.0, 4.0, 4.0, BEIGE);
     block(px + 1.0, py, 6.0, 2.0, YELLOW);

@@ -1,6 +1,6 @@
 //! Level definitions as text maps, parsed into [`Level`] values.
 //!
-//! Map legend (one char per 8×8 tile, `COLS × ROWS`):
+//! Map legend (one char per 8×8 tile, `ROWS` lines, each as long as the cavern is wide):
 //!
 //! | char | meaning |
 //! |------|---------|
@@ -10,7 +10,16 @@
 //! | `~`  | crumbling floor |
 //! | `<` `>` | conveyor moving left / right |
 //! | `^`  | hazard |
+//! | `%`  | rubble: solid until blasted |
+//! | `\|`  | gate: solid until a lever opens it for a while |
+//! | `o`  | lever: touch it to open every gate |
+//! | `!`  | dynamite: touch it to carry it, push against rubble to light it |
+//! | `U`  | horn: a floor that throws you up two terraces when it blows |
+//! | `w`  | molten metal: deadly |
+//! | `T`  | plunger: touch it to light the cord of the powder barrels |
+//! | `1`…`9` | powder barrels, in the order in which they go off |
 //! | `*`  | item to collect |
+//! | `c`  | item in a block of ice, which only a blast opens |
 //! | `X`  | exit lift, a 2×2 block (top-left `X` is its position) |
 //! | `P`  | player start: the tile of the player's *feet* (player is 1×2 tiles) |
 
@@ -18,7 +27,8 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use crate::model::{
-    COLS, Dir, Guardian, Look, Motion, Patrol, Player, Point, ROWS, TILE, Tile, Way,
+    Crane, Dir, Door, Grid, Guardian, Look, Motion, PLAYER_H, Patrol, Player, Point, Powder,
+    ROUND_COLS, ROWS, Space, TILE, Tile, Way,
 };
 
 /// Colour scheme hint for renderers.
@@ -27,6 +37,18 @@ pub enum Theme {
     Amber,
     Moss,
     Ember,
+    Brass,
+    Malachite,
+}
+
+/// The place a cavern takes after: a hint for its tune and its decoration.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Culture {
+    Norwegian,
+    Greek,
+    Arabic,
+    Balkan,
+    Russian,
 }
 
 /// Static description of a cavern, as written by a level designer.
@@ -34,9 +56,12 @@ pub enum Theme {
 pub struct LevelDef {
     pub name: &'static str,
     pub theme: Theme,
+    pub culture: Culture,
+    pub space: Space,
     /// Air supply in ticks.
     pub air: u32,
     pub map: [&'static str; ROWS as usize],
+    pub crane: Option<Crane>,
     pub guardians: &'static [Guardian],
 }
 
@@ -45,9 +70,16 @@ pub struct LevelDef {
 pub struct Level {
     pub name: String,
     pub theme: Theme,
+    pub culture: Culture,
+    pub space: Space,
     pub air: u32,
-    pub tiles: Vec<Tile>,
+    pub tiles: Grid,
     pub items: Vec<Point>,
+    pub levers: Vec<Point>,
+    /// Where each stick of dynamite lies.
+    pub dynamite: Vec<Point>,
+    pub powder: Option<Powder>,
+    pub crane: Option<Crane>,
     pub exit: Point,
     pub start: Player,
     pub guardians: Vec<Guardian>,
@@ -55,11 +87,12 @@ pub struct Level {
 
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum LevelError {
-    #[error("level {level}: row {row} has {len} columns, expected {COLS}")]
+    #[error("level {level}: row {row} has {len} columns, expected {expected}")]
     RowWidth {
         level: String,
         row: usize,
         len: usize,
+        expected: i32,
     },
     #[error("level {level}: unknown tile {ch:?} at ({col}, {row})")]
     UnknownTile {
@@ -74,12 +107,20 @@ pub enum LevelError {
     NoExit { level: String },
     #[error("level {level}: needs at least one item")]
     NoItems { level: String },
+    #[error("level {level}: needs one plunger and barrels 1, 2, 3…, or neither")]
+    Powder { level: String },
 }
 
 /// What a single map character contributes.
 enum Cell {
     Tile(Tile),
     Item,
+    FrozenItem,
+    Lever,
+    Dynamite,
+    Plunger,
+    /// Its place in the order in which they go off, from 1.
+    Keg(u32),
     Exit,
     Start,
 }
@@ -93,6 +134,15 @@ fn cell(ch: char) -> Option<Cell> {
         '<' => Cell::Tile(Tile::Conveyor(Dir::Left)),
         '>' => Cell::Tile(Tile::Conveyor(Dir::Right)),
         '^' => Cell::Tile(Tile::Hazard),
+        '%' => Cell::Tile(Tile::Rubble),
+        '|' => Cell::Tile(Tile::Gate(Door::Shut)),
+        'U' => Cell::Tile(Tile::Horn),
+        'w' => Cell::Tile(Tile::Molten),
+        'T' => Cell::Plunger,
+        '1'..='9' => Cell::Keg(ch.to_digit(10)?),
+        'c' => Cell::FrozenItem,
+        'o' => Cell::Lever,
+        '!' => Cell::Dynamite,
         '*' => Cell::Item,
         'X' => Cell::Exit,
         'P' => Cell::Start,
@@ -100,42 +150,44 @@ fn cell(ch: char) -> Option<Cell> {
     })
 }
 
-pub fn parse(def: &LevelDef) -> Result<Level, LevelError> {
+/// What is where on the map, row by row.
+fn cells(def: &LevelDef) -> Result<Vec<(usize, usize, Cell)>, LevelError> {
     let level = || def.name.to_owned();
-
-    let cells = def
-        .map
-        .iter()
-        .enumerate()
-        .map(|(row, line)| {
-            let chars: Vec<char> = line.chars().collect();
-            if chars.len() == COLS as usize {
-                chars
-                    .into_iter()
-                    .enumerate()
-                    .map(|(col, ch)| {
-                        cell(ch)
-                            .map(|c| (col, row, c))
-                            .ok_or_else(|| LevelError::UnknownTile {
-                                level: level(),
-                                ch,
-                                col,
-                                row,
-                            })
-                    })
-                    .collect::<Result<Vec<_>, _>>()
-            } else {
-                Err(LevelError::RowWidth {
+    let expected = def.space.cols();
+    let rows = def.map.iter().enumerate().map(|(row, line)| {
+        let chars: Vec<char> = line.chars().collect();
+        if chars.len() != expected as usize {
+            return Err(LevelError::RowWidth {
+                level: level(),
+                row,
+                len: chars.len(),
+                expected,
+            });
+        }
+        chars
+            .into_iter()
+            .enumerate()
+            .map(|(col, ch)| {
+                let unknown = || LevelError::UnknownTile {
                     level: level(),
+                    ch,
+                    col,
                     row,
-                    len: chars.len(),
-                })
-            }
-        })
+                };
+                cell(ch).map(|c| (col, row, c)).ok_or_else(unknown)
+            })
+            .collect::<Result<Vec<_>, _>>()
+    });
+    Ok(rows
         .collect::<Result<Vec<_>, _>>()?
         .into_iter()
         .flatten()
-        .collect::<Vec<_>>();
+        .collect())
+}
+
+pub fn parse(def: &LevelDef) -> Result<Level, LevelError> {
+    let level = || def.name.to_owned();
+    let cells = cells(def)?;
 
     let at = |col: usize, row: usize| Point {
         x: col as i32 * TILE,
@@ -146,14 +198,24 @@ pub fn parse(def: &LevelDef) -> Result<Level, LevelError> {
         .iter()
         .map(|(_, _, c)| match c {
             Cell::Tile(t) => *t,
-            Cell::Item | Cell::Exit | Cell::Start => Tile::Empty,
+            Cell::FrozenItem => Tile::Ice,
+            Cell::Item
+            | Cell::Lever
+            | Cell::Dynamite
+            | Cell::Plunger
+            | Cell::Keg(_)
+            | Cell::Exit
+            | Cell::Start => Tile::Empty,
         })
         .collect();
-    let items: Vec<Point> = cells
-        .iter()
-        .filter(|(_, _, c)| matches!(c, Cell::Item))
-        .map(|&(col, row, _)| at(col, row))
-        .collect();
+    let spots = |wanted: fn(&Cell) -> bool| -> Vec<Point> {
+        cells
+            .iter()
+            .filter(|(_, _, c)| wanted(c))
+            .map(|&(col, row, _)| at(col, row))
+            .collect()
+    };
+    let items = spots(|c| matches!(c, Cell::Item | Cell::FrozenItem));
     let starts: Vec<Point> = cells
         .iter()
         .filter(|(_, _, c)| matches!(c, Cell::Start))
@@ -178,18 +240,38 @@ pub fn parse(def: &LevelDef) -> Result<Level, LevelError> {
     if items.is_empty() {
         return Err(LevelError::NoItems { level: level() });
     }
+    let kegs: Vec<Point> = (1..=9)
+        .flat_map(|n| {
+            cells
+                .iter()
+                .filter(move |(_, _, c)| matches!(c, Cell::Keg(k) if *k == n))
+                .map(|&(col, row, _)| at(col, row))
+        })
+        .collect();
+    let powder = match spots(|c| matches!(c, Cell::Plunger))[..] {
+        [] if kegs.is_empty() => None,
+        [plunger] if !kegs.is_empty() => Some(Powder { plunger, kegs }),
+        _ => return Err(LevelError::Powder { level: level() }),
+    };
 
     Ok(Level {
         name: def.name.to_owned(),
         theme: def.theme,
+        culture: def.culture,
+        space: def.space,
         air: def.air,
-        tiles,
+        tiles: Grid::new(def.space, tiles),
         items,
+        levers: spots(|c| matches!(c, Cell::Lever)),
+        dynamite: spots(|c| matches!(c, Cell::Dynamite)),
+        powder,
+        crane: def.crane,
         exit,
         start: Player {
             pos: start,
             facing: Dir::Right,
             motion: Motion::Grounded,
+            depth: def.space.depth_of_row((start.y + PLAYER_H) / TILE),
         },
         guardians: def.guardians.to_vec(),
     })
@@ -226,10 +308,35 @@ pub const fn flyer(look: Look, col: i32, rows: (i32, i32), period: u8) -> Guardi
     }
 }
 
+/// An ore cart that rolls round the foot of a tower, to the left, starting at column `col`.
+pub const fn cart(col: i32) -> Guardian {
+    let (_, h) = Look::Cart.size();
+    Guardian {
+        look: Look::Cart,
+        patrol: Patrol::Round {
+            y: (ROWS - 1) * TILE - h,
+            lap: ROUND_COLS * TILE,
+        },
+        at: col * TILE,
+        way: Way::Back,
+        period: 1,
+    }
+}
+
+/// A crane whose bucket holds the player level with row `row`, its left edge between two columns.
+pub const fn crane(row: i32, cols: (i32, i32)) -> Crane {
+    Crane {
+        y: row * TILE,
+        min: cols.0 * TILE,
+        max: cols.1 * TILE,
+    }
+}
+
 /// Start a guardian at the far end of its route, heading back.
 pub const fn from_end(g: Guardian) -> Guardian {
     let max = match g.patrol {
         Patrol::Horizontal { max, .. } | Patrol::Vertical { max, .. } => max,
+        Patrol::Round { lap, .. } => lap - 1,
     };
     Guardian {
         at: max,

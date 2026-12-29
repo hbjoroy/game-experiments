@@ -1,0 +1,36 @@
+# https://games.bjoroy.me/api/
+# Deployed by ArgoCD from main. image.tag is set by the "Publish games" workflow.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: games-api
+  namespace: argocd
+  labels:
+    project: rocket-applications
+    app.kubernetes.io/part-of: games
+spec:
+  project: rocket-applications
+  source:
+    repoURL: https://github.com/hbjoroy/game-experiments.git
+    targetRevision: main
+    path: site/helm/static-site
+    helm:
+      valuesObject:
+        image:
+          repository: oci.bjoroy.me/games/api
+          tag: "aa63505"
+        # Not in git: DATABASE_URL and SECRET_KEY, made by services/api/deploy/setup.ps1.
+        envFromSecret: games-api
+        env:
+          PUBLIC_URL: https://games.bjoroy.me
+          OIDC_ISSUER: https://identity.limani-parou.com/application/o/games/
+          OIDC_CLIENT_ID: games
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: games
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true

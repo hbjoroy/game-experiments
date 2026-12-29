@@ -1,14 +1,18 @@
 //! Behaviour: pure transitions `State × Event → State × [Effect]`.
 
+use crate::devices::{
+    blasts, clear_guardians, clear_rubble, in_blast, step_charges, step_cord, step_latch, tile_rect,
+};
 use crate::level::{Level, LevelError, parse};
 use crate::levels::LEVELS;
 use crate::model::{
-    AIR_DRAIN_PER_TICK, Cavern, Controls, DYING_TICKS, EXIT_SIZE, EXTRA_LIFE_EVERY, Effect, Event,
-    ITEM_POINTS, Motion, Phase, Point, Run, START_LIVES, State, TILE,
+    AIR_DRAIN_PER_TICK, Breath, Button, Cavern, Charge, Controls, Cord, DYING_TICKS, EXIT_SIZE,
+    EXTRA_LIFE_EVERY, Effect, Event, ITEM_POINTS, Latch, Motion, Phase, Player, Point, Run,
+    START_LIVES, Space, State, Thrust, Tile,
 };
 use crate::physics::{
-    Outcome, Rect, hits_guardian, player_rect, step_guardian, step_player, touches_hazard,
-    wear_floor,
+    Ground, Outcome, Rect, hits_guardian, meet, player_rect, rings, settle_depth, step_guardian,
+    step_player, touches_hazard, wear_floor,
 };
 
 /// Parse the built-in levels and show the title screen.
@@ -117,6 +121,9 @@ pub fn enter(level: &Level) -> Cavern {
         items: level.items.clone(),
         player: level.start,
         guardians: level.guardians.clone(),
+        latch: Latch::Shut,
+        charges: level.dynamite.iter().copied().map(Charge::Stowed).collect(),
+        cord: Cord::Whole,
         air: level.air,
         tick: 0,
     }
@@ -129,16 +136,6 @@ pub const fn exit_rect(exit: Point) -> Rect {
         w: EXIT_SIZE,
         h: EXIT_SIZE,
     }
-}
-
-fn item_rect(item: Point) -> Rect {
-    Rect {
-        x: item.x,
-        y: item.y,
-        w: TILE,
-        h: TILE,
-    }
-    .inset(1)
 }
 
 /// Award points and maybe an extra life.
@@ -157,40 +154,79 @@ fn add_score(run: Run, points: u32) -> (Run, Vec<Effect>) {
     )
 }
 
-/// One tick of play.
-fn play(levels: &[Level], run: Run, controls: Controls) -> (Phase, Vec<Effect>) {
-    let level = &levels[run.level];
-    let Cavern {
-        tiles,
-        items,
-        player,
-        guardians,
-        air,
-        tick,
-    } = run.cavern;
-    let tick = tick.wrapping_add(1);
-    let air = air.saturating_sub(1);
-
-    let was_airborne = player.motion != Motion::Grounded;
-    let (player, outcome) = step_player(&tiles, player, controls);
-    let air_effect = match player.motion {
-        Motion::Jumping { frame, .. } => Some(Effect::JumpStep { frame }),
+/// Move the player, and say what that sounds like.
+fn move_player(
+    level: &Level,
+    cavern: &Cavern,
+    controls: Controls,
+) -> (Player, Outcome, Vec<Effect>) {
+    // Without depth there is nowhere to hop to.
+    let controls = match level.space {
+        Space::Flat => Controls {
+            hop: Button::Released,
+            ..controls
+        },
+        Space::Terraced { .. } | Space::Round { .. } => controls,
+    };
+    let was_airborne = cavern.player.motion != Motion::Grounded;
+    let ground = Ground::at(level, &cavern.tiles, cavern.tick.wrapping_add(1));
+    let (player, outcome) = step_player(ground, cavern.player, controls);
+    let player = settle_depth(ground, player);
+    let started = match outcome {
+        Outcome::Jumped => Some(Effect::Jumped),
+        Outcome::Hopped => Some(Effect::Hopped),
+        Outcome::Blown => Some(Effect::Blown),
+        Outcome::Moved | Outcome::FatalFall => None,
+    };
+    let airborne = match player.motion {
+        Motion::Jumping {
+            thrust: Thrust::Legs,
+            frame,
+            ..
+        } => Some(Effect::JumpStep { frame }),
         Motion::Falling { from_y } => Some(Effect::FallStep {
             drop: player.pos.y - from_y,
         }),
         Motion::Grounded if was_airborne && outcome == Outcome::Moved => Some(Effect::Landed),
-        Motion::Grounded => None,
+        Motion::Grounded | Motion::Jumping { .. } | Motion::Hopping { .. } => None,
     };
-    let tiles = wear_floor(tiles, &player);
-    let guardians: Vec<_> = guardians
-        .into_iter()
-        .map(|g| step_guardian(g, tick))
-        .collect();
+    let effects = started.into_iter().chain(airborne).collect();
+    (player, outcome, effects)
+}
 
+/// One tick of play.
+pub(crate) fn play(levels: &[Level], run: Run, controls: Controls) -> (Phase, Vec<Effect>) {
+    let level = &levels[run.level];
+    let tick = run.cavern.tick.wrapping_add(1);
+    let (player, outcome, moves) = move_player(level, &run.cavern, controls);
     let body = player_rect(&player);
-    let (taken, items): (Vec<Point>, Vec<Point>) = items
+
+    let tiles = wear_floor(run.cavern.tiles, &player);
+    let (latch, tiles, latched) = step_latch(run.cavern.latch, tiles, &level.levers, &player);
+    let (charges, dynamite) = step_charges(run.cavern.charges, &tiles, &player, controls);
+    let powder = level.powder.as_ref();
+    let (cord, barrel) = step_cord(run.cavern.cord, tick, level.space, powder, &player);
+    let explosives: Vec<Effect> = dynamite.into_iter().chain(barrel).collect();
+    let blasts = blasts(&explosives);
+    let tiles = clear_rubble(tiles, &blasts);
+    let (guardians, bells): (Vec<_>, Vec<_>) = run
+        .cavern
+        .guardians
         .into_iter()
-        .partition(|&i| item_rect(i).overlaps(body));
+        .map(|g| (g, step_guardian(g, tick)))
+        .map(|(g, next)| {
+            let before = (&g, &run.cavern.player);
+            (next, rings(level.space, before, (&next, &player)))
+        })
+        .unzip();
+    let guardians = clear_guardians(level.space, guardians, &blasts);
+    let rang = bells.contains(&true);
+
+    let (taken, items): (Vec<Point>, Vec<Point>) = run
+        .cavern
+        .items
+        .into_iter()
+        .partition(|&i| meet(level.space, tile_rect(i), body));
     let exit_open = items.is_empty();
 
     let cavern = Cavern {
@@ -198,50 +234,53 @@ fn play(levels: &[Level], run: Run, controls: Controls) -> (Phase, Vec<Effect>) 
         items,
         player,
         guardians,
-        air,
+        latch,
+        charges,
+        cord,
+        air: run.cavern.air.saturating_sub(1),
         tick,
     };
-    let (run, score_effects) = add_score(Run { cavern, ..run }, ITEM_POINTS * taken.len() as u32);
+    let (run, scored) = add_score(Run { cavern, ..run }, ITEM_POINTS * taken.len() as u32);
 
     let left = run.cavern.items.len();
-    let effects: Vec<Effect> = (outcome == Outcome::Jumped)
-        .then_some(Effect::Jumped)
+    let horns =
+        Breath::at(tick) == Breath::Blow(0) && run.cavern.tiles.iter().any(|t| t == Tile::Horn);
+    let effects = moves
         .into_iter()
-        .chain(air_effect)
+        .chain(horns.then_some(Effect::HornsBlew))
+        .chain(latched)
+        .chain(explosives)
+        .chain(rang.then_some(Effect::CartRang))
         .chain(taken.iter().map(|_| Effect::ItemCollected { left }))
         .chain((!taken.is_empty() && exit_open).then_some(Effect::ExitOpened))
-        .chain(score_effects)
-        .collect();
+        .chain(scored);
 
-    let cavern = &run.cavern;
     let killed = outcome == Outcome::FatalFall
-        || cavern.air == 0
-        || touches_hazard(&cavern.tiles, &cavern.player)
-        || hits_guardian(&cavern.player, &cavern.guardians);
+        || in_blast(level.space, &blasts, body)
+        || is_deadly(level.space, &run.cavern);
     let centre = Rect {
-        x: cavern.player.pos.x + 3,
-        y: cavern.player.pos.y + 7,
+        x: body.x + 3,
+        y: body.y + 7,
         w: 2,
         h: 2,
     };
-    let escaped = exit_open && exit_rect(level.exit).overlaps(centre);
-
     if killed {
-        (
-            Phase::Dying {
-                run,
-                ticks_left: DYING_TICKS,
-            },
-            effects.into_iter().chain([Effect::Died]).collect(),
-        )
-    } else if escaped {
-        (
-            Phase::Completing(run),
-            effects.into_iter().chain([Effect::CavernCleared]).collect(),
-        )
+        let effects = effects.chain([Effect::Died]).collect();
+        let ticks_left = DYING_TICKS;
+        (Phase::Dying { run, ticks_left }, effects)
+    } else if exit_open && meet(level.space, exit_rect(level.exit), centre) {
+        let effects = effects.chain([Effect::CavernCleared]).collect();
+        (Phase::Completing(run), effects)
     } else {
-        (Phase::Playing(run), effects)
+        (Phase::Playing(run), effects.collect())
     }
+}
+
+/// Out of air, or touching something that kills.
+fn is_deadly(space: Space, cavern: &Cavern) -> bool {
+    cavern.air == 0
+        || touches_hazard(&cavern.tiles, &cavern.player)
+        || hits_guardian(space, &cavern.player, &cavern.guardians)
 }
 
 fn dying(levels: &[Level], run: Run, ticks_left: u32) -> (Phase, Vec<Effect>) {

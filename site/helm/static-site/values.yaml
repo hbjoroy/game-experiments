@@ -11,6 +11,11 @@ imagePullSecrets: []
 
 replicaCount: 1
 
+# For sites with their own server: plain settings, and the name of an existing Secret whose keys
+# become environment variables. The pod waits (CreateContainerConfigError) until the Secret exists.
+env: {}
+envFromSecret: ""
+
 service:
   port: 80
 

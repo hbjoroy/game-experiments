@@ -62,6 +62,39 @@ export const SPIKES: Sprite = [
   "........", "...h....", "...h..h.", "..hh..h.", ".hhh.hh.", ".hhhhhh.", "hhhhhhhh", "hhhhhhhh",
 ];
 
+export const RUBBLE: Sprite = [
+  ".rr.rrr.", "rRrrrRRr", "rrrdrrrr", "drrrRrrd", "rrRrrrrr", "rRrrdrRr", "rrrrrrrr", "drr.rrrd",
+];
+export const RUBBLE_PALETTE: Palette = { r: "#a86a50", R: "#d09a7c", d: "#5a3024" };
+
+/** Handle to the left: shut. Mirrored: open. */
+export const LEVER: Sprite = [
+  "r.......", "rr......", ".s......", "..s.....", "...s....", "...s....", ".gggggg.", "gggggggg",
+];
+
+export const DYNAMITE: Sprite = [
+  "....y...", "...w....", "..rrrr..", "..rRrr..", "..kkkk..", "..rRrr..", "..rRrr..", "..rrrr..",
+];
+export const DYNAMITE_PALETTE: Palette = { r: "#e0301c", R: "#ff8a70", k: "#1a1a1a", w: "#e8d9b0", y: "#ffe066" };
+
+/** A powder barrel with a flame painted on it, and its cord. */
+export const KEG: Sprite = ["....y...", ".kkkkkk.", ".rrYrrr.", ".rYYrrr.", ".rYwYrr.", ".rrwYrr.", ".kkkkkk.", ".rrrrrr."];
+export const KEG_PALETTE: Palette = { k: "#3a2a22", r: "#d0402a", Y: "#ffb020", w: "#fff0c0", y: "#e8d9b0" };
+/** The box that lights the cord: before and after. */
+export const PLUNGER: readonly [Sprite, Sprite] = [
+  [".hhhhhh.", "...ss...", "...ss...", "...ss...", ".rrrrrr.", ".rRRRRr.", ".rrrrrr.", ".rrrrrr."],
+  ["........", "........", "........", ".hhhhhh.", ".rrrrrr.", ".rRRRRr.", ".rrrrrr.", ".rrrrrr."],
+];
+export const PLUNGER_PALETTE: Palette = { h: "#ffd23f", s: "#d8d8d8", r: "#c8281c", R: "#ff8a70" };
+export const ICE: Sprite = ["iWWiiiii", "W......i", "W.W....i", "i......i", "i....W.i", "i......i", "i......i", "iiiiiiii"];
+export const ICE_PALETTE: Palette = { i: "#5ab8d8", W: "#e8fbff" };
+/** Two tiles long. It rolls to the left, lamp first. */
+export const CART: readonly [Sprite, Sprite] = [
+  ["...g..gg..g.....", "bbbbbbbbbbbbbbbb", "ybmmmmmmmmmmmmb.", "ybmmmmmmmmmmmmb.", "..bmmmmmmmmmmb..", "..bbbbbbbbbbbb..", "...kkk....kkk...", "...kwk....kkk..."],
+  ["...g..gg..g.....", "bbbbbbbbbbbbbbbb", "ybmmmmmmmmmmmmb.", "ybmmmmmmmmmmmmb.", "..bmmmmmmmmmmb..", "..bbbbbbbbbbbb..", "...kwk....kkk...", "...kkk....kwk..."],
+];
+export const CART_PALETTE: Palette = { g: "#39f0a0", b: "#e0a040", m: "#8a5a3a", y: "#fff6c0", k: "#5a6068", w: "#e8e8e8" };
+
 export const drawSprite = (
   ctx: CanvasRenderingContext2D,
   sprite: Sprite,

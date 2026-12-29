@@ -55,10 +55,12 @@
           </button>
         </div>
       </section>
-      <div class="best">
-        <svg viewBox="0 0 24 24">
-          <path d="M6 3h12v5c0 10-12 10-12 0ZM6 5H2q0 7 5 7m11-7h4q0 7-5 7M12 16v5m-5 0h10" /></svg
-        >Best score <b id="best">000000</b>
+      <div id="scores">
+        <div class="best">
+          <svg viewBox="0 0 24 24">
+            <path d="M6 3h12v5c0 10-12 10-12 0ZM6 5H2q0 7 5 7m11-7h4q0 7-5 7M12 16v5m-5 0h10" /></svg
+          >Best score <b id="best">000000</b>
+        </div>
       </div>
     </main>
     <section id="play" hidden>
@@ -112,6 +114,7 @@
       <div class="kicker"><i></i><span id="subtitle"></span></div>
       <h2 id="title"></h2>
       <div id="info"></div>
+      <div id="result" hidden></div>
       <div id="options" hidden>
         <button id="camera"></button>
         <button id="expand" hidden></button>

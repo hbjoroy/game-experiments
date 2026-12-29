@@ -227,10 +227,38 @@ nav button:hover {
   border-color: var(--cyan);
   background: #14384d;
 }
-.best {
+#scores {
   position: absolute;
   bottom: max(5.4vh, env(safe-area-inset-bottom));
   left: 7vw;
+  /* The shared leaderboard (services/api) takes its looks from these. */
+  --games-accent: var(--amber);
+  --games-panel: #0a1626;
+  --games-line: #b7e8ff63;
+  --games-flow: row;
+  --games-push: 0;
+}
+#scores games-board {
+  color: #dcebf5;
+  font-size: clamp(14px, 1.1vw, 20px);
+}
+/* The shared board shows the player's own best, so the local one steps aside. */
+#scores.online .best {
+  display: none;
+}
+#result {
+  --games-accent: var(--amber);
+  --games-line: #b7e8ff63;
+  --games-align: start;
+  --games-result-height: 3.4em;
+  margin-top: 14px;
+}
+games-screens {
+  --games-accent: var(--amber);
+  --games-panel: #0a1626;
+  --games-line: #b7e8ff63;
+}
+.best {
   letter-spacing: 0.145em;
   color: #c4d7e5;
   font-size: 13px;
@@ -276,10 +304,13 @@ nav button:hover {
     gap: 8px;
     height: clamp(48px, 6.6vh, 70px);
   }
-  .best {
+  #scores {
     width: 100%;
     left: 0;
-    bottom: max(4vh, env(safe-area-inset-bottom));
+    padding: 0 6%;
+    bottom: max(3vh, env(safe-area-inset-bottom));
+    --games-flow: column;
+    --games-push: auto;
   }
 }
 @media (max-height: 555px) and (min-aspect-ratio: 89/100) {
@@ -295,9 +326,12 @@ nav button:hover {
   .best {
     font-size: 11px;
   }
-  .best {
+  #scores {
     left: 5vw;
-    bottom: 4vh;
+    bottom: 3vh;
+  }
+  #scores games-board {
+    font-size: 13px;
   }
   .actions {
     margin-top: 5%;
@@ -929,7 +963,7 @@ dialog .actions .primary {
     width: 1.15em;
     height: 1.15em;
   }
-  .best {
+  #scores {
     left: 5vw;
   }
 }
@@ -943,8 +977,10 @@ dialog .actions .primary {
   }
 }
 @media (max-height: 680px) and (max-aspect-ratio: 89/100) {
+  #scores {
+    bottom: 1.6vh;
+  }
   .best {
-    bottom: 2.7vh;
     font-size: 11px;
   }
   #intro {
@@ -975,5 +1011,12 @@ dialog .actions .primary {
       transparent 78%,
       #030b16ed 89%
     );
+  }
+}
+/* Make room for the shared leaderboard under the buttons. */
+@media (max-aspect-ratio: 89/100) {
+  main:has(#scores.online) #intro {
+    top: auto;
+    bottom: calc(max(3vh, env(safe-area-inset-bottom)) + 182px);
   }
 }

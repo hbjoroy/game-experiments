@@ -1,27 +1,41 @@
 // Canvas 2D renderer: draws a core `View` at the native 256×192 resolution.
 // Mutation is confined to the canvas; everything is derived from the view each frame.
 
-import { drawText } from "./font";
+import type { MusicLevel } from "./audio";
+import { border, drawDecor } from "./decor";
+import { drawText, textWidth } from "./font";
 import {
+  CART,
+  CART_PALETTE,
   CRYSTAL,
   DRILLBOT,
   DRILLBOT_PALETTE,
+  DYNAMITE,
+  DYNAMITE_PALETTE,
+  ICE,
+  ICE_PALETTE,
+  KEG,
+  KEG_PALETTE,
   LAMPMOTH,
   LAMPMOTH_PALETTE,
+  LEVER,
   MINER,
   MINER_PALETTE,
+  PLUNGER,
+  PLUNGER_PALETTE,
   ROCKLING,
   ROCKLING_PALETTE,
+  RUBBLE,
+  RUBBLE_PALETTE,
   SPIKES,
   drawSprite,
   type Sprite,
 } from "./sprites";
-import { assertNever, type Scene, type Theme, type View } from "./types";
+import { across, assertNever, type Point, type Scene, type Theme, type View } from "./types";
 
 export const SCREEN_W = 256;
 export const SCREEN_H = 192;
 const TILE = 8;
-const COLS = 32;
 const PLAY_H = 128;
 
 type Colors = {
@@ -51,6 +65,14 @@ const THEMES: Readonly<Record<Theme, Colors>> = {
     bg: "#140605", floor: "#ff8a3d", floorDark: "#9a3a12", wall: "#6a1c14", mortar: "#2a0806",
     crumble: "#ffb36b", belt: "#d0c0b8", beltDark: "#5a3a30", hazard: "#ffe14d", accent: "#ff5a3d", band: "#6a1c14",
   },
+  Brass: {
+    bg: "#050814", floor: "#e0a040", floorDark: "#7a4c18", wall: "#3a3a66", mortar: "#14142c",
+    crumble: "#d0a060", belt: "#b8bcd0", beltDark: "#3a3e5a", hazard: "#ff7a3d", accent: "#ffc04a", band: "#3a3a66",
+  },
+  Malachite: {
+    bg: "#04100e", floor: "#e08a48", floorDark: "#7a4020", wall: "#2a7a60", mortar: "#0e3a2e",
+    crumble: "#b87a4a", belt: "#b8d0c8", beltDark: "#2e4a44", hazard: "#ff5a30", accent: "#7dffd0", band: "#1c5a48",
+  },
 };
 
 const CRYSTAL_COLORS = ["#7dfcff", "#ff7dfc", "#fff17d", "#7dff9a"] as const;
@@ -67,7 +89,10 @@ const rect = (ctx: CanvasRenderingContext2D, color: string, x: number, y: number
 /** Deterministic per-pixel noise in [0, 1) for crumble holes. */
 const noise = (x: number, y: number): number => (((x * 73856093) ^ (y * 19349663)) >>> 0) % 1000 / 1000;
 
-const drawTile = (ctx: CanvasRenderingContext2D, code: number, x: number, y: number, c: Colors, tick: number): void => {
+const range = (n: number): readonly number[] => [...Array(n).keys()];
+
+/** `home` is where the tile is on the map, for patterns that must stay put when the cavern turns. */
+const drawTile = (ctx: CanvasRenderingContext2D, code: number, x: number, y: number, home: number, c: Colors, { tick, breath }: Scene): void => {
   switch (code) {
     case 0:
       return;
@@ -102,6 +127,35 @@ const drawTile = (ctx: CanvasRenderingContext2D, code: number, x: number, y: num
     case 5:
       drawSprite(ctx, SPIKES, { h: c.hazard }, x, y);
       return;
+    case 6:
+      drawSprite(ctx, RUBBLE, RUBBLE_PALETTE, x, y);
+      return;
+    case 7: // gate: a striped door
+      rect(ctx, c.beltDark, x + 1, y, 6, TILE);
+      [0, 4].forEach((dy) => rect(ctx, c.accent, x + 2, y + dy, 4, 2));
+      return;
+    case 16: // the same gate, drawn up
+      rect(ctx, c.beltDark, x + 1, y, 1, TILE);
+      rect(ctx, c.beltDark, x + 6, y, 1, TILE);
+      return;
+    case 17: {
+      // horn: a bell set into the floor
+      const [rim, deep] = [breath.kind === "Blow" ? WHITE : breath.kind === "Swell" && breath.done > 0.5 ? c.accent : c.floor, "#1a0e04"];
+      rect(ctx, rim, x, y, TILE, 2);
+      rect(ctx, deep, x, y + 2, TILE, 1);
+      rect(ctx, c.floorDark, x + 1, y + 3, TILE - 2, 3);
+      if (breath.kind === "Blow") [1, 4, 6].forEach((dx, i) => rect(ctx, "#ffe6b0", x + dx, y - 6 - breath.done * 34 - i * 5, 1, 5));
+      return;
+    }
+    case 18: {
+      // molten metal: a slow, bright surface
+      rect(ctx, "#a85a10", x, y, TILE, TILE);
+      range(TILE).forEach((px) => rect(ctx, "#ffd060", x + px, y + 1 + Math.round(Math.sin((x + px) * 0.4 + tick * 0.06)), 1, 2));
+      return;
+    }
+    case 19:
+      drawSprite(ctx, ICE, ICE_PALETTE, x, y);
+      return;
     default: {
       if (code >= 8 && code <= 15) {
         // Crumbling floor sinks: its rows slide down one pixel per stage, emptying from the top.
@@ -109,7 +163,7 @@ const drawTile = (ctx: CanvasRenderingContext2D, code: number, x: number, y: num
         rect(ctx, c.crumble, x, y + stage, TILE, Math.max(0, 2 - Math.max(0, stage - 6)));
         if (stage < 6) rect(ctx, c.floorDark, x, y + stage + 2, TILE, Math.min(2, 6 - stage));
         [...Array(TILE).keys()]
-          .filter((px) => noise(x + px, y) < 0.25)
+          .filter((px) => noise(home + px, y) < 0.25)
           .forEach((px) => rect(ctx, c.bg, x + px, y + stage, 1, 1));
       }
     }
@@ -137,6 +191,9 @@ const drawGuardian = (ctx: CanvasRenderingContext2D, g: Scene["guardians"][numbe
     case "Lampmoth":
       drawSprite(ctx, LAMPMOTH[Math.floor(tick / 5) % 2] ?? LAMPMOTH[0], LAMPMOTH_PALETTE, g.x, g.y);
       return;
+    case "Cart":
+      drawSprite(ctx, CART[Math.floor(tick / 6) % 2] ?? CART[0], CART_PALETTE, g.x, g.y);
+      return;
     default:
       assertNever(g.look);
   }
@@ -153,12 +210,52 @@ const drawExit = (ctx: CanvasRenderingContext2D, exit: Scene["exit"], c: Colors,
   rect(ctx, open ? c.accent : "#444", exit.x + 6, exit.y - 0, 4, 1);
 };
 
+/** Levers and dynamite. A lit charge flashes faster as the fuse burns down. */
+const drawDevices = (ctx: CanvasRenderingContext2D, s: Scene): void => {
+  const open = s.latch.kind === "Open";
+  s.levers.forEach((p) => drawSprite(ctx, LEVER, { r: open ? "#59ffa8" : "#ff3b30", s: "#d8d8d8", g: "#6a6a72" }, p.x, p.y, open));
+  s.charges.forEach((charge) => {
+    if (charge.kind === "Carried") drawSprite(ctx, DYNAMITE, DYNAMITE_PALETTE, s.player.x, s.player.y + 5);
+    else if (charge.kind === "Stowed" || Math.floor(s.tick / (charge.fuse < 0.4 ? 3 : 7)) % 2 === 0) drawSprite(ctx, DYNAMITE, DYNAMITE_PALETTE, charge.x, charge.y);
+  });
+};
+
+/** Powder barrels. The next one to go off flickers, faster and faster. */
+const drawPowder = (ctx: CanvasRenderingContext2D, { powder, tick }: Scene): void => {
+  if (powder.kind === "None") return;
+  const { plunger, kegs, cord } = powder;
+  drawSprite(ctx, PLUNGER[cord.kind === "Whole" ? 0 : 1], PLUNGER_PALETTE, plunger.x, plunger.y);
+  const gone = cord.kind === "Whole" ? 0 : cord.kind === "Burnt" ? kegs.length : cord.gone;
+  kegs.slice(gone).forEach((keg, i) => {
+    drawSprite(ctx, KEG, KEG_PALETTE, keg.x, keg.y);
+    if (cord.kind !== "Burning" || i > 0) return;
+    rect(ctx, tick % 4 < 2 ? WHITE : "#ffb020", keg.x + 3, keg.y - 2, 2, 2);
+    // How far it will reach.
+    if (Math.floor(tick / (cord.spark > 0.6 ? 3 : 6)) % 2 === 0) [-26, 32].forEach((dx) => rect(ctx, "#ff3018", keg.x + dx, keg.y + 7, 2, 2));
+  });
+};
+
+/** A bucket on two cables from a rail. */
+const drawCrane = (ctx: CanvasRenderingContext2D, crane: Scene["crane"], c: Colors): void => {
+  if (crane.kind === "None") return;
+  const { x, y, min, max } = crane;
+  rect(ctx, c.beltDark, min - 4, y - 32, max - min + 32, 2);
+  rect(ctx, c.belt, x + 9, y - 32, 6, 3);
+  [2, 21].forEach((dx) => rect(ctx, c.belt, x + dx, y - 29, 1, 29));
+  rect(ctx, c.belt, x + 2, y - 30, 20, 1);
+  rect(ctx, c.accent, x, y, 24, 2);
+  range(4).forEach((i) => rect(ctx, c.beltDark, x + 1 + i, y + 2 + i, 22 - 2 * i, 1));
+};
+
 // ── Screens ─────────────────────────────────────────────────────────────────
 
 const drawHud = (ctx: CanvasRenderingContext2D, s: Scene, c: Colors, hiScore: number, sound: string): void => {
   rect(ctx, "#000", 0, PLAY_H, SCREEN_W, SCREEN_H - PLAY_H);
   rect(ctx, c.band, 0, PLAY_H, SCREEN_W, 9);
-  drawText(ctx, `${s.level + 1}/${s.levelCount}  ${s.name}`, SCREEN_W / 2, PLAY_H + 2, WHITE, { align: "center" });
+  const title = `${s.level + 1}/${s.levelCount}  ${s.name}`;
+  const side = Math.floor((SCREEN_W - textWidth(title)) / 2) - 8;
+  [4, SCREEN_W - 4 - side].forEach((x) => border(ctx, s.culture, x, PLAY_H + 1, side, c.mortar));
+  drawText(ctx, title, SCREEN_W / 2, PLAY_H + 2, WHITE, { align: "center" });
 
   const frac = s.airMax > 0 ? s.air / s.airMax : 0;
   drawText(ctx, "AIR", 6, PLAY_H + 14, WHITE);
@@ -170,18 +267,47 @@ const drawHud = (ctx: CanvasRenderingContext2D, s: Scene, c: Colors, hiScore: nu
     align: "right",
   });
   [...Array(Math.max(0, s.lives - 1)).keys()].forEach((i) => drawSprite(ctx, MINER.stand, MINER_PALETTE, 6 + i * 12, PLAY_H + 38));
+  const charge = s.charges.find((c) => c.kind !== "Stowed");
+  if (s.powder.kind === "Laid" && s.powder.cord.kind !== "Burnt")
+    drawText(ctx, s.powder.cord.kind === "Whole" ? "PUSH THE BOX TO SET OFF THE BARRELS" : "KEEP AWAY FROM THE BARRELS!", SCREEN_W / 2, PLAY_H + 42, "#ffd23f", { align: "center" });
+  if (charge) drawText(ctx, charge.kind === "Lit" ? "FUSE LIT: RUN!" : "DYNAMITE: WALK INTO THE RUBBLE", SCREEN_W / 2, PLAY_H + 42, "#ffd23f", { align: "center" });
   drawText(ctx, sound, SCREEN_W - 6, SCREEN_H - 8, DIM, { align: "right" });
 };
 
-const drawScene = (ctx: CanvasRenderingContext2D, s: Scene): void => {
-  const c = THEMES[s.theme];
+/** A round cavern is wider than the screen: everything where it is while the player is in the middle. */
+const centred = (s: Scene): Scene => {
+  if (s.space.kind !== "Round") return s;
+  const at = <P extends Point>(p: P): P => ({ ...p, x: (SCREEN_W - TILE) / 2 + across(s, s.player.x, p.x) });
+  return {
+    ...s,
+    items: s.items.map(at),
+    exit: at(s.exit),
+    guardians: s.guardians.map(at),
+    levers: s.levers.map(at),
+    charges: s.charges.map((c) => (c.kind === "Carried" ? c : at(c))),
+    powder: s.powder.kind === "None" ? s.powder : { ...s.powder, plunger: at(s.powder.plunger), kegs: s.powder.kegs.map(at) },
+    player: at(s.player),
+  };
+};
+
+const drawScene = (ctx: CanvasRenderingContext2D, turned: Scene): void => {
+  const c = THEMES[turned.theme];
+  const s = centred(turned);
+  const column = (col: number): number => (s.space.kind === "Round" ? (SCREEN_W - TILE) / 2 + across(turned, turned.player.x, col * TILE) : col * TILE);
   rect(ctx, c.bg, 0, 0, SCREEN_W, PLAY_H);
-  s.tiles.forEach((code, i) => drawTile(ctx, code, (i % COLS) * TILE, Math.floor(i / COLS) * TILE, c, s.tick));
+  drawDecor(ctx, s.culture, s.tick);
+  s.tiles.forEach((code, i) => {
+    const x = column(i % s.cols);
+    if (x > -TILE && x < SCREEN_W) drawTile(ctx, code, x, Math.floor(i / s.cols) * TILE, (i % s.cols) * TILE, c, s);
+  });
+  drawCrane(ctx, s.crane, c);
   drawExit(ctx, s.exit, c, s.tick);
   s.items.forEach((item, i) => {
     const color = CRYSTAL_COLORS[(Math.floor(s.tick / 8) + i) % CRYSTAL_COLORS.length] ?? WHITE;
     drawSprite(ctx, CRYSTAL, { c: color, C: WHITE }, item.x, item.y);
   });
+  drawDevices(ctx, s);
+  drawPowder(ctx, s);
   s.guardians.forEach((g) => drawGuardian(ctx, g, s.tick));
   drawPlayer(ctx, s.player);
 };
@@ -193,14 +319,14 @@ const panel = (ctx: CanvasRenderingContext2D, lines: readonly (readonly [string,
 };
 
 /** Which controls the on-screen hints name. */
-type Hints = "keys" | "touch" | "pad";
+export type Hints = "keys" | "touch" | "pad";
 
-const hintsFor = ({ touch, gamepad }: RenderContext): Hints => (touch ? "touch" : gamepad ? "pad" : "keys");
+export const hintsFor = ({ touch, gamepad }: RenderContext): Hints => (touch ? "touch" : gamepad ? "pad" : "keys");
 
 const HELP: Readonly<Record<Hints, readonly string[]>> = {
   touch: ["LEFT THUMB: MOVE    RIGHT THUMB: JUMP", "HOLD A DIRECTION AND TAP JUMP", "TO JUMP SIDEWAYS", "TAP TO START"],
-  keys: ["ARROWS / A D: MOVE    SPACE / UP: JUMP", "PRACTICE: 1-3    M: SOUND    N: MUSIC", "F: FULLSCREEN    T: TOUCH CONTROLS", "PRESS SPACE TO START"],
-  pad: ["D-PAD / STICK: MOVE    A / B: JUMP", "PRACTICE: 1-3    M: SOUND    N: MUSIC", "F: FULLSCREEN    T: TOUCH CONTROLS", "PRESS A OR START"],
+  keys: ["ARROWS / A D: MOVE    SPACE / UP: JUMP", "PRACTICE: 1-5    M: SOUND    N: MUSIC", "F: FULLSCREEN    T: TOUCH CONTROLS", "PRESS SPACE TO START"],
+  pad: ["D-PAD / STICK: MOVE    A / B: JUMP", "PRACTICE: 1-5    M: SOUND    N: MUSIC", "F: FULLSCREEN    T: TOUCH CONTROLS", "PRESS A OR START"],
 };
 
 /** The button that continues, for short prompts. */
@@ -209,14 +335,14 @@ const PRESS: Readonly<Record<Hints, string>> = { touch: "TAP", keys: "SPACE", pa
 const drawTitle = (ctx: CanvasRenderingContext2D, levels: readonly string[], now: number, hints: Hints): void => {
   rect(ctx, "#0b0d14", 0, 0, SCREEN_W, SCREEN_H);
   drawText(ctx, "AIR POCKET", SCREEN_W / 2, 18, "#ffd23f", { scale: 3, align: "center" });
-  drawText(ctx, "A SHIFT IN THREE CAVERNS", SCREEN_W / 2, 40, DIM, { align: "center" });
+  drawText(ctx, "A SHIFT IN FIVE CAVERNS", SCREEN_W / 2, 40, DIM, { align: "center" });
   drawSprite(ctx, MINER.stand, MINER_PALETTE, 40, 56);
   drawSprite(ctx, CRYSTAL, { c: "#7dfcff", C: WHITE }, 60, 64);
   drawSprite(ctx, LAMPMOTH[Math.floor(now / 200) % 2] ?? LAMPMOTH[0], LAMPMOTH_PALETTE, 200, 60);
   drawText(ctx, "GRAB EVERY CRYSTAL, THEN", SCREEN_W / 2, 60, WHITE, { align: "center" });
   drawText(ctx, "RIDE THE LIFT OUT", SCREEN_W / 2, 68, WHITE, { align: "center" });
   drawText(ctx, "BEFORE YOUR AIR RUNS OUT.", SCREEN_W / 2, 76, WHITE, { align: "center" });
-  levels.forEach((name, i) => drawText(ctx, `${i + 1}. ${name}`, SCREEN_W / 2, 96 + i * 9, "#9effa0", { align: "center" }));
+  levels.forEach((name, i) => drawText(ctx, `${i + 1}. ${name}`, SCREEN_W / 2, 90 + i * 8, "#9effa0", { align: "center" }));
   const help = HELP[hints];
   help.slice(0, 3).forEach((line, i) => drawText(ctx, line, SCREEN_W / 2, 136 + i * 9, DIM, { align: "center" }));
   if (Math.floor(now / 500) % 2 === 0) drawText(ctx, help[3] ?? "", SCREEN_W / 2, 172, WHITE, { align: "center" });
@@ -226,15 +352,17 @@ export type RenderContext = {
   readonly now: number;
   readonly hiScore: number;
   readonly muted: boolean;
-  readonly music: boolean;
+  readonly music: MusicLevel;
   /** Touch layout: hints name taps and on-screen buttons instead of keys. */
   readonly touch: boolean;
   /** A game controller is connected: hints name its buttons (unless touch is on). */
   readonly gamepad: boolean;
 };
 
-const soundLabel = ({ muted, music, touch }: RenderContext): string =>
-  `${touch ? "" : "M: "}SOUND ${muted ? "OFF" : "ON"}  ${touch ? "" : "N: "}MUSIC ${music && !muted ? "ON" : "OFF"}`;
+const MUSIC_LABEL: Readonly<Record<MusicLevel, string>> = { Normal: "ON", Low: "LOW", Off: "OFF" };
+
+export const soundLabel = ({ muted, music, touch }: RenderContext): string =>
+  `${touch ? "" : "M: "}SOUND ${muted ? "OFF" : "ON"}  ${touch ? "" : "N: "}MUSIC ${muted ? "OFF" : MUSIC_LABEL[music]}`;
 
 export const render = (ctx: CanvasRenderingContext2D, view: View, rc: RenderContext): void => {
   const { now, hiScore } = rc;

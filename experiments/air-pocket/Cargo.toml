@@ -50,6 +50,10 @@ opt-level = 3
 [profile.release.package."air_pocket_web"]
 opt-level = "s"
 
+# The tests search whole caverns; unoptimised they take minutes.
+[profile.test]
+opt-level = 2
+
 # Faster debug builds of heavy deps while keeping our code debuggable
 [profile.dev.package."*"]
 opt-level = 2

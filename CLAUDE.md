@@ -29,6 +29,7 @@ docs/                     architecture, style, libraries, platform notes
 templates/rust-game/      the scaffold copied by scripts/new-experiment.sh (must always build)
 scripts/                  repo tooling (new-experiment.sh, check.sh)
 site/                     games.bjoroy.me: catalogue, nginx image, Helm chart, deploy tooling
+services/api/             the shared backend at games.bjoroy.me/api/: sign-in, gamer tags, leaderboards
 experiments/<name>/       one game experiment each, see experiments/README.md
 ```
 

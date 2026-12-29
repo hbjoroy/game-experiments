@@ -32,6 +32,15 @@ starting an experiment (`cargo search <crate>`, `npm view <pkg> version`).
 | `godot` (gdext) | Rust in Godot 4 |
 | `tauri` (v2) | desktop + mobile wrapper around a web client |
 
+## Rust — servers
+
+| Crate | Use |
+|-------|-----|
+| `axum`, `tower-http`, `tokio` | HTTP server |
+| `sqlx` | Postgres with plain SQL and embedded migrations |
+| `openidconnect` | sign-in with Authentik |
+| `tracing`, `tracing-subscriber` | logs |
+
 ## Web (TypeScript)
 
 | Package | Use |

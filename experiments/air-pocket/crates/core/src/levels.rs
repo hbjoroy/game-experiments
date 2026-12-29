@@ -1,16 +1,18 @@
 //! The caverns. Original designs for this experiment.
 
-use crate::level::{LevelDef, Theme, flyer, from_end, walker};
-use crate::model::{Look, TICKS_PER_SECOND};
+use crate::level::{Culture, LevelDef, Theme, cart, crane, flyer, from_end, walker};
+use crate::model::{Look, Space, TICKS_PER_SECOND};
 
 const fn seconds(s: u32) -> u32 {
     s * TICKS_PER_SECOND
 }
 
-pub const LEVELS: [LevelDef; 3] = [
+pub const LEVELS: [LevelDef; 5] = [
     LevelDef {
         name: "Lantern Gallery",
         theme: Theme::Amber,
+        culture: Culture::Norwegian,
+        space: Space::Flat,
         air: seconds(75),
         #[rustfmt::skip]
         map: [
@@ -31,6 +33,7 @@ pub const LEVELS: [LevelDef; 3] = [
             "#P.........^^...............XX.#",
             "################################",
         ],
+        crane: None,
         guardians: &[
             walker(Look::Rockling, 14, (14, 26), 2),
             walker(Look::Drillbot, 8, (8, 15), 3),
@@ -39,6 +42,8 @@ pub const LEVELS: [LevelDef; 3] = [
     LevelDef {
         name: "Belt Junction",
         theme: Theme::Moss,
+        culture: Culture::Greek,
+        space: Space::Flat,
         air: seconds(80),
         #[rustfmt::skip]
         map: [
@@ -59,6 +64,7 @@ pub const LEVELS: [LevelDef; 3] = [
             "#XX...........P............^...#",
             "################################",
         ],
+        crane: None,
         guardians: &[
             walker(Look::Rockling, 14, (3, 12), 2),
             from_end(walker(Look::Drillbot, 11, (21, 26), 2)),
@@ -68,31 +74,106 @@ pub const LEVELS: [LevelDef; 3] = [
     LevelDef {
         name: "Furnace Deep",
         theme: Theme::Ember,
-        air: seconds(90),
+        culture: Culture::Arabic,
+        // Where the game starts to grow into the screen: each catwalk level is two tiles further in.
+        space: Space::Terraced { rise: 3, step: 16 },
+        air: seconds(120),
         #[rustfmt::skip]
         map: [
             "################################",
-            "#..............XX..............#",
-            "#..*...........XX...........*..#",
-            "#=====....#=========#....======#",
-            "#.........#.........#..........#",
-            "#.........#....*....#..........#",
-            "#...>>>>>.#..~~~~~..#.<<<<<....#",
-            "#.........#.........#..........#",
-            "#*........#.........#.........*#",
-            "#===.....=====...=====.....====#",
+            "#.........#....XX....#.........#",
+            "#o.*......#....XX....#......*..#",
+            "#=====....#..======..#....=====#",
+            "#.........#..........#.........#",
+            "#.........#....*.....#.........#",
+            "#...>>>>>.#.=~~~~~~=.#.<<<<<...#",
+            "#.........|..........|.........#",
+            "#*........|...o......|........*#",
+            "#===...===#==========#===..====#",
             "#..............................#",
-            "#.....^^...............^^......#",
-            "#..=======~~~=====~~~=======...#",
             "#..............................#",
-            "#..............P.............^.#",
+            "######====............======...#",
+            "#...%%.........................#",
+            "#*..%%........P...^........^.!.#",
             "################################",
         ],
+        crane: None,
         guardians: &[
-            from_end(walker(Look::Rockling, 14, (16, 22), 2)),
-            walker(Look::Drillbot, 11, (10, 17), 1),
+            from_end(walker(Look::Rockling, 14, (20, 26), 2)),
+            walker(Look::Drillbot, 14, (7, 13), 2),
             flyer(Look::Lampmoth, 18, (4, 7), 2),
-            from_end(flyer(Look::Lampmoth, 25, (1, 10), 1)),
+            from_end(flyer(Look::Lampmoth, 25, (1, 10), 2)),
+        ],
+    },
+    LevelDef {
+        name: "Brass Foundry",
+        theme: Theme::Brass,
+        culture: Culture::Balkan,
+        // Horns that throw you up, and a crane across the brass, all in time with the music.
+        space: Space::Terraced { rise: 3, step: 16 },
+        air: seconds(130),
+        #[rustfmt::skip]
+        map: [
+            "################################",
+            "#......................|....XX.#",
+            "#*.........*...........|o...XX.#",
+            "#=====~~~~===~~~~======##======#",
+            "#..............................#",
+            "#.......*......................#",
+            "#..............................#",
+            "#....====........===...........#",
+            "#.............................*#",
+            "#UU==...............=UU========#",
+            "#..............*...............#",
+            "#..............................#",
+            "#........==..........==........#",
+            "#....==........................#",
+            "#P..........................*.o#",
+            "###UU######wwwwwwwwww####UU#####",
+        ],
+        crane: Some(crane(12, (11, 18))),
+        guardians: &[
+            flyer(Look::Lampmoth, 3, (3, 5), 2),
+            from_end(flyer(Look::Lampmoth, 15, (4, 8), 2)),
+            walker(Look::Drillbot, 8, (27, 29), 3),
+            from_end(walker(Look::Rockling, 14, (21, 24), 2)),
+        ],
+    },
+    LevelDef {
+        name: "Malachite Shaft",
+        theme: Theme::Malachite,
+        culture: Culture::Russian,
+        // A tower: the catwalks go all the way round. The barrels go off one by one, up and round it.
+        space: Space::Round { rise: 3, step: 4 },
+        air: seconds(150),
+        #[rustfmt::skip]
+        map: [
+            "................................................................",
+            "........................XX......................................",
+            ".........c..5...........XX......................*...............",
+            "....==========......============...================....========.",
+            "................................................................",
+            "...c..4..........................*..............................",
+            "==========.....===========....============....=============.....",
+            "................................................................",
+            "............*...........*....................................3.c",
+            "==....=============....=========~~~==...==============....======",
+            "................................................................",
+            "..................*.................c..1...........2..c.........",
+            ".==========.....========...==============......=============....",
+            "................................................................",
+            "................................P.....T.........................",
+            "################################################################",
+        ],
+        crane: None,
+        guardians: &[
+            cart(26),
+            flyer(Look::Lampmoth, 43, (10, 12), 2),
+            walker(Look::Rockling, 8, (27, 31), 2),
+            walker(Look::Drillbot, 5, (36, 40), 3),
+            from_end(walker(Look::Drillbot, 5, (17, 23), 3)),
+            from_end(flyer(Look::Lampmoth, 54, (4, 8), 2)),
+            walker(Look::Rockling, 5, (47, 52), 2),
         ],
     },
 ];
