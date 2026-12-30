@@ -18,7 +18,7 @@ spec:
       valuesObject:
         image:
           repository: oci.bjoroy.me/games/air-pocket
-          tag: "4924695"
+          tag: "2af1b1c"
   destination:
     server: https://kubernetes.default.svc
     namespace: games
