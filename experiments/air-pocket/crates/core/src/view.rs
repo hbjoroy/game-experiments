@@ -8,11 +8,15 @@ use serde::Serialize;
 use crate::devices::gone_off;
 use crate::level::{Culture, Level, Theme};
 use crate::model::{
-    BLOW_FROM, BLOW_UNTIL, Breath, Bucket, CRUMBLE_LIFE, CRUMBLE_STAGES, Cavern, Charge, Controls,
-    Cord, Crane, Dir, Door, Drift, FUSE_TICKS, LATCH_TICKS, Latch, Look, Motion, Phase, Point,
-    ROWS, Run, SWELL_FROM, Space, State, Tile, VOLLEY_TICKS, Way,
+    BLOW_FROM, BLOW_UNTIL, Blow, Breath, CRUMBLE_LIFE, CRUMBLE_STAGES, Cavern, Charge, Controls,
+    Cord, Crane, Dir, Door, Drift, Engine, FUSE_TICKS, HAMMER_DOWN, HAMMER_FALL, HAMMER_RISE,
+    HAMMER_WARN, Hammer, LATCH_TICKS, Latch, Ledge, Look, Motion, PLAYER_H, PLAYER_W, Phase,
+    Player, Point, RUNG_W, Run, SHIFT_TICKS, STROKE, SWELL_FROM, Space, State, Tile, VOLLEY_TICKS,
+    Way, Works,
 };
 use crate::physics::{Ground, ground_under, guardian_depth, guardian_pos};
+
+const UP_TICKS: u32 = SHIFT_TICKS - HAMMER_DOWN - HAMMER_RISE - HAMMER_WARN;
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(tag = "kind")]
@@ -34,8 +38,9 @@ pub struct Scene {
     pub theme: Theme,
     pub culture: Culture,
     pub space: Space,
-    /// How many columns of tiles there are.
+    /// How many columns and rows of tiles there are.
     pub cols: i32,
+    pub rows: i32,
     /// Distance into the screen of what is in each map row, in pixels. All 0 in a flat cavern.
     pub depths: Vec<i32>,
     /// Row-major tile codes, see [`tile_code`].
@@ -45,11 +50,14 @@ pub struct Scene {
     pub player: PlayerView,
     pub guardians: Vec<GuardianView>,
     pub levers: Vec<Point>,
+    pub works: Works,
     pub latch: LatchView,
     pub charges: Vec<ChargeView>,
     pub powder: PowderView,
     pub breath: BreathView,
     pub crane: CraneView,
+    pub engine: EngineView,
+    pub hammers: Vec<HammerView>,
     pub air: u32,
     pub air_max: u32,
     pub score: u32,
@@ -131,6 +139,51 @@ pub enum CraneView {
     },
 }
 
+/// The man engine. The left rod's steps go from `bottom` up, `raised` pixels (0 to `stroke`) higher than
+/// when it is down, and `stroke` apart; the right rod's are as much lower than when it is up.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[serde(tag = "kind")]
+pub enum EngineView {
+    None,
+    Running {
+        x: i32,
+        top: i32,
+        bottom: i32,
+        /// Width of a step.
+        wide: i32,
+        stroke: i32,
+        raised: f32,
+        /// Which way the left rod goes next, or is going.
+        left: Going,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub enum Going {
+    Up,
+    Down,
+}
+
+/// A steam hammer: the left edge of its head, the floor it strikes, and how high above that the head is.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct HammerView {
+    pub x: i32,
+    pub y: i32,
+    pub lift: i32,
+    pub blow: BlowView,
+}
+
+/// What it is doing; `done` goes from 0 to 1.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[serde(tag = "kind")]
+pub enum BlowView {
+    Down { done: f32 },
+    Rise { done: f32 },
+    Up { done: f32 },
+    Warn { done: f32 },
+    Fall { done: f32 },
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub enum Pose {
     Stand,
@@ -138,10 +191,13 @@ pub enum Pose {
     Air,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 pub struct PlayerView {
     pub x: i32,
     pub y: i32,
+    /// How much further down than `y` a step of the man engine really holds the player, in part of a
+    /// pixel: the rules count whole pixels, and it moves slowly enough to see those.
+    pub sway: f32,
     pub depth: i32,
     /// Top of the floor below: where the shadow falls.
     pub ground: i32,
@@ -160,7 +216,7 @@ pub struct GuardianView {
 
 /// Compact tile encoding for renderers:
 /// `0` empty, `1` floor, `2` wall, `3` conveyor ←, `4` conveyor →, `5` hazard,
-/// `6` rubble, `7` gate, shut, `16` gate, open, `17` horn, `18` molten metal, `19` ice,
+/// `6` rubble, `7` gate, shut, `16` gate, open, `17` horn, `18` molten metal, `19` ice, `20` cylinder,
 /// `8..=15` crumbling floor at wear stage `code - 8` (8 = intact).
 pub fn tile_code(tile: Tile) -> u8 {
     match tile {
@@ -176,6 +232,7 @@ pub fn tile_code(tile: Tile) -> u8 {
         Tile::Horn => 17,
         Tile::Molten => 18,
         Tile::Ice => 19,
+        Tile::Cylinder => 20,
         Tile::Crumble { wear } => 8 + wear * CRUMBLE_STAGES / CRUMBLE_LIFE,
     }
 }
@@ -207,9 +264,66 @@ fn breath_view(tick: u32) -> BreathView {
 }
 
 fn crane_view(crane: Crane, tick: u32) -> CraneView {
-    let Bucket { x, y, dx } = crane.bucket(tick);
+    let Ledge { x, y, dx, .. } = crane.bucket(tick);
     let Crane { min, max, .. } = crane;
     CraneView::Running { x, y, dx, min, max }
+}
+
+fn engine_view(Engine { x, top, bottom }: Engine, tick: u32) -> EngineView {
+    EngineView::Running {
+        x,
+        top,
+        bottom,
+        wide: RUNG_W,
+        stroke: STROKE,
+        raised: Engine::raised(tick),
+        left: if Engine::left_goes_up(tick) {
+            Going::Up
+        } else {
+            Going::Down
+        },
+    }
+}
+
+/// See [`PlayerView::sway`].
+fn sway(engine: Option<Engine>, tick: u32, feet: Point) -> f32 {
+    let off = Engine::lift(tick) as f32 - Engine::raised(tick);
+    let middle = feet.x + PLAYER_W / 2;
+    engine
+        .and_then(|engine| {
+            engine
+                .steps(tick)
+                .find(|s| s.y == feet.y && (s.x..s.x + s.w).contains(&middle))
+                .map(|s| if s.x == engine.x { off } else { -off })
+        })
+        .unwrap_or_default()
+}
+
+fn hammer_view(hammer: Hammer, tick: u32) -> HammerView {
+    let done = |t: u32, of: u32| t as f32 / of as f32;
+    let blow = match hammer.blow(tick) {
+        Blow::Down(t) => BlowView::Down {
+            done: done(t, HAMMER_DOWN),
+        },
+        Blow::Rise(t) => BlowView::Rise {
+            done: done(t, HAMMER_RISE),
+        },
+        Blow::Up(t) => BlowView::Up {
+            done: done(t, UP_TICKS),
+        },
+        Blow::Warn(t) => BlowView::Warn {
+            done: done(t, HAMMER_WARN - HAMMER_FALL),
+        },
+        Blow::Fall(t) => BlowView::Fall {
+            done: done(t, HAMMER_FALL),
+        },
+    };
+    HammerView {
+        x: hammer.x,
+        y: hammer.floor,
+        lift: hammer.lift(tick),
+        blow,
+    }
 }
 
 fn powder_view(level: &Level, cord: Cord, tick: u32) -> PowderView {
@@ -257,18 +371,44 @@ fn pose(motion: Motion, controls: Controls) -> Pose {
     }
 }
 
+fn player_view(state: &State, level: &Level, cavern: &Cavern) -> PlayerView {
+    let Cavern { player, tick, .. } = cavern;
+    let Player {
+        pos,
+        depth,
+        facing,
+        motion,
+    } = *player;
+    let sway = match motion {
+        Motion::Grounded => {
+            let y = pos.y + PLAYER_H;
+            sway(level.engine, *tick, Point { y, ..pos })
+        }
+        Motion::Jumping { .. } | Motion::Hopping { .. } | Motion::Falling { .. } => 0.0,
+    };
+    PlayerView {
+        x: pos.x,
+        y: pos.y,
+        sway,
+        depth,
+        ground: ground_under(Ground::at(level, &cavern.tiles, *tick), player),
+        facing,
+        pose: pose(motion, state.controls),
+    }
+}
+
 fn scene(state: &State, run: &Run) -> Scene {
     let level = &state.levels[run.level];
     let Cavern {
         tiles,
         items,
-        player,
         guardians,
         latch,
         charges,
         cord,
         air,
         tick,
+        player: _,
     } = &run.cavern;
     Scene {
         level: run.level,
@@ -278,7 +418,10 @@ fn scene(state: &State, run: &Run) -> Scene {
         culture: level.culture,
         space: level.space,
         cols: level.space.cols(),
-        depths: (0..ROWS).map(|row| level.space.depth_of_row(row)).collect(),
+        rows: level.space.rows(),
+        depths: (0..level.space.rows())
+            .map(|row| level.space.depth_of_row(row))
+            .collect(),
         tiles: tiles.iter().map(tile_code).collect(),
         items: items.clone(),
         exit: ExitView {
@@ -290,14 +433,7 @@ fn scene(state: &State, run: &Run) -> Scene {
                 Lock::Locked
             },
         },
-        player: PlayerView {
-            x: player.pos.x,
-            y: player.pos.y,
-            depth: player.depth,
-            ground: ground_under(Ground::at(level, tiles, *tick), player),
-            facing: player.facing,
-            pose: pose(player.motion, state.controls),
-        },
+        player: player_view(state, level, &run.cavern),
         guardians: guardians
             .iter()
             .map(|g| {
@@ -316,6 +452,7 @@ fn scene(state: &State, run: &Run) -> Scene {
             })
             .collect(),
         levers: level.levers.clone(),
+        works: level.works,
         latch: match latch {
             Latch::Shut => LatchView::Shut,
             Latch::Open { ticks_left } => LatchView::Open {
@@ -339,6 +476,14 @@ fn scene(state: &State, run: &Run) -> Scene {
         crane: level
             .crane
             .map_or(CraneView::None, |c| crane_view(c, *tick)),
+        engine: level
+            .engine
+            .map_or(EngineView::None, |e| engine_view(e, *tick)),
+        hammers: level
+            .hammers
+            .iter()
+            .map(|&h| hammer_view(h, *tick))
+            .collect(),
         air: *air,
         air_max: level.air,
         score: run.score,

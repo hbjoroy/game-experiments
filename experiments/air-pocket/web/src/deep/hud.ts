@@ -32,6 +32,7 @@ const ENTERING: Readonly<Partial<Record<Culture, string>>> = {
   Arabic: "New move: press {down} to hop off the front of a catwalk",
   Balkan: "The horns blow on the long beat of the dance",
   Russian: "This cavern goes all the way round. The barrels free what is frozen",
+  German: "The floor glows red before a hammer falls. Go right after it has struck",
 };
 /** The player is on the ground, or has just jumped from it, below this (pixels). */
 const GROUND = 84;
@@ -44,12 +45,13 @@ const lesson = (e: Effect, s: Scene, hints: Hints): string | undefined => {
     case "CartRang": return s.player.y < GROUND ? undefined : "Hear the bell? The ore cart is coming from the right. Jump over it";
     case "CordLit": return "The cord is burning! The barrels go off one after the other, on the beat";
     case "GatesOpened": return "The gates are open, but not for long";
+    case "BeltsTurned": return "The belts run the other way, but not for long";
     default: return undefined;
   }
 };
 
 /** The marker over what the dynamite is about, and the line that explains it. */
-const MARKER: Readonly<Record<Guide["kind"], string>> = { Blast: "Blast here", Fetch: "Dynamite", Run: "Run!", Stand: "Stand here", Push: "Push", Next: "Next", Flee: "Run!" };
+const MARKER: Readonly<Record<Guide["kind"], string>> = { Blast: "Blast here", Fetch: "Dynamite", Run: "Run!", Stand: "Stand here", Push: "Push", Next: "Next", Flee: "Run!", Ride: "Get on", Cross: "Step across", Turn: "Lever" };
 const EXPLAIN: Readonly<Record<Guide["kind"], string>> = {
   Blast: "You have dynamite. Walk into the rubble to blast it away",
   Fetch: "This rubble won't budge. Fetch the dynamite",
@@ -58,6 +60,9 @@ const EXPLAIN: Readonly<Record<Guide["kind"], string>> = {
   Push: "Walk into the box to set off the barrels. They break the ice",
   Next: "The barrels go off one after the other, on the beat",
   Flee: "This barrel goes off next. Get away from it!",
+  Ride: "Get on when the steps stand still. Gold arrows go up next, blue ones down",
+  Cross: "This step goes back now. Step across, and you keep going the same way",
+  Turn: "The belt is as fast as you are. The lever turns it round",
 };
 /** A guide and where it is on the page (CSS px). */
 export type Marker = { readonly guide: Guide; readonly x: number; readonly y: number };
@@ -104,13 +109,22 @@ export const createHud = (parent: HTMLElement) => {
   /** The same for the barrels, which begin on their own once the cord is lit. */
   let barrels: "New" | "Known" = "New";
 
+  /** When the hints about the man engine were first given: it is ridden often, and after a while the marker is enough. */
+  const first = new Map<Guide["kind"], number>();
+  const LONG = 14000;
+
   /** Whether a guide should say what it is about, `busy`: over something that is being said. */
-  const speaks = (kind: Guide["kind"], busy: boolean): boolean => {
+  const speaks = (kind: Guide["kind"], busy: boolean, now: number): boolean => {
     switch (kind) {
       case "Run":
       case "Stand":
       case "Flee":
+      case "Turn":
         return true;
+      case "Ride":
+      case "Cross":
+        if (!first.has(kind)) first.set(kind, now);
+        return now - (first.get(kind) ?? now) < LONG;
       case "Blast":
       case "Fetch":
         return blasting === "New";
@@ -149,9 +163,10 @@ export const createHud = (parent: HTMLElement) => {
       chart.update(s, seen);
       const playing = moment === "Playing";
       const guide = playing ? mark?.guide : undefined;
-      if (guide && speaks(guide.kind, now < toastUntil)) {
+      if (guide && speaks(guide.kind, now < toastUntil, now)) {
         toast.textContent = EXPLAIN[guide.kind];
-        toastUntil = now + 300;
+        // The steps are off again before anyone could read that.
+        toastUntil = now + (guide.kind === "Ride" || guide.kind === "Cross" ? 1600 : 300);
       }
       toast.classList.toggle("shown", now < toastUntil && playing);
       marker.classList.toggle("shown", guide !== undefined);

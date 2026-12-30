@@ -5,19 +5,22 @@ import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
-import type { Effect, Point, Scene, Theme } from "../types";
+import { scrollOf, type Effect, type Point, type Scene, type Theme } from "../types";
 import { createGuardians, createMiner } from "./actors";
 import { bendable, createTurntable, nearest, rolled, setBend } from "./bend";
 import { createCave, planOf, type Plan } from "./cave";
 import { createDecor } from "./decor";
-import { guideFor, type Guide } from "./guide";
+import { swayOf } from "./engine";
+import { guideFor, isStill, rodUnder, wayUnder, type Guide, type Way } from "./guide";
 import { createHall } from "./hall";
 import { createHud, type HudContext, type Marker } from "./hud";
 import { clamp, ease, mix, smooth, worldX, worldY, worldZ } from "./kit";
 import { COLOR, createLook } from "./look";
+import { createMine } from "./mine";
 import { createProps, itemSpot, jitter } from "./props";
 import { createEmbers, createSparks } from "./sparks";
 import { createTower } from "./tower";
+import { createWorks, slant } from "./works";
 
 export type Moment = "Playing" | "Dying" | "Completing" | "Victory";
 
@@ -58,12 +61,25 @@ const AIR: Readonly<Record<Theme, Air>> = {
     dark: 0x030f0e, fog: 0x0a2c2a, clear: 74, above: 0xc8f4ff, below: 0x1f6a54, sky: 0.8, sun: { color: 0xe0f6ff, power: 2.3 },
     glow: 0xffa04a, lamps: [{ at: [8, 9, 6], power: 64 }], pitch: 0.2, focus: -2, swing: 0,
   },
+  // The hall. Its lamp goes with the player.
+  Brick: {
+    dark: 0x0d1530, fog: 0x1a1820, clear: 60, above: 0xffd8b8, below: 0x2a3a5a, sky: 0.62, sun: { color: 0xffd9a8, power: 2 },
+    glow: 0xffb060, lamps: [{ at: [1.5, 4.5, 5.5], power: 34 }], pitch: 0.17, focus: 1, swing: 0,
+  },
+};
+/** Down in the mine below the hall. */
+const PIT: Air = {
+  dark: 0x04060a, fog: 0x04070e, clear: 44, above: 0x7f9fd8, below: 0x1a2030, sky: 0.3, sun: { color: 0x9fc0ff, power: 0.62 },
+  glow: 0xffb060, lamps: [{ at: [1.5, 3.4, 5], power: 24 }], pitch: 0.17, focus: 1, swing: 0,
 };
 
 /** Seconds for the flat picture to unfold into depth. */
 const UNFOLD = 3.4;
 /** Seconds for a round cavern to roll itself up, once it is deep. */
 const ROLL = 3.2;
+/** Seconds that all of a tall cavern is in the picture, and then for the camera to dive in to the player. */
+const WHOLE = 1.6;
+const DIVE = 2.4;
 /** The shadow lamp follows the player in steps of this many tiles: moving all the time, it would make shadows crawl. */
 const STRIDE = 4;
 /** Further than this and the camera cuts to the player rather than whirling round the tower (tiles). */
@@ -97,7 +113,6 @@ export const createStage = (container: HTMLElement, untouched: (level: number) =
   key.shadow.mapSize.set(2048, 2048);
   key.shadow.bias = -0.0006;
   key.shadow.normalBias = 0.035;
-  Object.assign(key.shadow.camera, { left: -19, right: 19, top: 15, bottom: -13, near: 1, far: 60 });
   const furnace = new T.PointLight(FURNACE.glow, 0, 26, 1.5);
   const under = new T.PointLight(FURNACE.glow, 0, 20, 1.6);
   const flash = new T.PointLight(0xffc070, 0, 30, 1.2);
@@ -116,8 +131,8 @@ export const createStage = (container: HTMLElement, untouched: (level: number) =
     readonly plan: Plan;
     readonly total: number;
     readonly air: Air;
-    /** Whether it is all in the picture, or goes round and turns with the player. */
-    readonly shape: "Open" | "Round";
+    /** Whether it is all in the picture, goes round and turns with the player, or is too high for one picture. */
+    readonly shape: "Open" | "Round" | "Tall";
     readonly update: (s: Scene, moment: Moment, time: number, dt: number) => void;
     /** After the camera has been aimed: have everything where it is seen. */
     readonly settle: (time: number) => void;
@@ -130,12 +145,19 @@ export const createStage = (container: HTMLElement, untouched: (level: number) =
   let unfolded = 1;
   /** 0: a strip. 1: a tower. */
   let up = 1;
+  /** Seconds since the opening picture of a tall cavern. */
+  let dived = WHOLE + DIVE;
   let clock = 0;
   let shake = 0;
   let follow = { x: 0, y: 7 };
   let swing = 0;
   /** Marker over the horns until one has thrown the player. */
   let horns: "New" | "Known" = "New";
+  /** And over the next step of the man engine, until the player has stepped across this often. */
+  const ENOUGH = 4;
+  let crossed = 0;
+  let rod: ReturnType<typeof rodUnder> = "None";
+  let carried: Way | "None" = "None";
   let quality: "Full" | "NoGlow" = "Full";
   let resolution = 1;
   let slow = 0;
@@ -171,6 +193,28 @@ export const createStage = (container: HTMLElement, untouched: (level: number) =
     return { apart: [hall.root], update: () => undefined, settle: (time) => hall.update(time, size.unit * renderer.getPixelRatio(), follow.x, smooth(0.2, 1, unfolded)) };
   };
 
+  const tallScenery = (root: T.Object3D, plan: Plan): Scenery => {
+    const base = plan.top(plan.rows - 1);
+    const mine = createMine(root, look, plan, base);
+    const works = createWorks(root, look, plan, base);
+    let turns = 0;
+    let last: number | undefined;
+    return {
+      apart: [],
+      settle: () => undefined,
+      update: (now) => {
+        mine.update(now);
+        if (now.engine.kind === "None") return;
+        // The wheels go on turning the same way while the rods go up and down.
+        const raised = now.engine.raised / now.engine.stroke;
+        turns += Math.abs(raised - (last ?? raised)) * 0.5;
+        last = raised;
+        works.update(turns);
+      },
+    };
+  };
+  const SHAPES = { Flat: "Open", Terraced: "Open", Round: "Round", Tall: "Tall" } as const;
+
   /** Build a cavern from its map. Everything is thrown away again when the next one starts. */
   const build = (s: Scene): Set => {
     set?.roots.forEach((old) => {
@@ -184,8 +228,10 @@ export const createStage = (container: HTMLElement, untouched: (level: number) =
     world.add(root);
     const plan = planOf(s);
     const air = AIR[s.theme];
-    const shape = s.space.kind === "Round" ? "Round" : "Open";
+    const shape = SHAPES[s.space.kind];
     up = reduced.matches ? 1 : 0;
+    dived = reduced.matches ? WHOLE + DIVE : 0;
+    reach(shape);
     dark.setHex(air.dark);
     fog.color.setHex(air.fog);
     sky.color.setHex(air.above);
@@ -197,7 +243,7 @@ export const createStage = (container: HTMLElement, untouched: (level: number) =
     // Sparks and the hall go their own ways round.
     const bits = new T.Group();
     const sparks = createSparks(bits);
-    const scenery = shape === "Round" ? roundScenery(root, plan) : openScenery(root, plan, s);
+    const scenery = shape === "Round" ? roundScenery(root, plan) : shape === "Tall" ? tallScenery(root, plan) : openScenery(root, plan, s);
     const props = createProps({ parent: root, look, plan, sparks }, s, () => moment === "Completing" || moment === "Victory");
     const guardians = createGuardians(root, look, s);
     const miner = createMiner(root, look);
@@ -222,10 +268,17 @@ export const createStage = (container: HTMLElement, untouched: (level: number) =
         props.update(now, time, dt);
         guardians.update(now, time, dt);
         miner.update(now, doing === "Dying" ? "Dying" : doing === "Playing" ? "Working" : "Leaving", dt, time);
-        miner.root.position.y += props.rise();
+        miner.root.position.y += props.rise() + swayOf(now);
         sparks.update(dt, place);
       },
     };
+  };
+
+  /** How much the shadows have to cover. The mine is lit from one place, wherever the player is in it. */
+  const reach = (shape: Set["shape"]): void => {
+    const box = shape === "Tall" ? { left: -20, right: 20, top: 23, bottom: -23, near: 1, far: 90 } : { left: -19, right: 19, top: 15, bottom: -13, near: 1, far: 60 };
+    Object.assign(key.shadow.camera, box);
+    key.shadow.camera.updateProjectionMatrix();
   };
 
   const resize = (w: number, h: number, clear: number, flat: FlatFrame): void => {
@@ -251,9 +304,25 @@ export const createStage = (container: HTMLElement, untouched: (level: number) =
     resize(size.w, size.h, size.clear, frame);
   };
 
+  /** From the evening light of the hall to the dark of the mine below it. */
+  const descend = (hall: Air): Air => {
+    const down = smooth(3.4, -1.5, follow.y) * smooth(WHOLE, WHOLE + DIVE, dived);
+    const between = (of: (a: Air) => number): number => mix(of(hall), of(PIT), down);
+    const shade = (c: T.Color, of: (a: Air) => number): T.Color => c.setHex(of(hall)).lerp(tone.setHex(of(PIT)), down);
+    shade(dark, (a) => a.dark);
+    shade(fog.color, (a) => a.fog);
+    shade(sky.color, (a) => a.above);
+    shade(sky.groundColor, (a) => a.below);
+    shade(key.color, (a) => a.sun.color);
+    const lamp = { at: hall.lamps[0].at, power: between((a) => a.lamps[0].power) };
+    return { ...hall, clear: between((a) => a.clear), sky: between((a) => a.sky), sun: { ...hall.sun, power: between((a) => a.sun.power) }, lamps: [lamp] };
+  };
+  const tone = new T.Color();
+
   /** From a flat, straight-on picture that lines up with the pixels, to a camera looking down into the cavern. */
-  const aim = (s: Scene, { air, shape }: Set, dt: number): void => {
+  const aim = (s: Scene, { air: home, shape }: Set, dt: number): void => {
     const u = unfolded;
+    const air = shape === "Tall" ? descend(home) : home;
     const open = smooth(0, 1, u);
     world.scale.z = Math.max(0.02, open);
     const wide = size.h - size.clear;
@@ -261,7 +330,11 @@ export const createStage = (container: HTMLElement, untouched: (level: number) =
     const full = 17.4 * (size.h / wide);
     const fit = Math.max(full, 34 / camera.aspect);
     const close = Math.min(fit, Math.max(full, 19.5 / camera.aspect));
-    const tall = mix(size.h / frame.tile, close, open);
+    const high = shape === "Tall";
+    // A tall cavern opens with all of it in the picture, cut open like a doll's house.
+    const whole = high ? 1 - smooth(WHOLE, WHOLE + DIVE, dived) : 0;
+    const everything = Math.max(45 * (size.h / wide), 35 / camera.aspect);
+    const tall = mix(size.h / frame.tile, mix(close, everything, whole), open);
     const across = tall * camera.aspect;
     const roam = Math.max(0, 16.8 - across / 2);
     const p = s.player;
@@ -274,16 +347,19 @@ export const createStage = (container: HTMLElement, untouched: (level: number) =
     const fov = mix(1.2, 30, open * open);
     camera.fov = fov;
     const distance = tall / 2 / Math.tan(T.MathUtils.degToRad(fov / 2));
-    const pitch = open * air.pitch;
+    const pitch = open * mix(air.pitch, 0.1, whole);
     const lift = (size.clear / size.h) * tall * 0.5;
     // Up on the last ring of a tower the map would be in the way.
-    const height = round ? 7 + Math.max(0, follow.y - 5) * 0.36 : 7.35 + (follow.y - 7) * 0.05;
+    const height = round ? 7 + Math.max(0, follow.y - 5) * 0.36 : high ? mix(clamp(follow.y + 1, -5, 10), 6.2, whole) : 7.35 + (follow.y - 7) * 0.05;
+    // A tall cavern goes further in the higher it gets, and so does the camera.
+    const focus = high ? mix(slant(height + 12) + air.focus, -6, whole) : air.focus;
+    const middleX = follow.x * (1 - whole);
     const flatX = (round ? follow.x : 0) - (frame.centreX - size.w / 2) / frame.tile;
-    const flatY = 7 + (frame.centreY - size.h / 2) / frame.tile;
-    const look = new T.Vector3(mix(flatX, follow.x, open), mix(flatY, height - lift, open), mix(0, air.focus, open));
+    const flatY = 7 - scrollOf(s) / 8 + (frame.centreY - size.h / 2) / frame.tile;
+    const look = new T.Vector3(mix(flatX, middleX, open), mix(flatY, height - lift, open), mix(0, focus, open));
     const wobble = reduced.matches ? 0 : shake * shake * 0.9;
     // Leaning the camera with the player shows the depth between catwalks.
-    const drift = reduced.matches || round ? 0 : open * (worldX(p.x) - follow.x * 0.4) * 0.12;
+    const drift = reduced.matches || round ? 0 : open * (1 - whole) * (worldX(p.x) - follow.x * 0.4) * 0.12;
     camera.position.set(look.x + drift + jitter(clock, 1) * wobble, look.y + Math.sin(pitch) * distance + jitter(clock, 2) * wobble, look.z + Math.cos(pitch) * distance);
     // Higher up the camera swings round, slowly even when a horn throws the player: left stays left.
     const turn = reduced.matches ? 0 : open * smooth(1.5, 12, worldY(p.y + 16)) * air.swing;
@@ -296,12 +372,12 @@ export const createStage = (container: HTMLElement, untouched: (level: number) =
     camera.position.x += aside;
     look.x += aside;
     camera.near = Math.max(0.5, distance - 32);
-    camera.far = distance + (round ? 90 : 60);
+    camera.far = distance + (round || high ? 90 : 60);
     camera.lookAt(look);
     camera.updateProjectionMatrix();
     size.unit = size.h / tall;
     fog.near = distance - 1;
-    fog.far = distance + mix(80, air.clear, open);
+    fog.far = distance + mix(80, mix(air.clear, 160, whole), open);
     // Even, shadowless light for the flat picture; lava and lamps for the deep one.
     const flicker = 1 + Math.sin(clock * 7.3) * 0.05 + Math.sin(clock * 12.7) * 0.04;
     sky.intensity = mix(3.4, air.sky, open);
@@ -310,20 +386,32 @@ export const createStage = (container: HTMLElement, untouched: (level: number) =
     key.shadow.intensity = open;
     const middle = round ? follow.x : 0;
     const step = Math.round(middle / STRIDE) * STRIDE;
-    key.position.set(step - 7, 25, 19);
-    key.target.position.set(step, 6, -4);
+    if (high) {
+      key.position.set(-14, 34, 34);
+      key.target.position.set(0, 2, -8);
+    } else {
+      key.position.set(step - 7, 25, 19);
+      key.target.position.set(step, 6, -4);
+    }
     [furnace, under].forEach((lamp, i) => {
       const { at, power } = air.lamps[i] ?? air.lamps[0];
       lamp.visible = i < air.lamps.length;
-      lamp.position.set(at[0] + middle, at[1], at[2]);
-      lamp.intensity = open * power * flicker;
+      if (high) lamp.position.set(at[0] + follow.x, at[1] + follow.y, at[2] + slant(follow.y + 12));
+      else lamp.position.set(at[0] + middle, at[1], at[2]);
+      lamp.intensity = open * power * flicker * (1 - whole);
     });
     flash.intensity = ease(flash.intensity, 0, 6, dt);
     bloom.strength = 0.34 * open;
   };
 
   const guideNow = (s: Scene): Guide | undefined => {
-    const guide = guideFor(s, horns);
+    const now = rodUnder(s);
+    if (now !== "None" && rod !== "None" && now !== rod) crossed += 1;
+    if (s.player.pose !== "Air") {
+      rod = now;
+      if (now === "None" || !isStill(s)) carried = wayUnder(s);
+    }
+    const guide = guideFor(s, { horns, engine: crossed < ENOUGH ? "New" : "Known", carried });
     if (guide?.kind === "Fetch") fetch = { guide, until: clock + 6 };
     const wanted = s.charges.some((c) => c.kind === "Stowed") && fetch !== undefined && clock < fetch.until;
     return guide ?? (wanted ? fetch?.guide : undefined);
@@ -424,6 +512,17 @@ export const createStage = (container: HTMLElement, untouched: (level: number) =
           shake = 1;
           return;
         }
+        case "BeltsTurned":
+          sparks.burst(feet.add(new T.Vector3(0, 0.9, -0.2)), { count: 16, speed: 3.5, color: COLOR.open, life: 0.5 });
+          return;
+        case "HammerFell": {
+          const at = new T.Vector3(worldX(e.at.x) + 1, worldY(e.at.y) + 0.12, plan.z(Math.floor(e.at.y / 8)));
+          const away = at.distanceTo(feet);
+          if (away > 22) return;
+          sparks.burst(at, { count: 26, speed: 8, color: 0xffa840, heat: 4, size: 1.4, life: 0.5, spread: 0.7 });
+          shake = Math.max(shake, 0.32 * smooth(14, 3, away));
+          return;
+        }
         case "Blown":
           sparks.burst(feet, { count: 26, speed: 9, color: 0xffd890, heat: 2.2, life: 0.55, spread: 0.7 });
           shake = Math.max(shake, 0.3);
@@ -446,6 +545,9 @@ export const createStage = (container: HTMLElement, untouched: (level: number) =
       clock += dt;
       unfolded = Math.min(1, unfolded + dt / UNFOLD);
       if (unfolded > 0.55) up = Math.min(1, up + dt / ROLL);
+      // Whoever sets off at once does not have to wait for the camera.
+      const eager = s.player.pose !== "Stand";
+      if (unfolded > 0.8 || eager) dived = Math.min(WHOLE + DIVE, dived + dt * (eager ? 2.5 : 1));
       // First the 3D picture replaces the pixels, then the new score panel comes up.
       container.style.setProperty("--shown", smooth(0, 0.16, unfolded).toFixed(3));
       container.style.setProperty("--panel", smooth(0.35, 0.65, unfolded).toFixed(3));

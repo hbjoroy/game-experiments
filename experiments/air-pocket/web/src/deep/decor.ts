@@ -332,8 +332,9 @@ export const createDecor = (parent: T.Object3D, look: Look, plan: Plan, culture:
       const blow = createHornWall(parent, look, plan, GREAT_HORNS);
       return { update: (_, breath) => blow(breath) };
     }
-    // Its tower is all decoration (tower.ts, hall.ts).
+    // Their caverns are all decoration (tower.ts and hall.ts, works.ts and mine.ts).
     case "Russian":
+    case "German":
       return { update: () => undefined };
     default:
       return assertNever(culture);

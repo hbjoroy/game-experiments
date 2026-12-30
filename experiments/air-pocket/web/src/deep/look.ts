@@ -179,7 +179,7 @@ const malachiteMap = (renderer: T.WebGLRenderer): T.Texture => {
 type Panel = readonly [color: number, power: number, w: number, h: number, at: T.Vector3Tuple];
 /** What polished metal reflects: a hot floor, dark walls and a few cold work lamps; or, in the snow, a pale sky, green
  *  walls and the light of windows. */
-const ROOMS: Readonly<Record<"Furnace" | "Snow", { readonly walls: number; readonly panels: readonly Panel[] }>> = {
+const ROOMS: Readonly<Record<"Furnace" | "Snow" | "Evening", { readonly walls: number; readonly panels: readonly Panel[] }>> = {
   Furnace: {
     walls: 0x1a0a0a,
     panels: [
@@ -191,6 +191,13 @@ const ROOMS: Readonly<Record<"Furnace" | "Snow", { readonly walls: number; reado
     panels: [
       [0x2ab0a0, 2, 14, 7, [0, -6, -3]], [0xffa040, 3, 5, 5, [-7, 1, -6]], [0xffa040, 3, 5, 5, [7, 1, -6]], [0xbcd4ff, 5, 5, 1.2, [-6, 7, 5]],
       [0xbcd4ff, 4, 4, 1.2, [6, 7, 4]], [0x3a7a6a, 1, 9, 9, [0, 2, 9]], [0xdff6ff, 7, 5, 5, [0, 9, 0]],
+    ],
+  },
+  Evening: {
+    walls: 0x100c10,
+    panels: [
+      [0x5a3a2a, 1.5, 14, 7, [0, -6, -3]], [0xffb060, 4, 3, 7, [-7, 2, -6]], [0xffb060, 4, 3, 7, [0, 3, -9]], [0xffb060, 4, 3, 7, [7, 2, -6]],
+      [0xbcd4ff, 5, 5, 1.2, [-6, 7, 5]], [0xbcd4ff, 4, 4, 1.2, [6, 7, 4]], [0x3a3a4a, 1, 9, 9, [0, 2, 9]],
     ],
   },
 };
@@ -227,7 +234,7 @@ const once = <V,>(make: () => V) => {
 };
 
 /** The colour of painted iron in each cavern. */
-const PAINT: Readonly<Record<Theme, number>> = { Amber: COLOR.paint, Moss: COLOR.paint, Ember: COLOR.paint, Brass: 0xc98a3a, Malachite: 0xc87440 };
+const PAINT: Readonly<Record<Theme, number>> = { Amber: COLOR.paint, Moss: COLOR.paint, Ember: COLOR.paint, Brass: 0xc98a3a, Malachite: 0xc87440, Brick: 0x3f8fe8 };
 
 export const createLook = (renderer: T.WebGLRenderer) => {
   guardColors();
@@ -242,15 +249,16 @@ export const createLook = (renderer: T.WebGLRenderer) => {
   const rock = standard({ color: 0xffffff, vertexColors: true, roughness: 0.94, metalness: 0, flatShading: true });
   const painted = standard({ color: COLOR.paint, map: steel, roughness: 0.5, metalness: 0.25, emissive: COLOR.paint, emissiveIntensity: 0.16 });
   // Drawn by the graphics card, and nowhere else.
-  const drawn = { furnace: once(() => surroundings(renderer, ROOMS.Furnace)), snow: once(() => surroundings(renderer, ROOMS.Snow)), malachite: once(() => malachiteMap(renderer)) };
+  const drawn = { furnace: once(() => surroundings(renderer, ROOMS.Furnace)), snow: once(() => surroundings(renderer, ROOMS.Snow)), evening: once(() => surroundings(renderer, ROOMS.Evening)), malachite: once(() => malachiteMap(renderer)) };
   return {
     /** The colours of rock and paint in a cavern. */
     dress: (theme: Theme): void => {
       if (theme === "Brass") rock.color.setRGB(0.62, 0.85, 1.9);
       else rock.color.setHex(0xffffff);
       [painted.color, painted.emissive].forEach((c) => c.setHex(PAINT[theme]));
+      painted.emissiveIntensity = theme === "Brick" ? 0.3 : 0.16;
     },
-    environment: (theme: Theme): T.Texture => (theme === "Malachite" ? drawn.snow : drawn.furnace).get(),
+    environment: (theme: Theme): T.Texture => (theme === "Malachite" ? drawn.snow : theme === "Brick" ? drawn.evening : drawn.furnace).get(),
     malachite: drawn.malachite.get,
     /** The graphics card has lost all it had: what it drew itself has to be drawn again. */
     redraw: (): void => Object.values(drawn).forEach(({ forget }) => forget()),

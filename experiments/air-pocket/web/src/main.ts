@@ -1,5 +1,5 @@
 import init, { Game } from "./wasm/game";
-import { createSound, nextMusicLevel, type MusicLevel } from "./audio";
+import { createSound, nextMusicLevel, type Heard, type MusicLevel } from "./audio";
 import { connectGames, type Games } from "./games";
 import type { FlatFrame, Stage } from "./deep/stage";
 import { attachInput, type Splits, type Toggle, type Zone } from "./input";
@@ -92,14 +92,25 @@ const untouched = (level: number): Scene | undefined => {
   game.free();
   return scene;
 };
-/** Where something at `x` is heard: -1 left, 1 right. In a round cavern the player is always in the middle. */
-const panOf = (scene: Scene | undefined, effect: Effect): number => {
-  if (scene === undefined) return 0;
-  // The cart always comes from the right.
-  if (effect.kind === "CartRang") return 0.6;
-  const x = effect.kind === "Blast" ? effect.at.x : scene.player.x;
-  return Math.min(1, Math.max(-1, scene.space.kind === "Round" ? across(scene, scene.player.x, x) / 128 : x / 128 - 1)) * 0.5;
+/** Where something at `x` is heard. In a round cavern the player is always in the middle. */
+const panOf = (scene: Scene, x: number): number =>
+  Math.min(1, Math.max(-1, scene.space.kind === "Round" ? across(scene, scene.player.x, x) / 128 : x / 128 - 1)) * 0.5;
+const heard = (scene: Scene | undefined, effect: Effect): Heard => {
+  if (scene === undefined) return { pan: 0, near: 1 };
+  const { player, engine } = scene;
+  /** Machines work all the time, so only those close by are loud. */
+  const from = (x: number, y: number, reach: number): Heard => ({ pan: panOf(scene, x), near: Math.max(0, 1 - Math.hypot(x - player.x, 1.4 * (y - player.y - 16)) / reach) });
+  switch (effect.kind) {
+    // The cart always comes from the right.
+    case "CartRang": return { pan: 0.6, near: 1 };
+    case "Blast": return { pan: panOf(scene, effect.at.x), near: 1 };
+    case "HammerFell": return from(effect.at.x + 4, effect.at.y, 150);
+    case "EngineMoved": return from(engine.kind === "None" ? player.x : engine.x + engine.wide, player.y + 16, 110);
+    default: return { pan: panOf(scene, player.x), near: 1 };
+  }
 };
+/** How far below the ground a tall cavern is entered at the player is, from 0 to 1. */
+const depthOf = ({ space, player }: Scene): number => (space.kind === "Tall" ? Math.min(1, Math.max(0, (player.y - 84) / 110)) : 0);
 const isDeep = (scene: Scene | undefined): scene is Scene => scene !== undefined && scene.space.kind !== "Flat";
 
 const main = async (): Promise<void> => {
@@ -186,7 +197,7 @@ const main = async (): Promise<void> => {
     news = [...news, ...effects];
   };
 
-  // The shared leaderboard. A run that starts in a later cavern (keys 2 to 5) is practice.
+  // The shared leaderboard. A run that starts in a later cavern (keys 2 to 6) is practice.
   let games: Games | undefined;
   let shown: View["kind"] = "Title";
   let run: "Ranked" | "Practice" = "Practice";
@@ -253,7 +264,7 @@ const main = async (): Promise<void> => {
     const deep = present(scene);
     sound.setStyle(
       isDeep(scene)
-        ? { kind: "Modern", open: deep?.unfolded() ?? 1, pressure: scene.air < scene.airMax * 0.2 ? "Urgent" : "Calm", charges: scene.powder.kind === "None" ? "Rock" : "Ice" }
+        ? { kind: "Modern", open: deep?.unfolded() ?? 1, pressure: scene.air < scene.airMax * 0.2 ? "Urgent" : "Calm", charges: scene.powder.kind === "None" ? "Rock" : "Ice", depth: depthOf(scene) }
         : { kind: "Beeper" },
     );
     if (scene) {
@@ -261,7 +272,7 @@ const main = async (): Promise<void> => {
       sound.setPlace(scene.culture, 1 - scene.air / scene.airMax, scene.tick, burning ? "Rush" : "Walk");
     }
     news.forEach((effect) => {
-      sound.play(effect, panOf(scene, effect));
+      sound.play(effect, heard(scene, effect));
       if (scene) deep?.react(effect, scene, now);
     });
     news = [];

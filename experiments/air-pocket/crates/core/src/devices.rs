@@ -2,9 +2,9 @@
 //! and powder barrels on a cord.
 
 use crate::model::{
-    BEAT_TICKS, BLAST_REACH, CORD_TICKS, Charge, Controls, Cord, Door, Effect, FUSE_TICKS, Grid,
-    Guardian, LATCH_TICKS, Latch, Motion, Player, Point, Powder, Space, TICKS_PER_SECOND, TILE,
-    Tile, VOLLEY_TICKS,
+    BEAT_TICKS, BLAST_REACH, Blow, CORD_TICKS, Charge, Controls, Cord, Door, Effect, Engine,
+    FUSE_TICKS, Grid, Guardian, Hammer, LATCH_TICKS, Latch, Motion, Player, Point, Powder,
+    REST_TICKS, SHIFT_TICKS, Space, TICKS_PER_SECOND, TILE, Tile, VOLLEY_TICKS, Works,
 };
 use crate::physics::{Rect, cells_of, guardian_rect, meet, player_rect};
 
@@ -18,7 +18,7 @@ pub const fn tile_rect(p: Point) -> Rect {
     .inset(1)
 }
 
-// ── Levers and gates ────────────────────────────────────────────────────────
+// ── Levers, gates and conveyors ─────────────────────────────────────────────
 
 fn touches_lever(space: Space, levers: &[Point], player: &Player) -> bool {
     levers.iter().any(|&lever| {
@@ -27,11 +27,20 @@ fn touches_lever(space: Space, levers: &[Point], player: &Player) -> bool {
     })
 }
 
-fn set_gates(tiles: Grid, door: Door) -> Grid {
-    tiles.map(|t| match t {
-        Tile::Gate(_) => Tile::Gate(door),
-        other => other,
-    })
+/// Open or shut every gate, or turn every conveyor round.
+fn work(tiles: Grid, works: Works, door: Door) -> (Grid, Effect) {
+    let worked = tiles.map(|t| match (t, works) {
+        (Tile::Gate(_), Works::Gates) => Tile::Gate(door),
+        (Tile::Conveyor(dir), Works::Belts) => Tile::Conveyor(dir.opposite()),
+        (other, Works::Gates | Works::Belts) => other,
+    });
+    let effect = match (works, door) {
+        (Works::Gates, Door::Open) => Effect::GatesOpened,
+        (Works::Gates, Door::Shut) => Effect::GatesShut,
+        (Works::Belts, Door::Open) => Effect::BeltsTurned,
+        (Works::Belts, Door::Shut) => Effect::BeltsBack,
+    };
+    (worked, effect)
 }
 
 fn overlaps_tile(tiles: &Grid, rect: Rect, wanted: fn(Tile) -> bool) -> bool {
@@ -49,23 +58,22 @@ fn latch_tick(left: u32) -> Option<Effect> {
         .then_some(Effect::LatchTick { left })
 }
 
-/// Touching a lever opens every gate; the countdown starts on letting go. A gate waits for whoever
-/// is in it.
+/// Touching a lever opens every gate, or turns every conveyor round; the countdown starts on letting
+/// go. A gate waits for whoever is in it.
 pub fn step_latch(
     latch: Latch,
     tiles: Grid,
-    levers: &[Point],
+    (levers, works): (&[Point], Works),
     player: &Player,
 ) -> (Latch, Grid, Option<Effect>) {
     let full = Latch::Open {
         ticks_left: LATCH_TICKS,
     };
     match (touches_lever(tiles.space(), levers, player), latch) {
-        (true, Latch::Shut) => (
-            full,
-            set_gates(tiles, Door::Open),
-            Some(Effect::GatesOpened),
-        ),
+        (true, Latch::Shut) => {
+            let (tiles, effect) = work(tiles, works, Door::Open);
+            (full, tiles, Some(effect))
+        }
         (true, Latch::Open { .. }) => (full, tiles, None),
         (false, Latch::Shut) => (latch, tiles, None),
         (false, Latch::Open { ticks_left: 0 | 1 }) => {
@@ -74,8 +82,8 @@ pub fn step_latch(
             if in_the_way {
                 (latch, tiles, None)
             } else {
-                let shut = set_gates(tiles, Door::Shut);
-                (Latch::Shut, shut, Some(Effect::GatesShut))
+                let (tiles, effect) = work(tiles, works, Door::Shut);
+                (Latch::Shut, tiles, Some(effect))
             }
         }
         (false, Latch::Open { ticks_left }) => {
@@ -83,6 +91,24 @@ pub fn step_latch(
             (Latch::Open { ticks_left }, tiles, latch_tick(ticks_left))
         }
     }
+}
+
+// ── Machines ────────────────────────────────────────────────────────────────
+
+/// What the machines of a mine are heard doing at `tick`.
+pub fn machines(engine: Option<Engine>, hammers: &[Hammer], tick: u32) -> Vec<Effect> {
+    let sets_off = engine.is_some() && tick % SHIFT_TICKS == REST_TICKS;
+    let struck = hammers
+        .iter()
+        .filter(|h| h.blow(tick) == Blow::Down(0))
+        .map(|h| Effect::HammerFell {
+            at: Point { x: h.x, y: h.floor },
+        });
+    sets_off
+        .then_some(Effect::EngineMoved)
+        .into_iter()
+        .chain(struck)
+        .collect()
 }
 
 // ── Dynamite ────────────────────────────────────────────────────────────────

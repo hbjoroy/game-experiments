@@ -1,7 +1,7 @@
 //! Data types: what the game *is*. Behaviour lives in `physics` and `rules`.
 //!
-//! Coordinates are integer pixels, origin top-left, y pointing down. A cavern is `ROWS` tiles of
-//! `TILE` pixels high, and one screen or a whole round of a tower wide (see [`Space::cols`]). One `Event::Tick` is one fixed simulation step.
+//! Coordinates are integer pixels, origin top-left, y pointing down. How many tiles of `TILE` pixels a
+//! cavern is wide and high depends on its [`Space`]. One `Event::Tick` is one fixed simulation step.
 
 use serde::{Deserialize, Serialize};
 
@@ -13,7 +13,10 @@ pub const TILE: i32 = 8;
 pub const COLS: i32 = 32;
 /// Columns once round a tower.
 pub const ROUND_COLS: i32 = 64;
+/// Rows of a cavern that fits on the screen.
 pub const ROWS: i32 = 16;
+/// Rows of a mine with a hall on top of it.
+pub const TALL_ROWS: i32 = 28;
 pub const PLAYER_W: i32 = 8;
 pub const PLAYER_H: i32 = 16;
 pub const EXIT_SIZE: i32 = 16;
@@ -77,6 +80,25 @@ pub const VOLLEY_TICKS: u32 = 4 * BEAT_TICKS;
 pub const CORD_TICKS: u32 = 90;
 /// An ore cart rings its bell when it is this far away and coming (px).
 pub const BELL_AHEAD: i32 = 17 * TILE;
+/// The machines of a mine keep time with a tune in 4/4.
+pub const PULSE_TICKS: u32 = 28;
+pub const SHIFT_TICKS: u32 = 4 * PULSE_TICKS;
+/// The steps of the man engine are two tiles wide, and go up or down one terrace at a time.
+pub const RUNG_W: i32 = 2 * TILE;
+pub const STROKE: i32 = 3 * TILE;
+/// In every bar it stands still for this long, and then moves for the rest.
+pub const REST_TICKS: u32 = 2 * PULSE_TICKS;
+/// Between a step and a catwalk that are nearly level, the player steps up this far (px).
+pub const STEP_UP: i32 = 6;
+/// A steam hammer is two tiles wide, and hangs this far above the floor between two blows.
+pub const HAMMER_W: i32 = 2 * TILE;
+pub const HAMMER_H: i32 = 10;
+pub const HAMMER_LIFT: i32 = 20;
+/// It gives warning one beat ahead, falls, lies there for a moment and is drawn up again.
+pub const HAMMER_WARN: u32 = PULSE_TICKS;
+pub const HAMMER_FALL: u32 = 5;
+pub const HAMMER_DOWN: u32 = 12;
+pub const HAMMER_RISE: u32 = 32;
 /// Air converted to score per tick when a cavern is completed (1 point per unit of air).
 pub const AIR_DRAIN_PER_TICK: u32 = 30;
 
@@ -150,13 +172,22 @@ pub enum Space {
     Terraced { rise: i32, step: i32 },
     /// Terraces wound round a tower: twice as wide, and the right edge of the map meets the left.
     Round { rise: i32, step: i32 },
+    /// Terraces from the bottom of a mine to the roof of the hall above it: nearly two screens high.
+    Tall { rise: i32, step: i32 },
 }
 
 impl Space {
     pub const fn cols(self) -> i32 {
         match self {
-            Self::Flat | Self::Terraced { .. } => COLS,
+            Self::Flat | Self::Terraced { .. } | Self::Tall { .. } => COLS,
             Self::Round { .. } => ROUND_COLS,
+        }
+    }
+
+    pub const fn rows(self) -> i32 {
+        match self {
+            Self::Flat | Self::Terraced { .. } | Self::Round { .. } => ROWS,
+            Self::Tall { .. } => TALL_ROWS,
         }
     }
 
@@ -167,7 +198,7 @@ impl Space {
     /// Where `x` is on the map: once round a tower brings you back to where you were.
     pub const fn wrap(self, x: i32) -> i32 {
         match self {
-            Self::Flat | Self::Terraced { .. } => x,
+            Self::Flat | Self::Terraced { .. } | Self::Tall { .. } => x,
             Self::Round { .. } => x.rem_euclid(self.width()),
         }
     }
@@ -176,7 +207,9 @@ impl Space {
     pub const fn within_reach(self, a: i32, b: i32) -> bool {
         match self {
             Self::Flat => true,
-            Self::Terraced { step, .. } | Self::Round { step, .. } => 2 * (a - b).abs() < step,
+            Self::Terraced { step, .. } | Self::Round { step, .. } | Self::Tall { step, .. } => {
+                2 * (a - b).abs() < step
+            }
         }
     }
 
@@ -184,18 +217,21 @@ impl Space {
     pub const fn depth_of_row(self, row: i32) -> i32 {
         match self {
             Self::Flat => 0,
-            Self::Terraced { rise, step } | Self::Round { rise, step } => {
-                (ROWS - 1 - row) / rise * step
-            }
+            Self::Terraced { rise, step }
+            | Self::Round { rise, step }
+            | Self::Tall { rise, step } => (self.rows() - 1 - row) / rise * step,
         }
     }
 
-    /// Depth of something that flies: it follows the slope from terrace to terrace.
+    /// Depth of something that flies, or rides the man engine: it follows the slope from terrace to
+    /// terrace.
     pub const fn depth_of_flight(self, feet_y: i32) -> i32 {
         match self {
             Self::Flat => 0,
-            Self::Terraced { rise, step } | Self::Round { rise, step } => {
-                ((ROWS - 1) * TILE - feet_y) * step / (rise * TILE)
+            Self::Terraced { rise, step }
+            | Self::Round { rise, step }
+            | Self::Tall { rise, step } => {
+                ((self.rows() - 1) * TILE - feet_y) * step / (rise * TILE)
             }
         }
     }
@@ -232,6 +268,8 @@ pub enum Tile {
     Horn,
     /// Molten metal: deadly, however far in.
     Molten,
+    /// The cylinder of a steam hammer: solid. What comes out of it is a [`Hammer`].
+    Cylinder,
 }
 
 impl Tile {
@@ -239,7 +277,7 @@ impl Tile {
     pub const fn is_solid(self) -> bool {
         matches!(
             self,
-            Self::Wall | Self::Rubble | Self::Ice | Self::Gate(Door::Shut)
+            Self::Wall | Self::Rubble | Self::Ice | Self::Gate(Door::Shut) | Self::Cylinder
         )
     }
 
@@ -277,7 +315,7 @@ impl Grid {
     pub fn at(&self, col: i32, row: i32) -> Tile {
         let cols = self.space.cols();
         let col = self.space.wrap(col * TILE) / TILE;
-        if (0..cols).contains(&col) && (0..ROWS).contains(&row) {
+        if (0..cols).contains(&col) && (0..self.space.rows()).contains(&row) {
             self.tiles
                 .get((row * cols + col) as usize)
                 .copied()
@@ -478,26 +516,153 @@ impl Crane {
         }
     }
 
-    pub const fn bucket(self, tick: u32) -> Bucket {
+    pub const fn bucket(self, tick: u32) -> Ledge {
         let x = self.x_at(tick);
-        Bucket {
+        Ledge {
             x,
             y: self.y,
+            w: BUCKET_W,
             dx: x - self.x_at(tick.saturating_sub(1)),
+            dy: 0,
         }
     }
 }
 
-/// A crane's bucket at one moment: a catwalk that moves.
+/// A catwalk that moves, at one moment: the bucket of a crane, or a step of the man engine.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct Bucket {
+pub struct Ledge {
     pub x: i32,
     pub y: i32,
+    pub w: i32,
     /// How far it has moved since the tick before.
     pub dx: i32,
+    pub dy: i32,
 }
 
-/// The timed lock on a cavern's gates.
+/// The man engine: two rods side by side in a shaft, with steps on them. One goes up while the other
+/// goes down. At the end of every stroke the steps of both are level with the catwalks, and whoever
+/// steps across every time is carried on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Engine {
+    /// Left edge of the steps on the left rod. Those on the right rod are next to them.
+    pub x: i32,
+    /// The highest and the lowest that a step gets.
+    pub top: i32,
+    pub bottom: i32,
+}
+
+impl Engine {
+    /// How far through its stroke it is at `tick`, from 0 to 1, and how far the left rod is up.
+    pub fn raised(tick: u32) -> f32 {
+        const T: f32 = (SHIFT_TICKS - REST_TICKS) as f32;
+        let t = (tick % SHIFT_TICKS).saturating_sub(REST_TICKS) as f32 / T;
+        let gone = STROKE as f32 * t * t * (3.0 - 2.0 * t);
+        if Self::left_goes_up(tick) {
+            gone
+        } else {
+            STROKE as f32 - gone
+        }
+    }
+
+    /// Which way the left rod goes in this bar. The right one always goes the other way.
+    pub const fn left_goes_up(tick: u32) -> bool {
+        (tick / SHIFT_TICKS).is_multiple_of(2)
+    }
+
+    /// The same in whole pixels.
+    pub const fn lift(tick: u32) -> i32 {
+        const T: i32 = (SHIFT_TICKS - REST_TICKS) as i32;
+        let t = (tick % SHIFT_TICKS).saturating_sub(REST_TICKS) as i32;
+        let gone = STROKE * t * t * (3 * T - 2 * t) / (T * T * T);
+        if Self::left_goes_up(tick) {
+            gone
+        } else {
+            STROKE - gone
+        }
+    }
+
+    /// Every step on both rods.
+    pub fn steps(self, tick: u32) -> impl Iterator<Item = Ledge> {
+        let lift = Self::lift(tick);
+        let dy = Self::lift(tick.saturating_sub(1)) - lift;
+        (0..(self.bottom - self.top) / STROKE).flat_map(move |k| {
+            let low = self.bottom - k * STROKE;
+            [
+                (self.x, low - lift, dy),
+                (self.x + RUNG_W, low - STROKE + lift, -dy),
+            ]
+            .map(|(x, y, dy)| Ledge {
+                x,
+                y,
+                w: RUNG_W,
+                dx: 0,
+                dy,
+            })
+        })
+    }
+}
+
+/// A steam hammer that strikes the floor below it once in every bar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Hammer {
+    /// Left edge of its head, and the floor it strikes.
+    pub x: i32,
+    pub floor: i32,
+    /// The beat it falls on, from 0 to 3.
+    pub beat: u32,
+}
+
+/// What a steam hammer is doing, and for how many ticks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Blow {
+    Down(u32),
+    Rise(u32),
+    Up(u32),
+    /// About to fall.
+    Warn(u32),
+    Fall(u32),
+}
+
+impl Hammer {
+    pub const fn blow(self, tick: u32) -> Blow {
+        const RISEN: u32 = HAMMER_DOWN + HAMMER_RISE;
+        const WARN: u32 = SHIFT_TICKS - HAMMER_WARN;
+        const FALL: u32 = SHIFT_TICKS - HAMMER_FALL;
+        match (tick + SHIFT_TICKS - self.beat * PULSE_TICKS) % SHIFT_TICKS {
+            t @ 0..HAMMER_DOWN => Blow::Down(t),
+            t @ HAMMER_DOWN..RISEN => Blow::Rise(t - HAMMER_DOWN),
+            t @ RISEN..WARN => Blow::Up(t - RISEN),
+            t @ WARN..FALL => Blow::Warn(t - WARN),
+            t => Blow::Fall(t - FALL),
+        }
+    }
+
+    /// How far its head is above the floor.
+    pub const fn lift(self, tick: u32) -> i32 {
+        const FALL: i32 = HAMMER_FALL as i32 + 1;
+        match self.blow(tick) {
+            Blow::Down(_) => 0,
+            Blow::Rise(t) => HAMMER_LIFT * t as i32 / HAMMER_RISE as i32,
+            Blow::Up(_) | Blow::Warn(_) => HAMMER_LIFT,
+            Blow::Fall(t) => {
+                let t = t as i32 + 1;
+                HAMMER_LIFT - HAMMER_LIFT * t * t / (FALL * FALL)
+            }
+        }
+    }
+}
+
+/// What the levers of a cavern work.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+pub enum Works {
+    /// They open the gates for a while.
+    #[default]
+    Gates,
+    /// They make the conveyors run the other way for a while.
+    Belts,
+}
+
+/// The clock on a cavern's gates, or on its conveyors: open while they are worked by a lever.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum Latch {
     #[default]
@@ -648,6 +813,15 @@ pub enum Effect {
         left: u32,
     },
     GatesShut,
+    /// A lever turned the conveyors round, and later they went back to normal.
+    BeltsTurned,
+    BeltsBack,
+    /// The man engine sets off on its next stroke.
+    EngineMoved,
+    /// A steam hammer hit the floor here (the left end of its head).
+    HammerFell {
+        at: Point,
+    },
     ChargeTaken,
     FuseLit,
     /// The plunger went down: the barrels will go off one by one.

@@ -1,7 +1,8 @@
 //! Behaviour: pure transitions `State × Event → State × [Effect]`.
 
 use crate::devices::{
-    blasts, clear_guardians, clear_rubble, in_blast, step_charges, step_cord, step_latch, tile_rect,
+    blasts, clear_guardians, clear_rubble, in_blast, machines, step_charges, step_cord, step_latch,
+    tile_rect,
 };
 use crate::level::{Level, LevelError, parse};
 use crate::levels::LEVELS;
@@ -11,8 +12,8 @@ use crate::model::{
     START_LIVES, Space, State, Thrust, Tile,
 };
 use crate::physics::{
-    Ground, Outcome, Rect, hits_guardian, meet, player_rect, rings, settle_depth, step_guardian,
-    step_player, touches_hazard, wear_floor,
+    Ground, Outcome, Rect, hits_guardian, is_hammered, meet, player_rect, rings, settle_depth,
+    step_guardian, step_player, touches_hazard, wear_floor,
 };
 
 /// Parse the built-in levels and show the title screen.
@@ -166,7 +167,7 @@ fn move_player(
             hop: Button::Released,
             ..controls
         },
-        Space::Terraced { .. } | Space::Round { .. } => controls,
+        Space::Terraced { .. } | Space::Round { .. } | Space::Tall { .. } => controls,
     };
     let was_airborne = cavern.player.motion != Motion::Grounded;
     let ground = Ground::at(level, &cavern.tiles, cavern.tick.wrapping_add(1));
@@ -202,7 +203,8 @@ pub(crate) fn play(levels: &[Level], run: Run, controls: Controls) -> (Phase, Ve
     let body = player_rect(&player);
 
     let tiles = wear_floor(run.cavern.tiles, &player);
-    let (latch, tiles, latched) = step_latch(run.cavern.latch, tiles, &level.levers, &player);
+    let worked = (&level.levers[..], level.works);
+    let (latch, tiles, latched) = step_latch(run.cavern.latch, tiles, worked, &player);
     let (charges, dynamite) = step_charges(run.cavern.charges, &tiles, &player, controls);
     let powder = level.powder.as_ref();
     let (cord, barrel) = step_cord(run.cavern.cord, tick, level.space, powder, &player);
@@ -248,6 +250,7 @@ pub(crate) fn play(levels: &[Level], run: Run, controls: Controls) -> (Phase, Ve
     let effects = moves
         .into_iter()
         .chain(horns.then_some(Effect::HornsBlew))
+        .chain(machines(level.engine, &level.hammers, tick))
         .chain(latched)
         .chain(explosives)
         .chain(rang.then_some(Effect::CartRang))
@@ -257,7 +260,7 @@ pub(crate) fn play(levels: &[Level], run: Run, controls: Controls) -> (Phase, Ve
 
     let killed = outcome == Outcome::FatalFall
         || in_blast(level.space, &blasts, body)
-        || is_deadly(level.space, &run.cavern);
+        || is_deadly(level, &run.cavern);
     let centre = Rect {
         x: body.x + 3,
         y: body.y + 7,
@@ -277,10 +280,11 @@ pub(crate) fn play(levels: &[Level], run: Run, controls: Controls) -> (Phase, Ve
 }
 
 /// Out of air, or touching something that kills.
-fn is_deadly(space: Space, cavern: &Cavern) -> bool {
+fn is_deadly(level: &Level, cavern: &Cavern) -> bool {
     cavern.air == 0
         || touches_hazard(&cavern.tiles, &cavern.player)
-        || hits_guardian(space, &cavern.player, &cavern.guardians)
+        || hits_guardian(level.space, &cavern.player, &cavern.guardians)
+        || is_hammered(level.space, &level.hammers, cavern.tick, &cavern.player)
 }
 
 fn dying(levels: &[Level], run: Run, ticks_left: u32) -> (Phase, Vec<Effect>) {

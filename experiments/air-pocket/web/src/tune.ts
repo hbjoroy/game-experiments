@@ -34,13 +34,13 @@ export type Song = {
   readonly pace: Pace;
   /** Steps in a bar. */
   readonly meter: number;
-  /** Per step of a bar what the accompaniment plays: "1" the bass, "5" its fifth, "c" the chord. */
+  /** Per step of a bar what the accompaniment plays: "1" the bass, "5" its fifth (or octave), "c" the chord. */
   readonly pattern: string;
   /** What marks an ornamented note: a quick turn (fiddle), a tremolo (bouzouki) or a slide (oud). */
   readonly ornament: "Turn" | "Tremolo" | "Slide";
   readonly drums: Drums;
   /** Who plays it where there is a whole band (deep/sound.ts). */
-  readonly band: "Oud" | "Brass" | "Balalaika";
+  readonly band: "Oud" | "Brass" | "Balalaika" | "Machine";
   readonly bars: readonly Bar[];
 };
 
@@ -346,7 +346,51 @@ const MALAKHIT_RUSH: Sheet = {
   order: [["dance", "High"], ["stamp", "High"], ["answer", "High"]],
 };
 
-const SONGS: Readonly<Record<Culture, Song>> = { Norwegian: NORWEGIAN, Greek: GREEK, Arabic: ARABIC, Balkan: BALKAN, Russian: song(MALAKHIT) };
+// ── Germany ─────────────────────────────────────────────────────────────────
+
+/** "Fahrkunst" (the man engine): music for machines, with a pulse that never changes. In the middle the brass band of the
+ *  miners comes in. A bar lasts as long as SHIFT_TICKS in the core and a beat as long as PULSE_TICKS, so that a hammer
+ *  falls on every beat and the man engine sets off on the third. */
+const GERMAN = song({
+  step: 7 / 60,
+  pace: { kind: "Clocked" },
+  meter: 16,
+  pattern: "1.5.1.5c1.5.1.5c",
+  ornament: "Slide",
+  drums: { low: "X...X...X...X...", high: "..x.X.x...x.X.xx" },
+  band: "Machine",
+  // The second note is the octave here.
+  chords: {
+    Am: "A1 A2 A3 C4 E4", F: "F1 F2 A3 C4 F4", G: "G1 G2 G3 B3 D4", C: "C2 C3 G3 C4 E4", Dm: "D2 D3 A3 D4 F4", Em: "E2 E3 G3 B3 E4", E: "E2 E3 G#3 B3 E4",
+  },
+  parts: {
+    signal: [
+      "Am: E5 _ _ _ _ _ _ _ - - - - - - - -", "Am: C5 _ _ _ _ _ _ _ - - - - - - - -", "F: A4 _ _ _ _ _ _ _ - - - - C5 _ _ _", "G: B4 _ _ _ _ _ _ _ - - - - - - - -",
+      "Am: E5 _ _ _ _ _ _ _ - - - - - - - -", "C: G5 _ _ _ _ _ _ _ - - - - E5 _ _ _", "Dm: F5 _ _ _ E5 _ _ _ D5 _ _ _ _ _ _ _", "E: B4 _ _ _ _ _ _ _ - - - - - - - -",
+    ],
+    theme: [
+      "Am: E4 _ E4 _ G4 _ _ _ A4 _ _ _ _ _ - -", "Am: C5 _ B4 _ A4 _ _ _ G4 _ _ _ E4 _ _ _", "F: A4 _ A4 _ C5 _ _ _ A4 _ _ _ _ _ - -", "G: B4 _ A4 _ G4 _ _ _ D4 _ _ _ _ _ - -",
+      "Am: E4 _ E4 _ G4 _ _ _ A4 _ _ _ _ _ - -", "C: C5 _ D5 _ E5 _ _ _ D5 _ _ _ C5 _ _ _", "Dm: A4 _ _ _ F4 _ _ _ A4 _ _ _ D5 _ _ _", "E: B4 _ _ _ _ _ _ _ G#4 _ _ _ - - - -",
+    ],
+    answer: [
+      "C: G5 _ _ _ E5 _ _ _ C5 _ _ _ E5 _ _ _", "G: D5 _ _ _ _ _ B4 _ G4 _ _ _ _ _ - -", "Am: E5 _ _ _ C5 _ _ _ A4 _ _ _ C5 _ _ _", "Em: B4 _ _ _ _ _ G4 _ E4 _ _ _ _ _ - -",
+      "F: F5 _ _ _ E5 _ D5 _ C5 _ _ _ A4 _ _ _", "C: G4 _ _ _ C5 _ _ _ E5 _ _ _ _ _ - -", "Dm: D5 _ _ _ F5 _ E5 _ D5 _ _ _ A4 _ _ _", "E: B4 _ _ _ G#4 _ _ _ E4 _ _ _ - - - -",
+    ],
+    gears: [
+      "Am: A4 - E5 - A4 - C5 - A4 - E5 - D5 C5 A4 -", "F: A4 - F5 - A4 - C5 - A4 - F5 - E5 C5 A4 -", "G: G4 - D5 - G4 - B4 - G4 - D5 - C5 B4 G4 -", "Am: A4 - E5 - C5 - A4 - E4 - G4 - A4 - - -",
+      "Am: A4 - E5 - A4 - C5 - A4 - E5 - D5 C5 A4 -", "C: G4 - E5 - G4 - C5 - G4 - E5 - D5 C5 G4 -", "Dm: A4 - F5 - A4 - D5 - A4 - F5 - E5 D5 A4 -", "E: G#4 - E5 - B4 - G#4 - E4 - B4 - E5 - - -",
+    ],
+    miners: [
+      "C: G4 _ _ _ C5 _ _ _ _ _ D5 _ E5 _ _ _", "G: D5 _ _ _ _ _ C5 _ B4 _ _ _ G4 _ _ _", "F: A4 _ _ _ C5 _ _ _ _ _ B4 _ A4 _ _ _", "C: G4 _ _ _ _ _ _ _ E4 _ _ _ _ _ - -",
+      "Am: C5 _ _ _ E5 _ _ _ _ _ D5 _ C5 _ _ _", "Dm: F5 _ _ _ _ _ E5 _ D5 _ _ _ A4 _ _ _", "G: B4 _ _ _ D5 _ _ _ C5 _ _ _ B4 _ _ _", "C: C5 _ _ _ _ _ _ _ C5 _ _ _ - - - -",
+    ],
+  },
+  order: [
+    ["signal", "Alone"], ["theme", "Full"], ["answer", "Full"], ["gears", "Full"], ["miners", "Soft"], ["miners", "High"], ["theme", "Full"], ["answer", "High"], ["gears", "Full"],
+  ],
+});
+
+const SONGS: Readonly<Record<Culture, Song>> = { Norwegian: NORWEGIAN, Greek: GREEK, Arabic: ARABIC, Balkan: BALKAN, Russian: song(MALAKHIT), German: GERMAN };
 
 /** How a tune is played: as it is, or rushed because something is about to go off. */
 export type Gear = "Walk" | "Rush";

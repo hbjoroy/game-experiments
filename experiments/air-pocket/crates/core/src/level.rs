@@ -1,6 +1,6 @@
 //! Level definitions as text maps, parsed into [`Level`] values.
 //!
-//! Map legend (one char per 8×8 tile, `ROWS` lines, each as long as the cavern is wide):
+//! Map legend (one char per 8×8 tile, as many lines and columns as the cavern's `Space` has):
 //!
 //! | char | meaning |
 //! |------|---------|
@@ -13,6 +13,8 @@
 //! | `%`  | rubble: solid until blasted |
 //! | `\|`  | gate: solid until a lever opens it for a while |
 //! | `o`  | lever: touch it to open every gate |
+//! | `s`  | lever: touch it to turn every conveyor round for a while |
+//! | `A`…`D` | cylinder of a steam hammer, two wide: solid, and strikes the floor below on beat 1…4 |
 //! | `!`  | dynamite: touch it to carry it, push against rubble to light it |
 //! | `U`  | horn: a floor that throws you up two terraces when it blows |
 //! | `w`  | molten metal: deadly |
@@ -27,8 +29,8 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use crate::model::{
-    Crane, Dir, Door, Grid, Guardian, Look, Motion, PLAYER_H, Patrol, Player, Point, Powder,
-    ROUND_COLS, ROWS, Space, TILE, Tile, Way,
+    Crane, Dir, Door, Engine, Grid, Guardian, HAMMER_W, Hammer, Look, Motion, PLAYER_H, Patrol,
+    Player, Point, Powder, ROUND_COLS, ROWS, Space, TILE, Tile, Way, Works,
 };
 
 /// Colour scheme hint for renderers.
@@ -39,6 +41,7 @@ pub enum Theme {
     Ember,
     Brass,
     Malachite,
+    Brick,
 }
 
 /// The place a cavern takes after: a hint for its tune and its decoration.
@@ -49,6 +52,7 @@ pub enum Culture {
     Arabic,
     Balkan,
     Russian,
+    German,
 }
 
 /// Static description of a cavern, as written by a level designer.
@@ -60,8 +64,9 @@ pub struct LevelDef {
     pub space: Space,
     /// Air supply in ticks.
     pub air: u32,
-    pub map: [&'static str; ROWS as usize],
+    pub map: &'static [&'static str],
     pub crane: Option<Crane>,
+    pub engine: Option<Engine>,
     pub guardians: &'static [Guardian],
 }
 
@@ -76,10 +81,13 @@ pub struct Level {
     pub tiles: Grid,
     pub items: Vec<Point>,
     pub levers: Vec<Point>,
+    pub works: Works,
     /// Where each stick of dynamite lies.
     pub dynamite: Vec<Point>,
     pub powder: Option<Powder>,
     pub crane: Option<Crane>,
+    pub engine: Option<Engine>,
+    pub hammers: Vec<Hammer>,
     pub exit: Point,
     pub start: Player,
     pub guardians: Vec<Guardian>,
@@ -87,6 +95,12 @@ pub struct Level {
 
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum LevelError {
+    #[error("level {level}: {rows} rows, expected {expected}")]
+    RowCount {
+        level: String,
+        rows: usize,
+        expected: i32,
+    },
     #[error("level {level}: row {row} has {len} columns, expected {expected}")]
     RowWidth {
         level: String,
@@ -109,6 +123,10 @@ pub enum LevelError {
     NoItems { level: String },
     #[error("level {level}: needs one plunger and barrels 1, 2, 3…, or neither")]
     Powder { level: String },
+    #[error("level {level}: its levers must work either gates or conveyors")]
+    Levers { level: String },
+    #[error("level {level}: a steam hammer needs a cylinder two tiles wide and a floor below it")]
+    Hammer { level: String },
 }
 
 /// What a single map character contributes.
@@ -116,7 +134,9 @@ enum Cell {
     Tile(Tile),
     Item,
     FrozenItem,
-    Lever,
+    Lever(Works),
+    /// A piece of the cylinder of a hammer that strikes on this beat.
+    Cylinder(u32),
     Dynamite,
     Plunger,
     /// Its place in the order in which they go off, from 1.
@@ -141,7 +161,9 @@ fn cell(ch: char) -> Option<Cell> {
         'T' => Cell::Plunger,
         '1'..='9' => Cell::Keg(ch.to_digit(10)?),
         'c' => Cell::FrozenItem,
-        'o' => Cell::Lever,
+        'o' => Cell::Lever(Works::Gates),
+        's' => Cell::Lever(Works::Belts),
+        'A'..='D' => Cell::Cylinder(u32::from(ch) - u32::from('A')),
         '!' => Cell::Dynamite,
         '*' => Cell::Item,
         'X' => Cell::Exit,
@@ -153,6 +175,13 @@ fn cell(ch: char) -> Option<Cell> {
 /// What is where on the map, row by row.
 fn cells(def: &LevelDef) -> Result<Vec<(usize, usize, Cell)>, LevelError> {
     let level = || def.name.to_owned();
+    if def.map.len() != def.space.rows() as usize {
+        return Err(LevelError::RowCount {
+            level: level(),
+            rows: def.map.len(),
+            expected: def.space.rows(),
+        });
+    }
     let expected = def.space.cols();
     let rows = def.map.iter().enumerate().map(|(row, line)| {
         let chars: Vec<char> = line.chars().collect();
@@ -185,6 +214,33 @@ fn cells(def: &LevelDef) -> Result<Vec<(usize, usize, Cell)>, LevelError> {
         .collect())
 }
 
+/// The hammer under every cylinder: as wide as it, and over the first floor below.
+fn hammers(cells: &[(usize, usize, Cell)], tiles: &Grid) -> Option<Vec<Hammer>> {
+    let mouth = |col: i32, row: i32| {
+        tiles.at(col, row) == Tile::Cylinder && tiles.at(col, row + 1) != Tile::Cylinder
+    };
+    cells
+        .iter()
+        .filter_map(|(col, row, c)| match c {
+            Cell::Cylinder(beat) => Some((*col as i32, *row as i32, *beat)),
+            _ => None,
+        })
+        .filter(|&(col, row, _)| mouth(col, row) && !mouth(col - 1, row))
+        .map(|(col, row, beat)| {
+            let cols = col..tiles.space().cols();
+            let width = cols.take_while(|&c| mouth(c, row)).count() as i32;
+            let floor = (row + 1..tiles.space().rows()).find(|&r| tiles.at(col, r).is_standable());
+            floor
+                .filter(|_| width * TILE == HAMMER_W)
+                .map(|floor| Hammer {
+                    x: col * TILE,
+                    floor: floor * TILE,
+                    beat,
+                })
+        })
+        .collect()
+}
+
 pub fn parse(def: &LevelDef) -> Result<Level, LevelError> {
     let level = || def.name.to_owned();
     let cells = cells(def)?;
@@ -199,8 +255,9 @@ pub fn parse(def: &LevelDef) -> Result<Level, LevelError> {
         .map(|(_, _, c)| match c {
             Cell::Tile(t) => *t,
             Cell::FrozenItem => Tile::Ice,
+            Cell::Cylinder(_) => Tile::Cylinder,
             Cell::Item
-            | Cell::Lever
+            | Cell::Lever(_)
             | Cell::Dynamite
             | Cell::Plunger
             | Cell::Keg(_)
@@ -208,6 +265,7 @@ pub fn parse(def: &LevelDef) -> Result<Level, LevelError> {
             | Cell::Start => Tile::Empty,
         })
         .collect();
+    let tiles = Grid::new(def.space, tiles);
     let spots = |wanted: fn(&Cell) -> bool| -> Vec<Point> {
         cells
             .iter()
@@ -253,6 +311,14 @@ pub fn parse(def: &LevelDef) -> Result<Level, LevelError> {
         [plunger] if !kegs.is_empty() => Some(Powder { plunger, kegs }),
         _ => return Err(LevelError::Powder { level: level() }),
     };
+    let gates = spots(|c| matches!(c, Cell::Lever(Works::Gates)));
+    let belts = spots(|c| matches!(c, Cell::Lever(Works::Belts)));
+    let (levers, works) = match (gates.is_empty(), belts.is_empty()) {
+        (_, true) => (gates, Works::Gates),
+        (true, false) => (belts, Works::Belts),
+        (false, false) => return Err(LevelError::Levers { level: level() }),
+    };
+    let hammers = hammers(&cells, &tiles).ok_or_else(|| LevelError::Hammer { level: level() })?;
 
     Ok(Level {
         name: def.name.to_owned(),
@@ -260,12 +326,15 @@ pub fn parse(def: &LevelDef) -> Result<Level, LevelError> {
         culture: def.culture,
         space: def.space,
         air: def.air,
-        tiles: Grid::new(def.space, tiles),
+        tiles,
         items,
-        levers: spots(|c| matches!(c, Cell::Lever)),
+        levers,
+        works,
         dynamite: spots(|c| matches!(c, Cell::Dynamite)),
         powder,
         crane: def.crane,
+        engine: def.engine,
+        hammers,
         exit,
         start: Player {
             pos: start,
@@ -329,6 +398,15 @@ pub const fn crane(row: i32, cols: (i32, i32)) -> Crane {
         y: row * TILE,
         min: cols.0 * TILE,
         max: cols.1 * TILE,
+    }
+}
+
+/// A man engine whose rods take up two columns each from `col`, going from row `rows.0` down to `rows.1`.
+pub const fn engine(col: i32, rows: (i32, i32)) -> Engine {
+    Engine {
+        x: col * TILE,
+        top: rows.0 * TILE,
+        bottom: rows.1 * TILE,
     }
 }
 

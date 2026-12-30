@@ -5,9 +5,10 @@ import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js
 import type { Point, Scene } from "../types";
 import { dynamite } from "./actors";
 import { HALF_DECK, runs, type Plan } from "./cave";
+import { createEngine, createHammers, swayOf } from "./engine";
 import { createCrane, createHorns } from "./foundry";
 import { createIce, createPowder } from "./powder";
-import { add, clamp, ease, mix, noise3, random, solid, worldX, worldY, worldZ } from "./kit";
+import { ROWS, add, clamp, ease, mix, noise3, random, solid, worldX, worldY, worldZ } from "./kit";
 import { COLOR, type Look } from "./look";
 import type { Sparks } from "./sparks";
 
@@ -262,7 +263,9 @@ const lift = ({ parent, look, plan }: Context, s: Scene, leaving: () => boolean)
   ([[-0.96, 0.7], [0.96, 0.7], [-0.96, -0.7], [0.96, -0.7]] as const).forEach(([x, z]) => solid(cage, new T.BoxGeometry(0.1, 1.95, 0.1), look.painted, x, 1, z));
   solid(cage, new T.BoxGeometry(1.4, 0.07, 0.07), light, 0, 1.96, 0.8);
   [-0.96, 0.96].forEach((x) => solid(cage, new T.BoxGeometry(0.06, 1.7, 0.05), light, x, 1, 0.77));
-  [-0.4, 0.4].forEach((x) => solid(cage, new T.CylinderGeometry(0.03, 0.03, 12, 6).translate(0, 8, 0), look.dark, x, 0));
+  // Up into the rock, or no further than the roof of a hall.
+  const rope = plan.rows > ROWS ? 6.6 : 12;
+  [-0.4, 0.4].forEach((x) => solid(cage, new T.CylinderGeometry(0.03, 0.03, rope, 6).translate(0, 2 + rope / 2, 0), look.dark, x, 0));
   // Folding doors in front.
   const doors = [-1, 1].map((side) => {
     const door = add(cage, new T.Group(), side * 0.93, 0, 0.72);
@@ -304,7 +307,7 @@ const footprint = ({ parent, look }: Context): Prop => {
     update: (now, _time, dt) => {
       const p = now.player;
       const height = (p.ground - p.y - 16) / 8;
-      root.position.set(worldX(p.x) + 0.5, worldY(p.ground) + 0.03, worldZ(p.depth));
+      root.position.set(worldX(p.x) + 0.5, worldY(p.ground) + 0.03 + swayOf(now), worldZ(p.depth));
       root.scale.setScalar(1 - clamp(height, 0, 4) * 0.1);
       ring.opacity = ease(ring.opacity, p.pose === "Air" ? 0.5 : 0, 14, dt);
     },
@@ -313,7 +316,7 @@ const footprint = ({ parent, look }: Context): Prop => {
 
 export const createProps = (context: Context, s: Scene, leaving: () => boolean): Lift => {
   const cage = lift(context, s, leaving);
-  const all: readonly Prop[] = [crystals(context, s), levers(context, s), gates(context), rubble(context), charges(context, s), crumbling(context), createHorns(context), createCrane(context, s), createPowder(context, s), createIce(context), footprint(context), cage];
+  const all: readonly Prop[] = [crystals(context, s), levers(context, s), gates(context), rubble(context), charges(context, s), crumbling(context), createHorns(context), createCrane(context, s), createPowder(context, s), createIce(context), createEngine(context, s), createHammers(context, s), footprint(context), cage];
   return { rise: cage.rise, update: (now, time, dt) => all.forEach((p) => p.update(now, time, dt)) };
 };
 

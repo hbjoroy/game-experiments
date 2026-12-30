@@ -6,14 +6,15 @@ use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use proptest::prelude::*;
 
 use crate::devices::{blast_rect, step_cord};
-use crate::level::{Culture, Level, LevelDef, Theme, parse};
+use crate::level::{Culture, Level, LevelDef, LevelError, Theme, parse};
 use crate::levels::LEVELS;
 use crate::model::{
-    BAR_TICKS, BEAT_TICKS, BELL_AHEAD, BLOW_FROM, BLOW_UNTIL, BUCKET_W, Button, CORD_TICKS,
+    BAR_TICKS, BEAT_TICKS, BELL_AHEAD, BLOW_FROM, BLOW_UNTIL, BUCKET_W, Blow, Button, CORD_TICKS,
     CRUMBLE_LIFE, Cavern, Charge, Controls, Cord, DYING_TICKS, Dir, Door, Drift, EXTRA_LIFE_EVERY,
-    Effect, Event, FUSE_TICKS, Grid, Guardian, JUMP_ARC, JUMP_HEIGHT, LATCH_TICKS, Latch, Look,
-    Motion, PLAYER_H, PLAYER_W, Patrol, Phase, Player, Point, ROWS, Run, START_LIVES, Space, State,
-    TILE, Tile, VOLLEY_TICKS,
+    Effect, Engine, Event, FUSE_TICKS, Grid, Guardian, HAMMER_DOWN, HAMMER_FALL, HAMMER_RISE,
+    HAMMER_WARN, JUMP_ARC, JUMP_HEIGHT, LATCH_TICKS, Latch, Look, Motion, PLAYER_H, PLAYER_W,
+    PULSE_TICKS, Patrol, Phase, Player, Point, REST_TICKS, RUNG_W, Run, SHIFT_TICKS, START_LIVES,
+    STROKE, Space, State, TILE, Tile, VOLLEY_TICKS, Works,
 };
 use crate::physics::{
     Ground, Outcome, Rect, guardian_rect, hits_guardian, is_supported, player_rect, settle_depth,
@@ -65,8 +66,9 @@ fn test_level(map: [&'static str; 16]) -> Level {
         culture: Culture::Norwegian,
         space: Space::Flat,
         air: 10_000,
-        map,
+        map: Box::leak(Box::new(map)),
         crane: None,
+        engine: None,
         guardians: &[],
     })
     .unwrap()
@@ -134,7 +136,7 @@ const OPEN: &str = "#..............................#";
 #[test]
 fn all_levels_parse_and_start_on_solid_ground() {
     let state = init().unwrap();
-    assert_eq!(state.levels.len(), 5);
+    assert_eq!(state.levels.len(), 6);
     state.levels.iter().for_each(|level| {
         assert!(
             is_supported(Ground::still(&level.tiles), level.start.pos),
@@ -161,11 +163,12 @@ fn guardians_stay_on_their_routes() {
         .unwrap()
         .levels
         .iter()
-        .flat_map(|l| l.guardians.iter().map(|g| (l.space.width(), g)))
-        .for_each(|(width, g)| {
+        .flat_map(|l| l.guardians.iter().map(|g| (l.space, g)))
+        .for_each(|(space, g)| {
+            let (width, height) = (space.width(), space.rows() * TILE);
             let r = guardian_rect(g);
             assert!(
-                r.x >= 0 && r.y >= 0 && r.x + r.w <= width && r.y + r.h <= 128,
+                r.x >= 0 && r.y >= 0 && r.x + r.w <= width && r.y + r.h <= height,
                 "{g:?} outside cavern"
             );
         });
@@ -241,8 +244,8 @@ fn every_level_is_completable() {
         .unwrap()
         .levels
         .iter()
-        // Horns and cranes need a clock: see `every_crystal_of_brass_foundry_is_there_and_back`.
-        .filter(|level| level.crane.is_none())
+        // Horns, cranes and man engines need a clock: see `crystals_are_there_and_back`.
+        .filter(|level| level.crane.is_none() && level.engine.is_none())
         .flat_map(|level| {
             let states = reachable(level);
             let items = level.items.iter().filter_map(|&item| {
@@ -361,7 +364,7 @@ fn guardians_give_you_time_at_everything_you_need() {
         .map(|def| parse(def).unwrap())
         .flat_map(|level| {
             let cols = level.space.cols();
-            let horns = (0..cols * ROWS)
+            let horns = (0..cols * level.space.rows())
                 .map(move |i| (i % cols, i / cols))
                 .filter(|&(col, row)| level.tiles.at(col, row) == Tile::Horn)
                 .map(|(col, row)| Point {
@@ -1052,7 +1055,8 @@ fn every_gate_can_be_made_in_time() {
         .unwrap()
         .levels
         .iter()
-        .filter(|level| !level.levers.is_empty() && level.crane.is_none())
+        .filter(|level| !level.levers.is_empty() && level.works == Works::Gates)
+        .filter(|level| level.crane.is_none())
         .for_each(|level| {
             let at = |p: &Player, spot: Point| touches_item(p, spot);
             let shut = ticks_to_reach(&level.tiles, [level.start]);
@@ -1247,7 +1251,7 @@ fn reach_map() {
     init().unwrap().levels.iter().for_each(|level| {
         let states = reachable(level);
         println!("{}", level.name);
-        (0..16).for_each(|row| {
+        (0..level.space.rows()).for_each(|row| {
             let line: String = (0..level.space.cols())
                 .map(|col| {
                     let cell = Rect {
@@ -1272,6 +1276,7 @@ fn reach_map() {
                             Tile::Gate(_) => '|',
                             Tile::Horn => 'U',
                             Tile::Molten => 'w',
+                            Tile::Cylinder => 'H',
                         }
                     }
                 })
@@ -1295,8 +1300,9 @@ fn cavern_of(phase: &Phase) -> Option<&Cavern> {
 
 /// Hold `first` for a few ticks; if that leaves the ground, wait for the landing.
 fn act(levels: &[Level], run: &Run, first: Controls) -> Option<(Phase, Vec<Controls>)> {
-    const HOLD: usize = 8;
-    let held = (0..HOLD).try_fold((Phase::Playing(run.clone()), vec![]), |(phase, log), _| {
+    // Long enough for `solve` to see that waiting changes something.
+    let ticks = if first == IDLE { 16 } else { 8 };
+    let held = (0..ticks).try_fold((Phase::Playing(run.clone()), vec![]), |(phase, log), _| {
         let Phase::Playing(run) = phase else {
             return Some((phase, log));
         };
@@ -1588,14 +1594,13 @@ fn molten_brass_is_deadly_however_far_in() {
 }
 
 /// Each crystal can be taken and brought back to the start, so they can be collected in any order.
-#[test]
-fn every_crystal_of_brass_foundry_is_there_and_back() {
+fn crystals_are_there_and_back(level: usize) {
     let levels = init().unwrap().levels;
-    let start = levels[3].start.pos;
-    levels[3].items.iter().for_each(|&item| {
+    let start = levels[level].start.pos;
+    levels[level].items.iter().for_each(|&item| {
         let name = format!("crystal at {item:?}");
         let taken = |_: &Phase, c: &Cavern| !c.items.contains(&item);
-        let (phase, there) = solve(&levels, &fresh(&levels, 3), (&name, &taken));
+        let (phase, there) = solve(&levels, &fresh(&levels, level), (&name, &taken));
         let Phase::Playing(run) = phase else {
             panic!("{name}: not playing any more")
         };
@@ -1607,6 +1612,11 @@ fn every_crystal_of_brass_foundry_is_there_and_back() {
         let (_, back) = solve(&levels, &run, (&format!("home from {name}"), &home));
         println!("{name}: {} ticks there, {} back", there.len(), back.len());
     });
+}
+
+#[test]
+fn every_crystal_of_brass_foundry_is_there_and_back() {
+    crystals_are_there_and_back(3);
 }
 
 /// The gate can be made from the lever wherever in the bar you let go of it, but only by horn.
@@ -1932,4 +1942,404 @@ fn an_ore_cart_rings_once_a_round_before_it_arrives() {
         effects.iter().filter(|e| **e == Effect::CartRang).count(),
         1
     );
+}
+
+// ── Hammers and the man engine ──────────────────────────────────────────────
+
+const HALL: usize = 5;
+
+#[test]
+fn hammer_hall_can_be_played_to_the_end() {
+    play_through(
+        HALL,
+        &[
+            ("a crystal", &|_, c| c.items.len() == 9),
+            ("a second", &|_, c| c.items.len() == 8),
+            ("a third", &|_, c| c.items.len() == 7),
+            ("a fourth", &|_, c| c.items.len() == 6),
+            ("half of them", &|_, c| c.items.len() == 5),
+            ("a sixth", &|_, c| c.items.len() == 4),
+            ("a seventh", &|_, c| c.items.len() == 3),
+            ("an eighth", &|_, c| c.items.len() == 2),
+            ("all but the last", &|_, c| c.items.len() == 1),
+            ("the last", &|_, c| c.items.is_empty()),
+            THE_LIFT,
+        ],
+    );
+}
+
+#[test]
+fn every_crystal_of_hammer_hall_is_there_and_back() {
+    crystals_are_there_and_back(HALL);
+}
+
+/// In Hammer Hall without guardians, at `tick`, standing where `at` says.
+fn in_hall(tick: u32, at: impl FnOnce(&Level) -> Player) -> State {
+    let state = update(init().unwrap(), Event::Warp { level: HALL }).0;
+    let player = at(&state.levels[HALL]);
+    with_cavern(state, |c| Cavern {
+        guardians: vec![],
+        player,
+        tick,
+        ..c
+    })
+}
+
+fn hall() -> Level {
+    init().unwrap().levels[HALL].clone()
+}
+
+fn feet(state: &State) -> i32 {
+    playing(state).cavern.player.pos.y + PLAYER_H
+}
+
+#[test]
+fn at_every_rest_the_steps_of_both_rods_are_level_with_the_catwalks() {
+    let engine = hall().engine.unwrap();
+    (0..4 * SHIFT_TICKS)
+        .filter(|tick| tick % SHIFT_TICKS <= REST_TICKS)
+        .for_each(|tick| {
+            let rows = |x: i32| -> BTreeSet<i32> {
+                let on_rod = engine.steps(tick).filter(|s| s.x == x);
+                on_rod
+                    .inspect(|s| assert_eq!(s.y % STROKE, 0, "tick {tick}"))
+                    .map(|s| s.y)
+                    .collect()
+            };
+            let (left, right) = (rows(engine.x), rows(engine.x + RUNG_W));
+            assert_eq!((left.len(), right.len()), (8, 8));
+            // All but the highest on one side and the lowest on the other.
+            assert_eq!(left.intersection(&right).count(), 7, "tick {tick}");
+        });
+}
+
+#[test]
+fn the_man_engine_never_jerks_and_stays_in_its_shaft() {
+    let engine = hall().engine.unwrap();
+    (1..4 * SHIFT_TICKS).for_each(|tick| {
+        engine.steps(tick).for_each(|s| {
+            assert!(s.dy.abs() <= 1, "{} px at tick {tick}", s.dy);
+            assert!((engine.top..=engine.bottom).contains(&s.y));
+        });
+        let off = Engine::raised(tick) - Engine::lift(tick) as f32;
+        assert!(off.abs() < 1.0, "{off} px off at tick {tick}");
+    });
+}
+
+/// Step across at every rest, and it carries you all the way up.
+#[test]
+fn crossing_over_at_every_rest_leads_up_the_shaft() {
+    let start = in_hall(0, |l| standing(l, 14, 27));
+    let ride = |state: State, across: Controls| {
+        let there = [Event::Input(across)].into_iter().chain(ticks(16));
+        let wait = [Event::Input(IDLE)].into_iter().chain(ticks(96));
+        update_all(state, there.chain(wait))
+    };
+    // The first stroke is the left rod's: stay on it, and then cross every time.
+    let (state, _) = update_all(start, ticks(SHIFT_TICKS as usize));
+    let (state, heights) = (0..7).fold((state, vec![]), |(state, heights), k| {
+        let height = feet(&state);
+        let across = if k % 2 == 0 { RIGHT } else { LEFT };
+        let (state, effects) = ride(state, across);
+        assert!(!effects.contains(&Effect::Died));
+        (state, [heights, vec![height]].concat())
+    });
+    let climb: Vec<i32> = (1..8).map(|k| (27 - 3 * k) * TILE).collect();
+    assert_eq!(heights, climb);
+    assert_eq!(feet(&state), 3 * TILE);
+}
+
+#[test]
+fn staying_on_one_rod_goes_up_and_down_again() {
+    let start = in_hall(0, |l| standing(l, 14, 15));
+    let (up, _) = update_all(start, ticks(SHIFT_TICKS as usize));
+    assert_eq!(feet(&up), 12 * TILE);
+    let (down, _) = update_all(up, ticks(SHIFT_TICKS as usize));
+    assert_eq!(feet(&down), 15 * TILE);
+}
+
+/// Depth follows the slope of the shaft, so there is no jump into or out of the screen.
+#[test]
+fn riding_moves_in_and_out_with_the_slope() {
+    let start = in_hall(0, |l| standing(l, 14, 15));
+    let depths: Vec<i32> = (0..SHIFT_TICKS)
+        .scan(start, |state, _| {
+            *state = update(state.clone(), Event::Tick).0;
+            Some(playing(state).cavern.player.depth)
+        })
+        .collect();
+    assert!(depths.windows(2).all(|d| (0..=1).contains(&(d[1] - d[0]))));
+    let space = hall().space;
+    let rows = [15, 12].map(|row| space.depth_of_row(row));
+    assert_eq!([depths[0], depths[SHIFT_TICKS as usize - 1]], rows);
+}
+
+/// Between two rests the steps are not level with the catwalks. Walking, jumping or hopping on or off
+/// at the wrong moment may put you a terrace down, but never kills.
+#[test]
+fn the_man_engine_never_hurts_anyone() {
+    // The hammer beside the shaft does.
+    let level = Level {
+        hammers: vec![],
+        guardians: vec![],
+        ..hall()
+    };
+    let levels = [level.clone()];
+    let engine = level.engine.unwrap();
+    let beside: Vec<Player> = (1..=9)
+        .flat_map(|k| [12, 13, 18].map(|col| (col, 3 * k)))
+        .filter(|&(col, row)| level.tiles.at(col, row).is_standable())
+        .map(|(col, row)| standing(&level, col, row))
+        .collect();
+    let riding = |tick: u32| {
+        let on_steps = engine.steps(tick).flat_map(|s| [(s, 0), (s, 5), (s, 10)]);
+        on_steps.map(|(s, aside)| Player {
+            pos: Point {
+                x: s.x + aside,
+                y: s.y - PLAYER_H,
+            },
+            depth: level.space.depth_of_flight(s.y),
+            ..level.start
+        })
+    };
+    let dies = |tick: u32, player: Player, first: Controls| {
+        let fresh = fresh(&levels, 0);
+        let run = Run {
+            cavern: Cavern {
+                player,
+                tick,
+                ..fresh.cavern
+            },
+            ..fresh
+        };
+        // Hold it for a while, let go, and see where that ends.
+        let end = (0..100).try_fold(run, |run, t| {
+            match play(&levels, run, if t < 24 { first } else { IDLE }).0 {
+                Phase::Playing(run) => Some(run),
+                _ => None,
+            }
+        });
+        end.is_none()
+    };
+    let problems: Vec<String> = (0..2 * SHIFT_TICKS)
+        .step_by(4)
+        .flat_map(|tick| {
+            let spots = beside.iter().copied().chain(riding(tick));
+            spots.map(move |p| (tick, p)).collect::<Vec<_>>()
+        })
+        .flat_map(|(tick, p)| ALL_INPUTS.map(|first| (tick, p, first)))
+        // Into the shaft, not away from it to wherever that leads.
+        .filter(|(_, p, first)| match first.drift {
+            Drift::Left => p.pos.x > engine.x - TILE,
+            Drift::Right => p.pos.x < engine.x + 2 * RUNG_W,
+            Drift::Still => true,
+        })
+        .filter(|&(tick, p, first)| dies(tick, p, first))
+        .map(|(tick, p, first)| format!("tick {tick}: {first:?} from {:?}", p.pos))
+        .collect();
+    assert!(
+        problems.is_empty(),
+        "{} deaths, such as {:?}",
+        problems.len(),
+        &problems[..problems.len().min(6)]
+    );
+}
+
+#[test]
+fn a_hammer_strikes_on_its_beat_and_warns_a_beat_before() {
+    hall().hammers.iter().for_each(|h| {
+        let beat = SHIFT_TICKS + h.beat * PULSE_TICKS;
+        assert_eq!(h.blow(beat), Blow::Down(0));
+        assert_eq!(h.lift(beat), 0);
+        assert_eq!(h.blow(beat - HAMMER_WARN), Blow::Warn(0));
+        // Until it falls, a player fits under it.
+        assert!((beat - HAMMER_WARN..beat - HAMMER_FALL).all(|t| h.lift(t) >= PLAYER_H));
+    });
+}
+
+#[test]
+fn standing_under_a_hammer_is_deadly_when_it_strikes_and_not_before() {
+    let h = hall().hammers[0];
+    let start = in_hall(h.beat * PULSE_TICKS + HAMMER_DOWN + HAMMER_RISE, |l| {
+        standing(l, h.x / TILE, h.floor / TILE)
+    });
+    let quiet = SHIFT_TICKS - HAMMER_DOWN - HAMMER_RISE - HAMMER_FALL;
+    let (state, effects) = update_all(start, ticks(quiet as usize - 1));
+    assert!(!effects.contains(&Effect::Died));
+    let (_, effects) = update_all(state, ticks(HAMMER_FALL as usize + 1));
+    assert!(effects.contains(&Effect::Died));
+}
+
+/// There is time to walk under every hammer, more than twice over.
+#[test]
+fn every_hammer_leaves_time_to_walk_under_it() {
+    hall().hammers.iter().for_each(|h| {
+        let survives = |tick: &u32| {
+            let state = in_hall(*tick, |l| Player {
+                pos: Point {
+                    x: h.x - PLAYER_W,
+                    y: h.floor - PLAYER_H,
+                },
+                ..standing(l, 0, h.floor / TILE)
+            });
+            let walk = [Event::Input(RIGHT)].into_iter().chain(ticks(26));
+            !update_all(state, walk).1.contains(&Effect::Died)
+        };
+        let good = (0..SHIFT_TICKS).filter(survives).count();
+        println!("{h:?}: {good} of {SHIFT_TICKS} moments to set off");
+        assert!(good * 5 > SHIFT_TICKS as usize * 3);
+    });
+}
+
+/// Between the hammers of a pair one can stand and wait.
+#[test]
+fn between_two_hammers_is_a_safe_place() {
+    for (col, row) in [(8, 12), (23, 6), (24, 6)] {
+        let state = in_hall(0, |l| standing(l, col, row));
+        let (_, effects) = update_all(state, ticks(2 * SHIFT_TICKS as usize));
+        assert!(!effects.contains(&Effect::Died), "column {col}");
+    }
+}
+
+fn belts(cavern: &Cavern) -> BTreeSet<&'static str> {
+    cavern
+        .tiles
+        .iter()
+        .filter_map(|t| match t {
+            Tile::Conveyor(Dir::Left) => Some("left"),
+            Tile::Conveyor(Dir::Right) => Some("right"),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The coal belt runs out of the gallery: there is no way in until the lever has turned it.
+#[test]
+fn the_gallery_opens_only_with_the_belt_turned() {
+    let level = hall();
+    let inside = |p: &Player| p.pos.y == 21 * TILE - PLAYER_H && p.pos.x >= 28 * TILE;
+    let mouth = standing(&level, 20, 21);
+    let barred = ticks_to_reach(&level.tiles, [mouth]);
+    assert!(!barred.keys().any(inside));
+    let turned = level.tiles.map(|t| match t {
+        Tile::Conveyor(dir) => Tile::Conveyor(dir.opposite()),
+        other => other,
+    });
+    let open = ticks_to_reach(&turned, [mouth]);
+    assert!(open.keys().any(inside));
+}
+
+/// From the lever, across the shaft and into the gallery, whatever the man engine is doing.
+#[test]
+fn there_is_time_to_get_from_the_lever_into_the_gallery() {
+    let levels = init().unwrap().levels;
+    let level = Level {
+        guardians: vec![],
+        ..levels[HALL].clone()
+    };
+    let Point { x, y } = level.levers[0];
+    let at_lever = standing(&level, x / TILE, y / TILE + 1);
+    let inside = |_: &Phase, c: &Cavern| c.player.pos.x >= 29 * TILE && c.player.pos.y > 18 * TILE;
+    let slowest = (0..2 * SHIFT_TICKS)
+        .step_by(14)
+        .map(|tick| {
+            let run = fresh(&levels, HALL);
+            let run = Run {
+                cavern: Cavern {
+                    player: at_lever,
+                    tick,
+                    ..run.cavern
+                },
+                ..run
+            };
+            solve(&levels, &run, ("the end of the gallery", &inside))
+                .1
+                .len() as u32
+        })
+        .max()
+        .unwrap();
+    println!("the gallery takes at most {slowest} of {LATCH_TICKS} ticks");
+    assert!(slowest * 10 <= LATCH_TICKS * 9);
+}
+
+#[test]
+fn the_lever_turns_the_belts_for_a_while_and_then_they_carry_you_out() {
+    let start = in_hall(0, |l| {
+        let Point { x, y } = l.levers[0];
+        standing(l, x / TILE, y / TILE + 1)
+    });
+    let before = playing(&start).cavern.tiles.clone();
+    let (state, effects) = update(start, Event::Tick);
+    assert_eq!(effects, vec![Effect::BeltsTurned]);
+    let level = hall();
+    let turned = playing(&state).cavern.tiles.clone();
+    assert_ne!(before, turned);
+    assert_eq!(belts(&playing(&state).cavern).len(), 2);
+    // Inside the gallery when the time is up.
+    let state = with_cavern(state, |c| Cavern {
+        player: standing(&level, 27, 21),
+        latch: Latch::Open { ticks_left: 1 },
+        ..c
+    });
+    let (state, effects) = update(state, Event::Tick);
+    assert_eq!(effects, vec![Effect::BeltsBack]);
+    assert_eq!(playing(&state).cavern.tiles, before);
+    let (state, _) = update_all(state, ticks(80));
+    let player = playing(&state).cavern.player;
+    assert!(player.pos.x < 22 * TILE, "carried out");
+}
+
+/// The floor of the hall is solid: from the mine only the man engine leads up.
+#[test]
+fn only_the_man_engine_leads_out_of_the_mine() {
+    let level = hall();
+    let states = ticks_to_reach(&level.tiles, [standing(&level, 20, 27)]);
+    let highest = states
+        .keys()
+        .filter(|p| p.motion == Motion::Grounded)
+        .map(|p| p.pos.y + PLAYER_H)
+        .min();
+    assert_eq!(highest, Some(15 * TILE));
+}
+
+/// With the head against a roof there is no jumping, and no creeping against a belt by hopping.
+#[test]
+fn a_low_roof_leaves_no_room_to_jump() {
+    let level = hall();
+    let state = in_hall(1, |l| standing(l, 25, 21));
+    let (state, effects) = update_all(
+        state,
+        [Event::Input(JUMP_RIGHT)].into_iter().chain(ticks(20)),
+    );
+    assert!(!effects.contains(&Effect::Jumped));
+    let player = playing(&state).cavern.player;
+    assert_eq!(player.motion, Motion::Grounded);
+    assert_eq!(player.pos, standing(&level, 25, 21).pos, "held in place");
+}
+
+#[test]
+fn a_map_that_makes_no_sense_is_refused() {
+    let def = LEVELS[HALL];
+    let with = |from: &'static str, to: &'static str| {
+        let map: Vec<&'static str> = def
+            .map
+            .iter()
+            .map(|row| if *row == from { to } else { row })
+            .collect();
+        parse(&LevelDef {
+            map: Box::leak(map.into_boxed_slice()),
+            ..def
+        })
+    };
+    let lever = "#..........s.................*.#";
+    let both = with(lever, "#.....o....s.................*.#");
+    assert!(matches!(both, Err(LevelError::Levers { .. })));
+    let hammer = "#....AA...CC..............*....#";
+    let thin = with(hammer, "#....AA...C...............*....#");
+    assert!(matches!(thin, Err(LevelError::Hammer { .. })));
+    let short = parse(&LevelDef {
+        map: &def.map[1..],
+        ..def
+    });
+    assert!(matches!(short, Err(LevelError::RowCount { .. })));
 }

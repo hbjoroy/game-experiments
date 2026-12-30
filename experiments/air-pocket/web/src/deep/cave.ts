@@ -22,8 +22,9 @@ const BEHIND = 3.4;
 /** What the rest of the 3D view needs to know about where things are. */
 export type Plan = {
   readonly tiles: readonly number[];
-  /** Columns in a row of `tiles`. */
+  /** Columns in a row of `tiles`, and rows. */
   readonly cols: number;
+  readonly rows: number;
   readonly at: (col: number, row: number) => number;
   /** Depth of a map row. */
   readonly z: (row: number) => number;
@@ -36,17 +37,18 @@ export type Plan = {
 };
 
 export const planOf = (s: Scene): Plan => {
-  const { cols } = s;
-  const at = (col: number, row: number) => (col < 0 || col >= cols || row < 0 || row >= ROWS ? WALL : (s.tiles[row * cols + col] ?? 0));
-  const z = (row: number) => worldZ(s.depths[clamp(row, 0, ROWS - 1)] ?? 0);
+  const { cols, rows } = s;
+  const at = (col: number, row: number) => (col < 0 || col >= cols || row < 0 || row >= rows ? WALL : (s.tiles[row * cols + col] ?? 0));
+  const z = (row: number) => worldZ(s.depths[clamp(row, 0, rows - 1)] ?? 0);
   return {
     tiles: s.tiles,
     cols,
+    rows,
     at,
     z,
     top: (row) => ROWS - 1 - row,
     left: (col) => col - COLS / 2,
-    front: (row) => Math.min(HALF_DECK + 0.4, z(Math.min(ROWS - 1, row + 3)) + HALF_DECK + 0.1),
+    front: (row) => Math.min(HALF_DECK + 0.4, z(Math.min(rows - 1, row + 3)) + HALF_DECK + 0.1),
     back: z(1) - BEHIND,
   };
 };
@@ -55,7 +57,7 @@ export type Run = { readonly row: number; readonly from: number; readonly to: nu
 
 /** Neighbouring tiles of one kind in each row, as [from, to) columns. */
 export const runs = (plan: Plan, wanted: (code: number, col: number, row: number) => boolean): readonly Run[] =>
-  [...Array(ROWS).keys()].flatMap((row) =>
+  [...Array(plan.rows).keys()].flatMap((row) =>
     [...Array(plan.cols).keys()].reduce<readonly Run[]>((found, col) => {
       if (!wanted(plan.at(col, row), col, row)) return found;
       const last = found.at(-1);
