@@ -75,7 +75,7 @@ jobs:
           templates="$APPDATA/Godot/export_templates/${GODOT/-/.}"
           mkdir -p "$templates" && cp ~/godot/templates/* "$templates/"
           export PATH="$HOME/godot:$PATH"
-          godot.exe --headless --path godot --import || true # twenty minutes when nothing is cached
+          godot.exe --headless --path godot --import || true # twenty minutes: it packs every texture, cached or not
           godot_console.exe --headless --path godot -s dev/day.gd
           bash scripts/package.sh windows-arm64
 

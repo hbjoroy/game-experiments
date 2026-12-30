@@ -427,7 +427,9 @@ func _build_title() -> void:
 	column.add_child(help)
 	_attribution.text = ""
 	_attribution.add_theme_font_size_override("font_size", 13)
-	_attribution.add_theme_color_override("font_color", Color(1, 1, 1, 0.55))
+	_attribution.add_theme_color_override("font_color", Color(1, 1, 1, 0.9))
+	_attribution.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.55)) # the ground behind it is bright
+	_attribution.add_theme_constant_override("outline_size", 5)
 	_attribution.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_attribution.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
 	_attribution.offset_left = 120

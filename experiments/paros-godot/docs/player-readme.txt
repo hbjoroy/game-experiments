@@ -20,3 +20,4 @@ Menu            Esc                Menu            (picture quality, sound, quit
 Too slow or too rough? Esc > Picture. Nothing on the screen? Start it with
     Paros.exe --rendering-driver vulkan
 and if that does not help, start Paros.console.exe and keep what it writes.
+It needs the computer's own graphics driver: a virtual machine without one cannot run it.

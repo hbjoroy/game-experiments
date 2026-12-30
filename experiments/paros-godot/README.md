@@ -6,9 +6,11 @@
 
 **Status:** prototype (first version) · **Targets:** Windows on Arm (native); Linux for development
 
-**Tested so far:** the rules (unit tests), the whole first day played by a script, and pictures of every place drawn by the Linux
-build on a processor. Not yet: a real graphics chip, so the frame rate on a Windows on Arm laptop is unknown. What it has to
-draw at medium quality: 1 to 6 million triangles (most of them for shadows) in 150 to 3,300 calls, 600 MB of video memory.
+**Tested so far:** the rules (unit tests); the whole first day, played by a script on Linux and on Windows on Arm; pictures of every
+place from the Linux build, and of the title, the bedroom and the street from the Windows on Arm build (Direct3D 12). All of them were
+drawn by a processor. Not yet: a real graphics chip, so whether a Snapdragon's own driver likes the game, and how fast it runs there, is
+unknown. What it has to draw at medium quality: 1 to 6 million triangles (most of them for shadows) in 150 to 3,300 calls, 600 MB of
+video memory.
 
 ## Goal
 
@@ -40,6 +42,7 @@ scripts/package.sh windows-arm64            # build/paros-windows-arm64.zip (nee
 ```
 
 ```bash
+godot --path godot -s dev/parts.gd            # draws one thing after another and names it first: for a graphics driver that crashes
 godot --headless --path godot -s dev/day.gd # plays the whole first day without a picture; fails if it cannot be finished
 ```
 
@@ -86,6 +89,10 @@ Nothing in `godot/town`, `godot/textures`, `godot/models` or `godot/materials` i
   `town.gdshaderinc` lift rooms and deep shade, exposure does the rest when you go in or out.
 - 2026-12-30: **The built town, models and light maps are committed** (about 110 MB) so that the game builds without Blender. Baking
   takes an hour, so a rebuilt town should be committed once, when it is done, not at every try. If this grows, move them to Git LFS.
+- 2026-12-30: **A Windows on Arm machine without a graphics driver cannot run any Godot 4.7 game.** The software renderer built into
+  Windows crashes in the code it makes for a pixel shader (`d3d10warp!PixelJITProcessor::ExecuteJIT`), in an empty project with one cube
+  too. CI therefore puts Microsoft's current one (the `Microsoft.Direct3D.WARP` package, for testing only) next to the game; it is not in
+  the package we hand out.
 
 ## Ideas / next steps
 
