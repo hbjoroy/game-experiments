@@ -18,7 +18,7 @@ env:
   GODOT: 4.7-stable
 
 jobs:
-  windows-arm64:
+  build:
     runs-on: windows-11-arm
     timeout-minutes: 60
     defaults:
@@ -61,33 +61,85 @@ jobs:
           unpack templates.tpz 'templates/windows_*arm64*' templates/version.txt
           rm editor.zip templates.tpz
 
+      - name: Imported textures and models
+        uses: actions/cache@v4
+        with:
+          path: experiments/paros-godot/godot/.godot
+          key: imported-${{ env.GODOT }}-${{ hashFiles('experiments/paros-godot/godot/**/*.import', 'experiments/paros-godot/godot/textures/**', 'experiments/paros-godot/godot/models/**') }}
+          restore-keys: imported-${{ env.GODOT }}-
+
       - name: Play the first day by the rules, then export
         run: |
           templates="$APPDATA/Godot/export_templates/${GODOT/-/.}"
           mkdir -p "$templates" && cp ~/godot/templates/* "$templates/"
           export PATH="$HOME/godot:$PATH"
-          godot.exe --headless --path godot --import || true
+          godot.exe --headless --path godot --import || true # twenty minutes when nothing is cached
           godot_console.exe --headless --path godot -s dev/day.gd
           bash scripts/package.sh windows-arm64
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: paros-windows-arm64
+          path: experiments/paros-godot/build/windows-arm64
+
+  # On its own, so that it can be run again without building.
+  start:
+    needs: build
+    runs-on: windows-11-arm
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+        working-directory: experiments/paros-godot
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: paros-windows-arm64
+          path: experiments/paros-godot/build/windows-arm64
+
+      - uses: actions/cache/restore@v4
+        with:
+          path: ~/godot
+          key: godot-${{ env.GODOT }}-windows-arm64
+
+      - uses: actions/cache/restore@v4
+        with:
+          path: experiments/paros-godot/godot/.godot
+          key: imported-${{ env.GODOT }}-${{ hashFiles('experiments/paros-godot/godot/**/*.import', 'experiments/paros-godot/godot/textures/**', 'experiments/paros-godot/godot/models/**') }}
+          restore-keys: imported-${{ env.GODOT }}-
 
       - name: Start it
         run: |
           mkdir -p build/pictures
           pictures="$(cygpath -m "$PWD/build/pictures")"
-          run() { timeout 600 build/windows-arm64/Paros.console.exe --windowed --resolution 1280x720 "${@:2}" -- --windowed --picture="$pictures/$1.png" --after=12 ${ARGS:-} 2>&1 | tee "build/pictures/$1.log"; }
+          run() { timeout 600 build/windows-arm64/Paros.console.exe --windowed --resolution 1280x720 -- --windowed --picture="$pictures/$1.png" --after=12 "${@:2}" 2>&1 | tee "build/pictures/$1.log"; }
           run title || true
-          ARGS="--play" run bed || true
-          ARGS="--play --at=386.5,173.6 --view=135,0.1" run street || true
+          run bed --play || true
+          run street --play --at=386.5,173.6 --view=135,0.1 || true
           ls -la build/pictures
           test -f build/pictures/title.png
+
+      - name: What brought it down
+        if: failure()
+        run: |
+          mkdir -p godot/bin/windows-arm64 && cp build/windows-arm64/paros_godot_ext.dll godot/bin/windows-arm64/
+          for part in cube sky materials people sea town; do
+            timeout 400 ~/godot/godot_console.exe --path godot --windowed --resolution 320x180 -s dev/parts.gd -- $part 2>&1 | grep -v leaked | tee "build/pictures/parts-$part.log" | grep "parts:\|ERROR" | tail -4 || true
+          done
+          powershell -Command "Get-WinEvent -FilterHashtable @{LogName='Application'; ProviderName='Application Error'} -MaxEvents 12 | Format-List TimeCreated,Message" | tee build/pictures/crashes.log || true
+          export _NT_SYMBOL_PATH="srv*C:\\symbols*https://msdl.microsoft.com/download/symbols"
+          cdb="/c/Program Files (x86)/Windows Kits/10/Debuggers/arm64/cdb.exe"
+          if [[ -f "$cdb" ]]; then
+            MSYS_NO_PATHCONV=1 timeout 600 "$cdb" -g -G -o -c "k 60; q" build/windows-arm64/Paros.exe --windowed --resolution 320x180 -- --windowed > build/pictures/stack.log 2>&1 || true
+            tail -70 build/pictures/stack.log
+          else
+            echo "no debugger here"
+          fi
 
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: pictures
           path: experiments/paros-godot/build/pictures
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: paros-windows-arm64
-          path: experiments/paros-godot/build/windows-arm64
