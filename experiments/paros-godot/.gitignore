@@ -1,0 +1,7 @@
+# Downloaded CC0 originals (fetched again by assets/scripts/fetch_*.py)
+assets/cache/
+# Built extension libraries (scripts/build-ext.sh) and exported games
+godot/bin/
+build/
+# Godot's import settings belong to the project (the root .gitignore leaves them out)
+!*.import

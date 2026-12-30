@@ -1,0 +1,49 @@
+{
+  "comment": "CC0 assets from Poly Haven used by the Blender and Godot scenes. fetch_cc0.py downloads them into assets/cache/ (ignored by git); make_textures.py turns the textures into godot/textures/.",
+  "textures": {
+    "veg_bark_pine": { "asset": "pine_bark", "res": "1k", "out": 1024, "note": "Aleppo pine trunk" },
+    "veg_bark_tamarisk": { "asset": "bark_brown_02", "res": "1k", "out": 1024, "note": "furrowed bark: tamarisk" },
+    "veg_bark_broadleaf": { "asset": "bark_platanus", "res": "1k", "out": 1024, "note": "smooth flaking bark: shade trees, shrubs, Norfolk pine" },
+    "stucco": { "asset": "white_stucco", "res": "2k", "out": 1024, "note": "whitewashed render: most walls" },
+    "plaster": { "asset": "painted_plaster_wall", "res": "2k", "out": 1024, "note": "smoother painted plaster" },
+    "plaster_old": { "asset": "white_rough_plaster", "res": "2k", "out": 1024, "note": "flaking old render" },
+    "render": { "asset": "plastered_wall_04", "res": "2k", "out": 1024, "note": "bare cement render" },
+    "concrete": { "asset": "concrete_floor_worn_001", "res": "2k", "out": 2048, "note": "the inner streets" },
+    "concrete_old": { "asset": "concrete_floor_02", "res": "2k", "out": 1024, "note": "stained concrete: patches, old roofs" },
+    "asphalt": { "asset": "asphalt_04", "res": "2k", "out": 2048, "note": "the harbour road" },
+    "quay": { "asset": "concrete_pavement", "res": "2k", "out": 1024, "note": "quay slabs" },
+    "crazy": { "asset": "stone_tiles_02", "res": "2k", "out": 2048, "note": "crazy paving of the seafront squares" },
+    "tiles": { "asset": "large_floor_tiles_02", "res": "2k", "out": 1024, "note": "terrace tiles" },
+    "dirt": { "asset": "rocky_trail_02", "res": "2k", "out": 1024, "note": "bare lots" },
+    "gravel": { "asset": "sandy_gravel_02", "res": "2k", "out": 1024, "note": "gravel car park" },
+    "dry_grass": { "asset": "withered_grass", "res": "2k", "out": 1024, "note": "gardens and verges in summer" },
+    "rock": { "asset": "rock_face_03", "res": "2k", "out": 1024, "note": "breakwater stones" },
+    "reed": { "asset": "reed_roof_04", "res": "2k", "out": 1024, "note": "reed matting on pergolas" },
+    "wood": { "asset": "wood_planks_grey", "res": "2k", "out": 1024, "note": "weathered timber" },
+    "paint": { "asset": "wood_peeling_paint_weathered", "res": "2k", "out": 1024, "note": "painted shutters and doors" },
+    "sheet": { "asset": "corrugated_iron_02", "res": "2k", "out": 1024, "note": "the lean-to roof" },
+    "marble": { "asset": "marble_01", "res": "2k", "out": 1024, "note": "thresholds, copings, bollards" },
+    "stone_wall": { "asset": "rustic_stone_wall", "res": "2k", "out": 1024, "note": "rubble walls, quay face" },
+    "terrazzo": { "asset": "terrazzo_tiles", "res": "2k", "out": 1024, "note": "the floors of the home" },
+    "linen": { "asset": "rough_linen", "res": "1k", "out": 512, "note": "bed clothes, curtains, sofa" },
+    "oak": { "asset": "oak_veneer_01", "res": "2k", "out": 1024, "note": "kitchen fronts, frames, doors" }
+  },
+  "models": {
+    "island_tree_01": { "res": "2k", "note": "olive trunk" },
+    "island_tree_02": { "res": "2k", "note": "olive trunk, second shape" },
+    "tree_small_02": { "res": "1k", "note": "leaf and trunk source" },
+    "shrub_01": { "res": "2k", "note": "garden shrub" },
+    "shrub_02": { "res": "2k", "note": "garden shrub" },
+    "shrub_03": { "res": "2k", "note": "garden shrub" },
+    "shrub_04": { "res": "2k", "note": "garden shrub" },
+    "potted_plant_01": { "res": "2k", "note": "pot" },
+    "grass_medium_02": { "res": "2k", "note": "dry grass" },
+    "flower_gazania": { "res": "1k", "note": "flower" },
+    "weed_plant_02": { "res": "1k", "note": "weed" },
+    "periwinkle_plant": { "res": "1k", "note": "flower" }
+  },
+  "hdris": {
+    "qwantani_mid_morning_puresky": { "res": "4k", "note": "the light of the morning" },
+    "qwantani_late_afternoon_puresky": { "res": "4k", "note": "the light of the evening" }
+  }
+}

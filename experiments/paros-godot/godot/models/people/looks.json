@@ -1,0 +1,273 @@
+{
+ "giorgos": {
+  "height": 1.74,
+  "leg": 0.8525,
+  "surfaces": {
+   "Bottom": {
+    "colour": "#3a4250",
+    "metres": 1.043,
+    "texture": "cortu_cargo_pants"
+   },
+   "Brows": {
+    "texture": "giorgos_brows"
+   },
+   "Eyes": {
+    "texture": "eyes_brown"
+   },
+   "Hair": {
+    "colour": "#2a2220",
+    "metres": 0.488,
+    "texture": "short01"
+   },
+   "Shoes": {
+    "metres": 0.468,
+    "texture": "shoes02"
+   },
+   "Skin": {
+    "beard": "#2a2220",
+    "colour": "#f6e4d4",
+    "texture": "middleage_caucasian_male"
+   },
+   "Top": {
+    "colour": "#c9d6c2",
+    "metres": 1.224,
+    "texture": "namuhekam_male_polo_shirt"
+   }
+  }
+ },
+ "katerina": {
+  "height": 1.6,
+  "leg": 0.7481,
+  "surfaces": {
+   "Bottom": {
+    "colour": "#23232b",
+    "metres": 1.719,
+    "texture": "toigo_long_full_skirt"
+   },
+   "Brows": {
+    "texture": "katerina_brows"
+   },
+   "Eyes": {
+    "texture": "eyes_brown"
+   },
+   "Hair": {
+    "colour": "#8a8a8a",
+    "metres": 0.84,
+    "texture": "bob02"
+   },
+   "Shoes": {
+    "metres": 0.393,
+    "texture": "toigo_flats"
+   },
+   "Skin": {
+    "colour": "#ffffff",
+    "texture": "old_caucasian_female"
+   },
+   "Top": {
+    "colour": "#5b6f8a",
+    "metres": 1.022,
+    "texture": "toigo_basic_tucked_t-shirt"
+   }
+  }
+ },
+ "player-a": {
+  "height": 1.8,
+  "leg": 0.881,
+  "surfaces": {
+   "Bottom": {
+    "colour": "#3a4a63",
+    "metres": 1.073,
+    "texture": "cortu_cargo_pants"
+   },
+   "Brows": {
+    "texture": "player-a_brows"
+   },
+   "Eyes": {
+    "texture": "eyes_brown"
+   },
+   "Hair": {
+    "colour": "#6b4a2f",
+    "metres": 0.506,
+    "texture": "short01"
+   },
+   "Shoes": {
+    "metres": 0.485,
+    "texture": "shoes02"
+   },
+   "Skin": {
+    "colour": "#ffffff",
+    "texture": "middleage_caucasian_male"
+   },
+   "Top": {
+    "colour": "#f1ece0",
+    "metres": 1.254,
+    "texture": "namuhekam_male_polo_shirt"
+   }
+  }
+ },
+ "player-b": {
+  "height": 1.68,
+  "leg": 0.7878,
+  "surfaces": {
+   "Bottom": {
+    "colour": "#3f6f8f",
+    "metres": 1.714,
+    "texture": "toigo_tiered_skirt"
+   },
+   "Brows": {
+    "texture": "player-b_brows"
+   },
+   "Eyes": {
+    "texture": "eyes_brown"
+   },
+   "Hair": {
+    "colour": "#8a6a45",
+    "metres": 0.331,
+    "texture": "toigo_inverted_bob"
+   },
+   "Shoes": {
+    "metres": 0.375,
+    "texture": "toigo_ballet_flats"
+   },
+   "Skin": {
+    "colour": "#ffffff",
+    "texture": "middleage_caucasian_female"
+   },
+   "Top": {
+    "colour": "#f4f1ea",
+    "metres": 1.007,
+    "texture": "toigo_camisole_top"
+   }
+  }
+ },
+ "player-c": {
+  "height": 1.78,
+  "leg": 0.8733,
+  "surfaces": {
+   "Bottom": {
+    "colour": "#b9aa8c",
+    "metres": 1.024,
+    "texture": "cortu_cargo_pants"
+   },
+   "Brows": {
+    "texture": "player-c_brows"
+   },
+   "Eyes": {
+    "texture": "eyes_brown"
+   },
+   "Hair": {
+    "colour": "#2a2019",
+    "metres": 0.439,
+    "texture": "short03"
+   },
+   "Shoes": {
+    "metres": 0.475,
+    "texture": "shoes02"
+   },
+   "Skin": {
+    "colour": "#ffffff",
+    "texture": "young_caucasian_male2"
+   },
+   "Top": {
+    "colour": "#c7553d",
+    "metres": 1.217,
+    "texture": "elvs_crude_t-shirt_male"
+   }
+  }
+ },
+ "player-d": {
+  "height": 1.7,
+  "leg": 0.7992,
+  "surfaces": {
+   "Brows": {
+    "texture": "player-d_brows"
+   },
+   "Dress": {
+    "colour": "#e2a53a",
+    "metres": 1.293,
+    "texture": "toigo_halter_dress_midi"
+   },
+   "Eyes": {
+    "texture": "eyes_brown"
+   },
+   "Hair": {
+    "colour": "#2b1d14",
+    "metres": 1.016,
+    "texture": "long01"
+   },
+   "Shoes": {
+    "metres": 0.416,
+    "texture": "toigo_flats"
+   },
+   "Skin": {
+    "colour": "#ffffff",
+    "texture": "young_caucasian_female2"
+   }
+  }
+ },
+ "rena": {
+  "height": 1.62,
+  "leg": 0.7589,
+  "surfaces": {
+   "Brows": {
+    "texture": "rena_brows"
+   },
+   "Dress": {
+    "colour": "#e8e4dc",
+    "metres": 1.241,
+    "texture": "toigo_shift_dress"
+   },
+   "Eyes": {
+    "texture": "eyes_brown"
+   },
+   "Hair": {
+    "colour": "#4a3a30",
+    "metres": 0.499,
+    "texture": "ponytail01"
+   },
+   "Shoes": {
+    "metres": 0.362,
+    "texture": "toigo_ballet_flats"
+   },
+   "Skin": {
+    "colour": "#ffffff",
+    "texture": "middleage_caucasian_female"
+   }
+  }
+ },
+ "vangelis": {
+  "height": 1.8,
+  "leg": 0.8914,
+  "surfaces": {
+   "Bottom": {
+    "colour": "#1c1c22",
+    "metres": 1.655,
+    "texture": "toigo_wool_pants"
+   },
+   "Brows": {
+    "texture": "vangelis_brows"
+   },
+   "Eyes": {
+    "texture": "eyes_brown"
+   },
+   "Hair": {
+    "colour": "#1f1b1a",
+    "metres": 0.447,
+    "texture": "short03"
+   },
+   "Shoes": {
+    "metres": 0.409,
+    "texture": "shoes01"
+   },
+   "Skin": {
+    "colour": "#ffffff",
+    "texture": "young_caucasian_male2"
+   },
+   "Top": {
+    "colour": "#f2f0ea",
+    "metres": 1.251,
+    "texture": "namuhekam_male_polo_shirt"
+   }
+  }
+ }
+}

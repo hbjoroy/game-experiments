@@ -1,0 +1,18 @@
+[gd_resource type="ShaderMaterial" load_steps=5 format=3]
+
+[ext_resource type="Shader" path="res://shaders/surface.gdshader" id="s"]
+[ext_resource type="Texture2D" path="res://textures/plaster_col.webp" id="t0"]
+[ext_resource type="Texture2D" path="res://textures/plaster_nor.webp" id="t1"]
+[ext_resource type="Texture2D" path="res://textures/plaster_orm.webp" id="t2"]
+
+[resource]
+render_priority = 0
+shader = ExtResource("s")
+shader_parameter/tile = 2.5
+shader_parameter/relief = 0.4
+shader_parameter/dirt = 0.15
+shader_parameter/grey = 1.0
+shader_parameter/glow_through = 0.35
+shader_parameter/col = ExtResource("t0")
+shader_parameter/nor = ExtResource("t1")
+shader_parameter/orm = ExtResource("t2")

@@ -1,0 +1,21 @@
+[gd_resource type="ShaderMaterial" load_steps=7 format=3]
+
+[ext_resource type="Shader" path="res://shaders/stucco.gdshader" id="s"]
+[ext_resource type="Texture2D" path="res://textures/render_col.webp" id="t0"]
+[ext_resource type="Texture2D" path="res://textures/render_nor.webp" id="t1"]
+[ext_resource type="Texture2D" path="res://textures/render_orm.webp" id="t2"]
+[ext_resource type="Texture2D" path="res://textures/plaster_old_col.webp" id="t3"]
+[ext_resource type="Texture2D" path="res://textures/plaster_old_nor.webp" id="t4"]
+
+[resource]
+render_priority = 0
+shader = ExtResource("s")
+shader_parameter/palette = PackedVector3Array(0.9451, 0.9373, 0.9098, 0.9255, 0.898, 0.8392, 0.8627, 0.8549, 0.8235, 0.9098, 0.8549, 0.7255, 0.8627, 0.7647, 0.6118, 0.8039, 0.6078, 0.3843, 0.8471, 0.6588, 0.5725, 0.6667, 0.6471, 0.6118, 0.6627, 0.6706, 0.6706, 0.3098, 0.4784, 0.651, 0.7098, 0.6549, 0.5608)
+shader_parameter/tile = 0.45
+shader_parameter/relief = 1.3
+shader_parameter/worn_at = 0.7
+shader_parameter/plain_col = ExtResource("t0")
+shader_parameter/plain_nor = ExtResource("t1")
+shader_parameter/plain_orm = ExtResource("t2")
+shader_parameter/worn_col = ExtResource("t3")
+shader_parameter/worn_nor = ExtResource("t4")

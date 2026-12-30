@@ -1,0 +1,8 @@
+[gd_resource type="ShaderMaterial" load_steps=2 format=3]
+
+[ext_resource type="Shader" path="res://shaders/far.gdshader" id="s"]
+
+[resource]
+render_priority = 0
+shader = ExtResource("s")
+shader_parameter/palette = PackedVector3Array(0.9451, 0.9373, 0.9098, 0.9255, 0.898, 0.8392, 0.8627, 0.8549, 0.8235, 0.9098, 0.8549, 0.7255, 0.8627, 0.7647, 0.6118, 0.8039, 0.6078, 0.3843, 0.8471, 0.6588, 0.5725, 0.6667, 0.6471, 0.6118, 0.6627, 0.6706, 0.6706, 0.3098, 0.4784, 0.651, 0.7098, 0.6549, 0.5608)

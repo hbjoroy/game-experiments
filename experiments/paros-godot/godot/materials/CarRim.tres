@@ -1,0 +1,13 @@
+[gd_resource type="ShaderMaterial" load_steps=2 format=3]
+
+[ext_resource type="Shader" path="res://shaders/car_paint.gdshader" id="1"]
+
+[resource]
+render_priority = 0
+shader = ExtResource("1")
+shader_parameter/painted = false
+shader_parameter/tint = Color(0.80, 0.80, 0.81, 1)
+shader_parameter/base_roughness = 0.3
+shader_parameter/base_metallic = 0.85
+shader_parameter/coat = 0.4
+shader_parameter/dust_share = 0.55

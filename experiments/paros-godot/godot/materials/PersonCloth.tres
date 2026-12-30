@@ -1,0 +1,13 @@
+[gd_resource type="ShaderMaterial" load_steps=4 format=3]
+
+[ext_resource type="Shader" path="res://materials/PersonCloth.gdshader" id="1"]
+[ext_resource type="Texture2D" path="res://models/people/textures/cloth_weave_nor.webp" id="2"]
+[ext_resource type="Texture2D" path="res://models/people/textures/cloth_folds_nor.webp" id="3"]
+
+[resource]
+render_priority = 0
+shader = ExtResource("1")
+shader_parameter/weave_map = ExtResource("2")
+shader_parameter/folds_map = ExtResource("3")
+shader_parameter/weave = 0.5
+shader_parameter/folds = 0.25
