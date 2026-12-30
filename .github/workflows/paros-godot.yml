@@ -16,6 +16,8 @@ concurrency:
 
 env:
   GODOT: 4.7-stable
+  WARP: 1.0.21
+  WARP_SHA256: ea44b77eb30eec14427193e20f40cdb2e4c31ed11ab39cb880538fdf4bac2681
 
 jobs:
   build:
@@ -110,33 +112,62 @@ jobs:
           key: imported-${{ env.GODOT }}-${{ hashFiles('experiments/paros-godot/godot/**/*.import', 'experiments/paros-godot/godot/textures/**', 'experiments/paros-godot/godot/models/**') }}
           restore-keys: imported-${{ env.GODOT }}-
 
+      # The renderer that Windows 11 has built in for machines without a graphics card crashes on Godot's
+      # shaders on Arm (in d3d10warp!PixelJITProcessor::ExecuteJIT, even for one cube in an empty
+      # project). Microsoft's current one goes next to the game here; it is not in the package.
+      - name: Microsoft's current software renderer
+        run: |
+          curl -sSfLo warp.zip https://api.nuget.org/v3-flatcontainer/microsoft.direct3d.warp/$WARP/microsoft.direct3d.warp.$WARP.nupkg
+          echo "$WARP_SHA256  warp.zip" | sha256sum -c
+          /c/Windows/System32/tar.exe -xf warp.zip build/native/bin/arm64/d3d10warp.dll
+
+      - name: An empty Godot project, with either renderer
+        if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[compare]')
+        run: |
+          mkdir -p build/pictures empty && cd empty
+          printf 'config_version=5\n[application]\nconfig/name="empty"\n[rendering]\nrendering_device/driver.windows="d3d12"\n' > project.godot
+          cat > cube.gd <<'END'
+          extends SceneTree
+          func _initialize() -> void:
+          	var eye := Camera3D.new()
+          	eye.position = Vector3(0, 1, 4)
+          	root.add_child(eye)
+          	var box := MeshInstance3D.new()
+          	box.mesh = BoxMesh.new()
+          	root.add_child(box)
+          	for k in 20: await process_frame
+          	printerr("an empty project draws a cube on ", RenderingServer.get_video_adapter_name())
+          	quit()
+          END
+          for which in windows current; do
+            [[ $which == windows ]] || cp ../build/native/bin/arm64/d3d10warp.dll ~/godot/
+            echo "== the renderer: $which"
+            timeout 200 ~/godot/godot_console.exe --path . --audio-driver Dummy --windowed --resolution 320x180 -s cube.gd 2>&1 | tail -3 || true
+          done | tee ../build/pictures/empty.log
+
       - name: Start it
         run: |
           mkdir -p build/pictures
+          cp build/native/bin/arm64/d3d10warp.dll build/windows-arm64/
           pictures="$(cygpath -m "$PWD/build/pictures")"
-          run() { timeout 600 build/windows-arm64/Paros.console.exe --windowed --resolution 1280x720 -- --windowed --picture="$pictures/$1.png" --after=12 "${@:2}" 2>&1 | tee "build/pictures/$1.log"; }
+          run() { timeout 900 build/windows-arm64/Paros.console.exe --audio-driver Dummy --windowed --resolution 1280x720 -- --windowed --picture="$pictures/$1.png" --after=12 "${@:2}" 2>&1 | tee "build/pictures/$1.log"; }
           run title || true
           run bed --play || true
           run street --play --at=386.5,173.6 --view=135,0.1 || true
           ls -la build/pictures
-          test -f build/pictures/title.png
+          test -f build/pictures/title.png && test -f build/pictures/bed.png && test -f build/pictures/street.png
 
       - name: What brought it down
         if: failure()
         run: |
           mkdir -p godot/bin/windows-arm64 && cp build/windows-arm64/paros_godot_ext.dll godot/bin/windows-arm64/
+          cp build/native/bin/arm64/d3d10warp.dll ~/godot/
           for part in cube sky materials people sea town; do
             timeout 400 ~/godot/godot_console.exe --path godot --windowed --resolution 320x180 -s dev/parts.gd -- $part 2>&1 | grep -v leaked | tee "build/pictures/parts-$part.log" | grep "parts:\|ERROR" | tail -4 || true
           done
-          powershell -Command "Get-WinEvent -FilterHashtable @{LogName='Application'; ProviderName='Application Error'} -MaxEvents 12 | Format-List TimeCreated,Message" | tee build/pictures/crashes.log || true
           export _NT_SYMBOL_PATH="srv*C:\\symbols*https://msdl.microsoft.com/download/symbols"
           cdb="/c/Program Files (x86)/Windows Kits/10/Debuggers/arm64/cdb.exe"
-          if [[ -f "$cdb" ]]; then
-            MSYS_NO_PATHCONV=1 timeout 600 "$cdb" -g -G -o -c "k 60; q" build/windows-arm64/Paros.exe --windowed --resolution 320x180 -- --windowed > build/pictures/stack.log 2>&1 || true
-            tail -70 build/pictures/stack.log
-          else
-            echo "no debugger here"
-          fi
+          MSYS_NO_PATHCONV=1 timeout 600 "$cdb" -g -G -o -c "k 60; q" build/windows-arm64/Paros.exe --windowed --resolution 320x180 -- --windowed 2>&1 | grep -v NatVis | tee build/pictures/stack.log | tail -40 || true
 
       - uses: actions/upload-artifact@v4
         if: always()
