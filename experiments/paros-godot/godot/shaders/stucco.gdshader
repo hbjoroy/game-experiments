@@ -13,7 +13,7 @@ uniform float tile = 0.5; // repeats per metre
 uniform float relief = 0.8;
 uniform float worn_at = 1.0; // how readily the wash comes off
 uniform float base_rough = 0.0;
-uniform vec3 palette[11] : source_color;
+uniform vec4 palette[11]; // linear
 
 void fragment() {
 	int index = clamp(int(COLOR.r * 16.0 + 0.5), 0, 10);
@@ -30,7 +30,7 @@ void fragment() {
 	vec3 a = texture(plain_col, UV * tile).rgb;
 	vec3 orm = texture(plain_orm, UV * tile).rgb;
 	vec2 slope = slope_of(texture(plain_nor, UV * tile).xyz) * relief;
-	vec3 base = palette[index];
+	vec3 base = palette[index].rgb;
 	// The scan gives the plaster's small lights and darks, not its colour.
 	float grain = dot(a, vec3(0.333)) / max(dot(textureLod(plain_col, UV, 20.0).rgb, vec3(0.333)), 0.02);
 	vec3 colour = base * mix(1.0, grain, 0.45);

@@ -7,8 +7,8 @@
 **Status:** prototype (first version) · **Targets:** Windows on Arm (native); Linux for development
 
 **Tested so far:** the rules (unit tests), the whole first day played by a script, and pictures of every place drawn by the Linux
-build on a processor. Not yet: a real graphics chip, so the frame rate on a Windows on Arm laptop is unknown. The triangle counts
-(below) are kept with such a laptop in mind.
+build on a processor. Not yet: a real graphics chip, so the frame rate on a Windows on Arm laptop is unknown. What it has to
+draw at medium quality: 1 to 6 million triangles (most of them for shadows) in 150 to 3,300 calls, 600 MB of video memory.
 
 ## Goal
 
@@ -80,7 +80,16 @@ Nothing in `godot/town`, `godot/textures`, `godot/models` or `godot/materials` i
   to place parking strips, planters, boats and the boulder bank; only the coordinates are here.
 - 2026-12-29: **Everything heard is synthesised** (`make_sounds.py`): no recordings to license, and it can be tuned.
 
+- 2026-12-30: **Lists of colours in a material are `Vector4`.** In the exported game (not in the editor) lists of `Vector3` arrive as
+  zeros and every plastered wall is black. Look at pictures of an *exported* build before believing the editor.
+- 2026-12-30: **Rooms are drawn as the eye sees them.** They are a hundred times darker than the street; `as_seen` and `eased` in
+  `town.gdshaderinc` lift rooms and deep shade, exposure does the rest when you go in or out.
+- 2026-12-30: **The built town, models and light maps are committed** (about 110 MB) so that the game builds without Blender. Baking
+  takes an hour, so a rebuilt town should be committed once, when it is done, not at every try. If this grows, move them to Git LFS.
+
 ## Ideas / next steps
+
+- Weakest up close: faces and hair at one metre, skirts while climbing, bougainvillea and pines, mooring lines that hang straight.
 
 - Measure on a real Snapdragon laptop and tune the four picture qualities.
 - Other platforms: Windows x86-64 and Linux need only an export preset and a library; macOS also needs signing; Android

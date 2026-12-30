@@ -10,6 +10,7 @@ const SHOTS := [
 const SHOT_SECONDS := 16.0
 const EXPOSURE := {"out": 0.56, "in": 2.2}
 const MOTION_CREDIT := " · People move with data obtained from mocap.cs.cmu.edu, created with funding from NSF EIA-0196217"
+const HIPS_TO_FEET := 0.9
 const STROLL_NEAR := 135.0 ## people farther from home than this are in the rules but never seen
 
 var game := ParosGame.new()
@@ -232,7 +233,7 @@ func _play(delta: float) -> void:
 	var motion := game.player_motion()
 	var feet := game.player_position()
 	var talking := _talking()
-	player.position = feet + Vector3.UP * _lift(feet, motion, delta)
+	player.position = feet + Vector3.UP * _lift(feet, motion, delta) + _in_bed(motion)
 	player.rotation.y = game.player_heading()
 	player.speaking = false
 	player.show_motion("Talking" if talking >= 0 else motion, game.player_speed(), game.motion_progress(), delta)
@@ -246,6 +247,12 @@ func _play(delta: float) -> void:
 		town.bed_clothes.visible = motion == "Lying"
 	light.expose(EXPOSURE["in" if inside else "out"], delta)
 	sound.hear(player.position, motion, game.player_speed(), inside, delta)
+
+
+## The rules say where a sleeper's feet are, the model lies by its hips.
+func _in_bed(motion: String) -> Vector3:
+	var still := 1.0 if motion == "Lying" else 1.0 - smoothstep(0.0, 0.7, game.motion_progress()) if motion == "GettingUp" else 0.0
+	return -Vector3(cos(game.player_heading()), 0.0, -sin(game.player_heading())) * HIPS_TO_FEET * still
 
 
 ## The rules walk on the plain ground; kerbs, steps and mats are only drawn. Stand on what is drawn.

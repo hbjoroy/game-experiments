@@ -69,6 +69,8 @@ def scan(name, prefix=""):
 
 def main():
     walls = [colour(c) for c in PALETTE]
+    # Linear, with a fourth number: an exported game reads lists of Vector4 but not of Vector3 or Color.
+    walls = [(*(round(float(c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4), 4) for c in wall), 1.0) for wall in walls]
     worn = {"worn_col": "plaster_old_col.webp", "worn_nor": "plaster_old_nor.webp"}
     material("TownStucco", "stucco", palette=walls, tile=0.5, relief=0.9, worn_at=1.0, **scan("stucco", "plain_"), **worn)
     material("TownRender", "stucco", palette=walls, tile=0.45, relief=1.3, worn_at=0.7, **scan("render", "plain_"), **worn)

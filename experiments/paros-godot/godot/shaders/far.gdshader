@@ -4,12 +4,12 @@ render_mode specular_schlick_ggx;
 
 // The town beyond the baked area: the same colours as stucco.gdshader, lit by the open sky with a
 // guess at what neighbours take away and give back.
-uniform vec3 palette[11] : source_color;
+uniform vec4 palette[11]; // linear
 
 void fragment() {
 	int index = clamp(int(COLOR.r * 16.0 + 0.5), 0, 10);
 	vec4 cloud = texture(town_noise, UV * 0.06);
-	vec3 c = palette[index] * (0.90 + 0.14 * cloud.r);
+	vec3 c = palette[index].rgb * (0.90 + 0.14 * cloud.r);
 	float above = COLOR.g * 12.0;
 	c *= mix(vec3(0.80, 0.76, 0.70), vec3(1.0), smoothstep(0.0, 1.4, above));
 	vec3 up = (VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz;

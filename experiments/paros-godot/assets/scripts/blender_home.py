@@ -73,7 +73,11 @@ class Sketch:
 
     def __init__(self, frame: dict, floor: float):
         self.bm = bmesh.new()
-        self.paint = self.bm.verts.layers.float_color.new("paint")
+        self.bm.verts.layers.float_color.new("paint")
+        self.bm.verts.layers.float_vector.new("flat")
+        self.paint, self.flat = self.bm.verts.layers.float_color["paint"], self.bm.verts.layers.float_vector["flat"]
+        self.of_sheet = self.bm.faces.layers.int.new("sheet")
+        self.sheets = 0
         self.o = Vector((*frame["origin"], floor))
         self.x, self.y = Vector((*frame["x"], 0)), Vector((*frame["y"], 0))
 
@@ -192,12 +196,20 @@ class Sketch:
     def sheet(self, m: Matrix, nu: int, nv: int, f, hexa: str, material="Cloth", outward=None) -> None:
         """A soft surface: f(s, t) in 0..1 gives local points; its lit side faces `outward`."""
         verts = [[self.bm.verts.new(f(i / nu, j / nv)) for j in range(nv + 1)] for i in range(nu + 1)]
+        # laid out flat for the light map: one piece, as long and wide as the cloth
+        self.sheets += 1
+        long = sum((verts[i + 1][nv // 2].co - verts[i][nv // 2].co).length for i in range(nu))
+        wide = sum((verts[nu // 2][j + 1].co - verts[nu // 2][j].co).length for j in range(nv))
+        for i, row in enumerate(verts):
+            for j, v in enumerate(row):
+                v[self.flat] = (i / nu * long + 10 * self.sheets, j / nv * wide, 0)
         for i in range(nu):
             for j in range(nv):
                 quad = self.bm.faces.new((verts[i][j], verts[i + 1][j], verts[i + 1][j + 1], verts[i][j + 1]))
                 quad.normal_update()
                 if outward and quad.normal.dot(Vector(outward)) < 0:
                     quad.normal_flip()
+                quad[self.of_sheet] = self.sheets
         self.finish([v for row in verts for v in row], m, material, hexa)
 
     def curtain(self, m: Matrix, x0: float, x1: float, z0: float, z1: float, folds: int, hexa: str) -> None:
@@ -905,6 +917,19 @@ def unfold(objects: list) -> None:
     bpy.ops.mesh.select_all(action="SELECT")
     bpy.ops.uv.select_all(action="SELECT")
     bpy.ops.uv.smart_project(angle_limit=math.radians(50), margin_method="ADD", island_margin=0.0012, correct_aspect=False, scale_to_bounds=False)
+    bpy.ops.object.mode_set(mode="OBJECT")
+    for ob in objects:  # cloth in one piece each: a seam in soft light shows
+        me = ob.data
+        sheet, flat, light = me.attributes["sheet"].data, me.attributes["flat"].data, me.uv_layers["light"].data
+        for face in me.polygons:
+            if sheet[face.index].value:
+                for k in face.loop_indices:
+                    light[k].uv = flat[me.loops[k].vertex_index].vector[:2]
+    bpy.ops.object.mode_set(mode="EDIT")
+    bpy.ops.mesh.select_all(action="SELECT")
+    bpy.ops.uv.select_all(action="SELECT")
+    bpy.ops.uv.average_islands_scale()
+    bpy.ops.uv.pack_islands(rotate=True, margin_method="ADD", margin=0.0012)
     bpy.ops.object.mode_set(mode="OBJECT")
 
 
