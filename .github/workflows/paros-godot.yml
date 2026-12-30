@@ -1,0 +1,92 @@
+# paros-godot on a real Windows on Arm machine: build the rules natively, export the game, start it
+# and take pictures (drawn by the processor: the runner has no graphics card), and keep the zip.
+name: paros-godot (Windows on Arm)
+
+on:
+  push:
+    paths: ["experiments/paros-godot/**", ".github/workflows/paros-godot.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: paros-godot-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GODOT: 4.7-stable
+
+jobs:
+  windows-arm64:
+    runs-on: windows-11-arm
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+        working-directory: experiments/paros-godot
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Rust
+        run: |
+          if ! command -v rustup; then
+            curl -sSfLo rustup-init.exe https://static.rust-lang.org/rustup/dist/aarch64-pc-windows-msvc/rustup-init.exe
+            ./rustup-init.exe -y --profile minimal && rm rustup-init.exe
+            echo "$USERPROFILE\\.cargo\\bin" >> "$GITHUB_PATH"
+          fi
+
+      - name: The rules, tested and built
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          cargo test --release -p paros_godot_core
+          scripts/build-ext.sh windows-arm64
+
+      - name: Godot and its export templates
+        uses: actions/cache@v4
+        id: godot
+        with:
+          path: ~/godot
+          key: godot-${{ env.GODOT }}-windows-arm64
+
+      - name: Fetch Godot
+        if: steps.godot.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/godot && cd ~/godot
+          from=https://github.com/godotengine/godot/releases/download/$GODOT
+          curl -sSfLo editor.zip "$from/Godot_v${GODOT}_windows_arm64.exe.zip"
+          curl -sSfLo templates.tpz "$from/Godot_v${GODOT}_export_templates.tpz"
+          unzip -q editor.zip && mv Godot_v${GODOT}_windows_arm64_console.exe godot_console.exe && mv Godot_v${GODOT}_windows_arm64.exe godot.exe
+          unzip -q templates.tpz 'templates/windows_*arm64*' templates/version.txt
+          rm editor.zip templates.tpz
+
+      - name: Play the first day by the rules, then export
+        run: |
+          templates="$APPDATA/Godot/export_templates/${GODOT/-/.}"
+          mkdir -p "$templates" && cp ~/godot/templates/* "$templates/"
+          export PATH="$HOME/godot:$PATH"
+          godot.exe --headless --path godot --import || true
+          godot_console.exe --headless --path godot -s dev/day.gd
+          bash scripts/package.sh windows-arm64
+
+      - name: Start it
+        run: |
+          mkdir -p build/pictures
+          pictures="$(cygpath -m "$PWD/build/pictures")"
+          run() { timeout 600 build/windows-arm64/Paros.console.exe --windowed --resolution 1280x720 "${@:2}" -- --windowed --picture="$pictures/$1.png" --after=12 ${ARGS:-} 2>&1 | tee "build/pictures/$1.log"; }
+          run title || true
+          ARGS="--play" run bed || true
+          ARGS="--play --at=386.5,173.6 --view=135,0.1" run street || true
+          ls -la build/pictures
+          test -f build/pictures/title.png
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pictures
+          path: experiments/paros-godot/build/pictures
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: paros-windows-arm64
+          path: experiments/paros-godot/build/windows-arm64
