@@ -19,5 +19,6 @@ rm -rf "$out" && mkdir -p "$out"
 godot --headless --path godot --export-release "$preset" "../$out/$file"
 [[ -f "$out/$file" ]] || { echo "export failed" >&2; exit 1; }
 cp docs/player-readme.txt "$out/README.txt"
-(cd build && rm -f "paros-$platform.zip" && python3 -c "import shutil; shutil.make_archive('paros-$platform', 'zip', '.', '$platform')")
+python=python3; "$python" -c "" 2>/dev/null || python=python # Windows calls it python
+(cd build && rm -f "paros-$platform.zip" && "$python" -c "import shutil; shutil.make_archive('paros-$platform', 'zip', '.', '$platform')")
 ls -la "$out" "build/paros-$platform.zip"

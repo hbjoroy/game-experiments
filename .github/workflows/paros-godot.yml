@@ -56,8 +56,9 @@ jobs:
           from=https://github.com/godotengine/godot/releases/download/$GODOT
           curl -sSfLo editor.zip "$from/Godot_v${GODOT}_windows_arm64.exe.zip"
           curl -sSfLo templates.tpz "$from/Godot_v${GODOT}_export_templates.tpz"
-          unzip -q editor.zip && mv Godot_v${GODOT}_windows_arm64_console.exe godot_console.exe && mv Godot_v${GODOT}_windows_arm64.exe godot.exe
-          unzip -q templates.tpz 'templates/windows_*arm64*' templates/version.txt
+          unpack() { /c/Windows/System32/tar.exe -xf "$@"; } # Git's bash has no unzip; Windows' own tar reads zip files
+          unpack editor.zip && mv Godot_v${GODOT}_windows_arm64_console.exe godot_console.exe && mv Godot_v${GODOT}_windows_arm64.exe godot.exe
+          unpack templates.tpz 'templates/windows_*arm64*' templates/version.txt
           rm editor.zip templates.tpz
 
       - name: Play the first day by the rules, then export
