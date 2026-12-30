@@ -6,6 +6,10 @@
 
 **Status:** prototype (first version) · **Targets:** Windows on Arm (native); Linux for development
 
+**Tested so far:** the rules (unit tests), the whole first day played by a script, and pictures of every place drawn by the Linux
+build on a processor. Not yet: a real graphics chip, so the frame rate on a Windows on Arm laptop is unknown. The triangle counts
+(below) are kept with such a laptop in mind.
+
 ## Goal
 
 [paros](../paros/) plays the whole town in a browser. This one asks: **how real can the 120 m round the home look
@@ -33,6 +37,10 @@ godot --path godot                          # play; or open godot/ in the editor
 ```bash
 scripts/build-ext.sh windows-arm64          # cross-compile from Linux (pip install ziglang cargo-zigbuild)
 scripts/package.sh windows-arm64            # build/paros-windows-arm64.zip (needs Godot's export templates)
+```
+
+```bash
+godot --headless --path godot -s dev/day.gd # plays the whole first day without a picture; fails if it cannot be finished
 ```
 
 Arguments after `--`: `--play` skips the title, `--at=x,y[,below]` starts there (metres east and north on the game's grid,

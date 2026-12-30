@@ -284,7 +284,7 @@ def main():
     c.max_bounces, c.diffuse_bounces, c.transparent_max_bounces = 6, 5, 8
     c.sample_clamp_indirect = 20
     bake = scene.render.bake
-    bake.use_pass_color, bake.margin, bake.margin_type, bake.use_clear = False, 4, "EXTEND", True
+    bake.use_pass_color, bake.margin, bake.margin_type, bake.use_clear = False, 0, "EXTEND", True
     chosen = [o for o in scene.objects if o.name.startswith("home_")] if part == "home" else [surface]
     for o in scene.objects:
         o.select_set(o in chosen)
@@ -314,13 +314,15 @@ def develop(name):
     scales, rooms_air = {}, np.zeros(3)
     for raw in sorted(CACHE.glob(f"bake_{name}_*_*.npy")):
         what, kind = raw.stem.split("_")[-2:]
-        a = denoise(np.load(raw).astype(np.float32))
+        a = np.load(raw).astype(np.float32)
+        weight = trust(a)
+        a = filled(denoise(a, weight), weight)  # the gaps once more, from clean light
         scale = float(np.percentile(a.max(2), 99.9)) * 1.05
         scales[f"{what}_{kind}"] = round(scale, 4)
         write(GODOT / "textures" / f"{what}_{name}_{kind}.webp", np.sqrt(np.clip(a / scale, 0, 1)), "WEBP", quality=94, color_depth="8")
         if what == "home":  # for people in there: what an average wall gets
-            rooms_air += a[np.load(raw).max(2) > 0].mean(0)
-        print(f"{what} {kind}: scale {scale:.3f}, mean {a[a.max(2) > 0].mean(0)}", flush=True)
+            rooms_air += a[weight[..., 0] > 0].mean(0)
+        print(f"{what} {kind}: scale {scale:.3f}, mean {a[weight[..., 0] > 0].mean(0)}", flush=True)
     data = GODOT / "data" / f"light_{name}.json"
     data.write_text(json.dumps(json.loads(data.read_text()) | {"scales": scales, "home_air": [round(float(v), 4) for v in rooms_air]}, indent=1))
 
@@ -336,23 +338,32 @@ def rooms(path, target):
             o.visible_diffuse = o.visible_glossy = o.visible_transmission = o.visible_shadow = False
 
 
-def filled(a):
-    """The baked texels with the gaps between the charts filled in from their surroundings, coarser and
-    coarser, so that a filter does not mix black into the edges."""
-    known = (a.max(2) > 1e-6).astype(np.float32)[..., None]
+def filled(a, weight):
+    """The texels with weight, and the gaps between the charts (and in the windows, where shutters and frames
+    take the light of the wall they are in) filled in from their surroundings, coarser and coarser."""
     if a.shape[0] <= 4:
-        return np.where(known > 0, a, a.sum((0, 1)) / max(known.sum(), 1))
+        return np.where(weight > 0, a, (a * weight).sum((0, 1)) / max(weight.sum(), 1e-6))
     h, w, _ = a.shape
     quarter = lambda x: x.reshape(h // 2, 2, w // 2, 2, -1).sum((1, 3))
-    weight = quarter(known)
-    rough = filled(np.where(weight > 0, quarter(a * known) / np.maximum(weight, 1e-6), 0).astype(np.float32)).repeat(2, 0).repeat(2, 1)
+    under = quarter(weight)
+    rough = filled((quarter(a * weight) / np.maximum(under, 1e-6)).astype(np.float32), under / 4).repeat(2, 0).repeat(2, 1)
     for axis in (0, 1):  # softly: the filter would keep the squares as if they were drawn
         for by in (1, 2):
             rough = (np.roll(rough, by, axis) + 2 * rough + np.roll(rough, -by, axis)) / 4
-    return np.where(known > 0, a, rough)
+    return np.where(weight > 0, a, rough)
 
 
-def denoise(a):
+def trust(a):
+    """1 inside a chart, little at its edge, where a texel is half behind something, 0 where nothing was baked."""
+    known = a.max(2) > 1e-6
+    inside = known.copy()
+    for axis in (0, 1):
+        for by in (1, -1):
+            inside &= np.roll(known, by, axis)
+    return (known * 0.04 + inside * 0.96).astype(np.float32)[..., None]
+
+
+def denoise(a, weight):
     """Intel's Open Image Denoise, the copy that comes with Blender (which lacks the
     filter for light maps; the one for pictures does well too)."""
     folder = Path(bpy.app.binary_path).resolve().parent / "lib"
@@ -361,11 +372,12 @@ def denoise(a):
     lib.oidnGetDeviceError.restype = ctypes.c_int
     device = ctypes.c_void_p(lib.oidnNewDevice(1))
     lib.oidnCommitDevice(device)
-    source = np.ascontiguousarray(filled(a), np.float32)
+    source = np.ascontiguousarray(filled(a, weight), np.float32)
     result = np.empty_like(source)
     h, w, _ = source.shape
     f = ctypes.c_void_p(lib.oidnNewFilter(device, b"RT"))
     lib.oidnSetFilterBool(f, b"hdr", True)
+    lib.oidnSetFilterInt(f, b"maxMemoryMB", 1500)
     for name, image in ((b"color", source), (b"output", result)):
         lib.oidnSetSharedFilterImage(f, name, image.ctypes.data_as(ctypes.c_void_p), 3, *(ctypes.c_size_t(v) for v in (w, h, 0, 0, 0)))
     lib.oidnCommitFilter(f)

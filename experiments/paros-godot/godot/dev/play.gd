@@ -3,6 +3,8 @@ extends SceneTree
 ##
 ##   xvfb-run -a godot --path godot --rendering-driver vulkan --windowed --resolution 1280x720 \
 ##     --fixed-fps 30 -s dev/play.gd -- <folder> [name ...] [windowed]
+##
+## Settings from outside: QUALITY=Low|Medium|High, SIZE=<width of the picture>.
 
 # place (x, y, and the height to land under), camera (degrees, radians down), what is held, for how many frames
 const SCENES := {
@@ -41,6 +43,8 @@ func _run() -> void:
 		await process_frame
 	Options.quality = OS.get_environment("QUALITY") if OS.has_environment("QUALITY") else "Medium"
 	Options.apply(root, main.light)
+	if OS.has_environment("SIZE"):
+		root.size = Vector2i(OS.get_environment("SIZE").to_int(), roundi(OS.get_environment("SIZE").to_int() * 0.5625))
 	print("loaded in %d ms" % Time.get_ticks_msec())
 	for n: String in names:
 		var s: Array = SCENES[n]

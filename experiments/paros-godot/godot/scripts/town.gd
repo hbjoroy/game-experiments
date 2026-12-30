@@ -11,6 +11,8 @@ const REACH := {
 }
 const HOME := Vector3(384.0, 5.0, -180.0)
 const SOLID := 125.0
+## Cars, boats and plants drop to their simpler shapes sooner than walls do: they are the most triangles, each drawn again for every shadow.
+const SIMPLER := 0.5
 const NO_SHADOW := ["grass_tuft_a", "grass_tuft_b", "weeds"]
 
 var placements := {}
@@ -29,6 +31,8 @@ func build() -> void:
 		# Walls without thickness let the sun in at the corners: their backs give shade too.
 		if node.name == "home_inside" or node.name.ends_with("_body") and node.get_aabb().has_point(Vector3(398.0, 7.0, -170.0)):
 			node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_DOUBLE_SIDED
+		if node.name in ["ground_ground", "ground_beyond", "ground_quay"]:
+			node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	bed_clothes = built.get_node_or_null("home_cover")
 	for model: String in placements["groups"]:
 		var path := "res://models/%s.glb" % model
@@ -77,6 +81,7 @@ func _stand_alone(path: String, model: String, items: Array) -> void:
 			node.mesh = part[0]
 			node.transform = where(item) * (part[1] as Transform3D)
 			node.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+			node.lod_bias = SIMPLER
 			node.set_instance_shader_parameter("paint_colour", Vector3(item[7], item[8], item[9]))
 			node.set_instance_shader_parameter("dust", 0.25 + 0.6 * float(item[10]))
 			if model.begins_with("vehicles/"):
@@ -113,6 +118,7 @@ func _plant(path: String, name_: String, items: Array) -> void:
 			node.multimesh = many
 			node.position = centre
 			node.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+			node.lod_bias = SIMPLER
 			if REACH.has(name_):
 				node.visibility_range_end = REACH[name_]
 				node.visibility_range_end_margin = 4.0

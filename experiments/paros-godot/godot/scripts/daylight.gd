@@ -3,6 +3,8 @@ extends Node3D
 ## The sun, the sky, the air and the camera's film. All light numbers come from the photograph of a
 ## sky the town was baked with (data/light_<time>.json, assets/scripts/blender_light.py).
 
+const HAZE := {"day": Color(0.62, 0.74, 0.90), "evening": Color(0.86, 0.70, 0.58)}
+
 var sun := DirectionalLight3D.new()
 var air := WorldEnvironment.new()
 
@@ -67,7 +69,7 @@ func shine(time: String) -> void:
 	e.glow_hdr_threshold = 1.6
 	e.glow_blend_mode = Environment.GLOW_BLEND_MODE_ADDITIVE
 	e.fog_enabled = true
-	e.fog_light_color = Color(0.62, 0.74, 0.90)
+	e.fog_light_color = HAZE[time]
 	e.fog_light_energy = 0.55
 	e.fog_sun_scatter = 0.12
 	e.fog_density = 0.00016

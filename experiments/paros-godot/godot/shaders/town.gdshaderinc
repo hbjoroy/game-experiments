@@ -10,10 +10,16 @@ global uniform vec4 home_air; // the light in the middle of the home's rooms
 global uniform vec4 home_scale; // of the rooms' two maps
 global uniform sampler2D town_noise : filter_linear_mipmap, repeat_enable;
 
+// Under a canopy a camera sees black; eyes get used to it. Lifts only what is in deep shade.
+vec3 eased(vec3 light) {
+	float amount = max(dot(light, vec3(0.3, 0.6, 0.1)), 0.0005);
+	return light * pow(max(0.12 / amount, 1.0), 0.36);
+}
+
 vec3 baked_light(vec2 uv) {
 	vec3 a = textureLod(light_sky, uv, 0.0).rgb;
 	vec3 b = textureLod(light_sun, uv, 0.0).rgb;
-	return a * a * light_scale.x + b * b * light_scale.y;
+	return eased(a * a * light_scale.x + b * b * light_scale.y);
 }
 
 // Rooms are a hundred times darker than the street, and their corners ten times darker than the window
@@ -70,5 +76,5 @@ vec3 open_air_light(vec3 world, vec3 n) {
 	// What the sunlit ground sends back up: most where much of the sky is open.
 	float open = clamp(dot(sky, vec3(0.3, 0.6, 0.1)) * 3.4, 0.0, 1.0);
 	vec3 ground = light_scale.z * vec3(0.17, 0.145, 0.11) * open * open;
-	return sky * mix(0.28, 1.0, up) + sun * mix(1.1, 0.7, up) + ground * (1.0 - up) * (1.0 - 0.5 * up);
+	return eased(sky * mix(0.28, 1.0, up) + sun * mix(1.1, 0.7, up) + ground * (1.0 - up) * (1.0 - 0.5 * up));
 }

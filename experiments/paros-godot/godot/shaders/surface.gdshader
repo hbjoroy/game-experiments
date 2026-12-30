@@ -6,6 +6,7 @@ render_mode specular_schlick_ggx, cull_disabled;
 uniform sampler2D col : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D nor : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D orm : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform float painted = 1.0; // 0: COLOR is not a colour here but the plaster's numbers (stucco.gdshader)
 uniform float tile = 0.5; // repeats per metre
 uniform float relief = 1.0;
 uniform float rough = 1.0; // multiplies the scan's
@@ -23,7 +24,7 @@ void fragment() {
 	vec2 slope = slope_of(texture(nor, uv).xyz) * relief;
 	vec4 cloud = texture(town_noise, UV * 0.13);
 	vec4 fine = texture(town_noise, UV * 0.61);
-	c = mix(c, vec3(dot(c, vec3(0.3, 0.6, 0.1))), grey) * tint * COLOR.rgb;
+	c = mix(c, vec3(dot(c, vec3(0.3, 0.6, 0.1))), grey) * tint * mix(vec3(1.0), COLOR.rgb, painted);
 	c *= 1.0 - dirt * (0.55 * smoothstep(0.45, 0.95, cloud.r) + 0.35 * smoothstep(0.5, 1.0, fine.g));
 	float r = clamp(o.g * rough, 0.05, 1.0);
 	float y = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).y;

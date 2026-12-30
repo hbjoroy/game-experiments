@@ -356,7 +356,9 @@ func _change(mode: String, speed: float) -> void:
 		_fall_speed = _velocity_y
 	if mode == "Ground" and before != "Airborne":
 		_pace = speed
-	if before == "":
+	if before == "" or mode == "Lying": # the day starts in bed: nobody is seen lying down
+		_ease_time = _ease_length
+		_left_pelvis = Vector3.ZERO
 		return
 	_ease_length = EASE.get(mode, 0.3)
 	if before == "GettingUp" or before == "Mantling":

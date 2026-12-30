@@ -207,7 +207,8 @@ class Sketch:
             deep = 0.045 * (0.55 + 0.45 * (1 - t))
             return (x0 + (x1 - x0) * s, deep * math.sin(2 * math.pi * folds * s), z0 + (z1 - z0) * t)
 
-        self.sheet(m, n, 5, f, hexa)
+        for side in (-1, 1):  # seen from the room and from the window
+            self.sheet(m, n, 5, f, hexa, outward=(0, side, 0))
 
 
 def steps(a: float, b: float, extra: list) -> list:
@@ -457,6 +458,12 @@ def stairwell(sk: Sketch, src: dict) -> None:
     x0, x1, y0, y1, yb = 5.75, 7.9, 5.0, 6.2, 8.97
     # the hall inside the street door; its end wall is open to the first flight
     shell(sk, [5.6, 1.65, 6.95, y1], (-2.74, -0.25), ops, {"N": [((0.15, 1.15), (-9, 9))]}, "Marble")
+    # the porch before it, open to the street, and the steps up to the door
+    shell(sk, [5.6, 0.0, 6.95, 1.5], (-3.35, -0.55), [], sides="WE")
+    porch = sk.place(6.275, 0, 0, (0, 1))
+    for y, top in ((-0.01, -3.232), (0.15, -3.08), (0.575, -2.91), (1.0, -2.74)):
+        sk.box(porch, (-0.675, y + 0.012, -3.35), (0.675, 1.56, top - 0.03), "#d8d4c8", "Wall")
+        sk.box(porch, (-0.675, y, top - 0.03), (0.675, 1.56, top), FLOORS["Marble"][1], "Satin", 0.004, 1)
     # the front of the door's wall, seen from the entrance
     sk.panel((5.45, 1.5), (7.03, 1.5), -3.25, -0.5, (0, -1), holes_on(ops, (5.45, 1.5), (7.03, 1.5)))
     # the shaft: four storeys of wall, open to the hall and the landings

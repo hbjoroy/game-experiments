@@ -19,17 +19,6 @@ PALETTE = ["f1efe8", "ece5d6", "dcdad2", "e8dab9", "dcc39c", "cd9b62", "d8a892",
 GROUND = [("asphalt", 0.5), ("concrete", 0.4), ("quay", 0.36), ("crazy", 0.5), ("tiles", 0.7), ("dirt", 0.4), ("gravel", 0.5), ("dry_grass", 0.4), ("concrete_old", 0.35)]
 
 
-PANE = """[gd_resource type="StandardMaterial3D" format=3]
-
-[resource]
-transparency = 1
-cull_mode = 2
-albedo_color = Color(0.86, 0.93, 0.95, 0.10)
-metallic_specular = 0.6
-roughness = 0.04
-"""
-
-
 def colour(hexa: str):
     return tuple(round(int(hexa[i : i + 2], 16) / 255, 4) for i in (0, 2, 4))
 
@@ -98,7 +87,7 @@ def main():
     material("TownKerb", "surface", tile=0.5, relief=0.8, dirt=0.35, tint=srgb(towards("concrete", colours.PLAIN["TownKerb"])), **scan("concrete"))
     material("TownLine", "line", col="concrete_col.webp", orm="asphalt_orm.webp")
     material("TownQuayWall", "surface", tile=0.35, relief=1.2, dirt=0.4, waterline=0.05, tint=srgb(towards("concrete_old", colours.PLAIN["TownQuayWall"])), **scan("concrete_old"))
-    material("TownStone", "surface", tile=0.5, relief=1.3, dirt=0.2, tint=srgb(towards("stone_wall", colours.PLAIN["TownStone"])), **scan("stone_wall"))
+    material("TownStone", "surface", painted=0.0, tile=0.5, relief=1.3, dirt=0.2, tint=srgb(towards("stone_wall", colours.PLAIN["TownStone"])), **scan("stone_wall"))
     material("TownSoil", "surface", tile=0.6, tint=srgb(towards("dirt", colours.PLAIN["TownSoil"])), **scan("dirt"))
     material("TownRock", "rock", tile=0.42, relief=1.1, tint=srgb(towards("rock", colours.PLAIN["TownRock"])), **scan("rock"))
     material("TownSign", "sign", sheet="signs.png")
@@ -113,7 +102,7 @@ def main():
     room("FloorTile", "tiles", tile=1.0, relief=0.8, rough=0.6, own=0.8)
     room("Cloth", "linen", tile=3.7, relief=0.8, rough=1.0, own=0.8)
     room("Metal", "paint", tile=1.0, relief=0.0, rough=0.3, own=0.0, metal=1.0)
-    (GODOT / "materials/RoomGlass.tres").write_text(PANE)
+    material("RoomGlass", "pane")
 
 
 main()

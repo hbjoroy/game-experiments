@@ -1,0 +1,1262 @@
+[gd_scene format=3]
+
+[ext_resource type="ArrayMesh" path="res://town/far_-1_-1.res" id="1_iagre"]
+[ext_resource type="ArrayMesh" path="res://town/far_-1_-2.res" id="2_l53d2"]
+[ext_resource type="ArrayMesh" path="res://town/far_-1_-3.res" id="3_x0x85"]
+[ext_resource type="ArrayMesh" path="res://town/far_-1_-4.res" id="4_fiuor"]
+[ext_resource type="ArrayMesh" path="res://town/far_-1_-5.res" id="5_xxh7d"]
+[ext_resource type="ArrayMesh" path="res://town/far_-1_-6.res" id="6_1kwlg"]
+[ext_resource type="ArrayMesh" path="res://town/far_-1_0.res" id="7_fypjr"]
+[ext_resource type="ArrayMesh" path="res://town/far_-2_-1.res" id="8_7gcrf"]
+[ext_resource type="ArrayMesh" path="res://town/far_-2_-2.res" id="9_csuoo"]
+[ext_resource type="ArrayMesh" path="res://town/far_-2_-3.res" id="10_biqgi"]
+[ext_resource type="ArrayMesh" path="res://town/far_-2_-4.res" id="11_8yjb2"]
+[ext_resource type="ArrayMesh" path="res://town/far_-2_-5.res" id="12_j8548"]
+[ext_resource type="ArrayMesh" path="res://town/far_-2_-6.res" id="13_ym5xh"]
+[ext_resource type="ArrayMesh" path="res://town/far_-2_0.res" id="14_alaqb"]
+[ext_resource type="ArrayMesh" path="res://town/far_-3_-1.res" id="15_4k0kl"]
+[ext_resource type="ArrayMesh" path="res://town/far_-3_-2.res" id="16_n44x7"]
+[ext_resource type="ArrayMesh" path="res://town/far_-3_-3.res" id="17_nocv7"]
+[ext_resource type="ArrayMesh" path="res://town/far_-3_-4.res" id="18_20s6b"]
+[ext_resource type="ArrayMesh" path="res://town/far_-3_-5.res" id="19_un2m5"]
+[ext_resource type="ArrayMesh" path="res://town/far_-3_-6.res" id="20_2oguo"]
+[ext_resource type="ArrayMesh" path="res://town/far_-4_-3.res" id="21_ydu3y"]
+[ext_resource type="ArrayMesh" path="res://town/far_-4_-4.res" id="22_3usp5"]
+[ext_resource type="ArrayMesh" path="res://town/far_-4_-5.res" id="23_nxv8i"]
+[ext_resource type="ArrayMesh" path="res://town/far_-4_-6.res" id="24_1oqkx"]
+[ext_resource type="ArrayMesh" path="res://town/far_-4_-7.res" id="25_v5vkl"]
+[ext_resource type="ArrayMesh" path="res://town/far_-5_-4.res" id="26_dcy1j"]
+[ext_resource type="ArrayMesh" path="res://town/far_-5_-5.res" id="27_560c0"]
+[ext_resource type="ArrayMesh" path="res://town/far_-5_-6.res" id="28_osrfi"]
+[ext_resource type="ArrayMesh" path="res://town/far_-6_-5.res" id="29_05g10"]
+[ext_resource type="ArrayMesh" path="res://town/far_-6_-6.res" id="30_iqnpe"]
+[ext_resource type="ArrayMesh" path="res://town/far_-6_-7.res" id="31_t08hb"]
+[ext_resource type="ArrayMesh" path="res://town/far_-7_-7.res" id="32_2eojd"]
+[ext_resource type="ArrayMesh" path="res://town/far_-8_-6.res" id="33_2v4xb"]
+[ext_resource type="ArrayMesh" path="res://town/far_0_-1.res" id="34_s7y8j"]
+[ext_resource type="ArrayMesh" path="res://town/far_0_-2.res" id="35_504rx"]
+[ext_resource type="ArrayMesh" path="res://town/far_0_-3.res" id="36_sktw0"]
+[ext_resource type="ArrayMesh" path="res://town/far_0_-4.res" id="37_33lg5"]
+[ext_resource type="ArrayMesh" path="res://town/far_0_-5.res" id="38_55htp"]
+[ext_resource type="ArrayMesh" path="res://town/far_0_-6.res" id="39_bxgrg"]
+[ext_resource type="ArrayMesh" path="res://town/far_0_0.res" id="40_koe5f"]
+[ext_resource type="ArrayMesh" path="res://town/far_1_-1.res" id="41_h3wt7"]
+[ext_resource type="ArrayMesh" path="res://town/far_1_-2.res" id="42_blqht"]
+[ext_resource type="ArrayMesh" path="res://town/far_1_-3.res" id="43_iyv05"]
+[ext_resource type="ArrayMesh" path="res://town/far_1_-4.res" id="44_4y1oj"]
+[ext_resource type="ArrayMesh" path="res://town/far_1_-5.res" id="45_0iwnb"]
+[ext_resource type="ArrayMesh" path="res://town/far_1_0.res" id="46_8vgeq"]
+[ext_resource type="ArrayMesh" path="res://town/far_2_-1.res" id="47_30u7o"]
+[ext_resource type="ArrayMesh" path="res://town/far_2_-2.res" id="48_dcqna"]
+[ext_resource type="ArrayMesh" path="res://town/far_2_-3.res" id="49_hwr2u"]
+[ext_resource type="ArrayMesh" path="res://town/far_2_-4.res" id="50_cnc4n"]
+[ext_resource type="ArrayMesh" path="res://town/far_2_-5.res" id="51_mq4yq"]
+[ext_resource type="ArrayMesh" path="res://town/far_2_-6.res" id="52_rpb6d"]
+[ext_resource type="ArrayMesh" path="res://town/far_3_-1.res" id="53_3t0m4"]
+[ext_resource type="ArrayMesh" path="res://town/far_3_-2.res" id="54_udq3l"]
+[ext_resource type="ArrayMesh" path="res://town/far_3_-3.res" id="55_qcngd"]
+[ext_resource type="ArrayMesh" path="res://town/far_3_-4.res" id="56_7r5mb"]
+[ext_resource type="ArrayMesh" path="res://town/far_3_-5.res" id="57_byclt"]
+[ext_resource type="ArrayMesh" path="res://town/far_3_-6.res" id="58_ljkhe"]
+[ext_resource type="ArrayMesh" path="res://town/far_3_2.res" id="59_78xb8"]
+[ext_resource type="ArrayMesh" path="res://town/far_3_3.res" id="60_b0mh1"]
+[ext_resource type="ArrayMesh" path="res://town/far_4_-1.res" id="61_uuq3r"]
+[ext_resource type="ArrayMesh" path="res://town/far_4_-2.res" id="62_k2iqr"]
+[ext_resource type="ArrayMesh" path="res://town/far_4_-3.res" id="63_1bkng"]
+[ext_resource type="ArrayMesh" path="res://town/far_4_-4.res" id="64_shj6t"]
+[ext_resource type="ArrayMesh" path="res://town/far_4_-5.res" id="65_84muu"]
+[ext_resource type="ArrayMesh" path="res://town/far_4_-6.res" id="66_kyq88"]
+[ext_resource type="ArrayMesh" path="res://town/far_4_2.res" id="67_lq56a"]
+[ext_resource type="ArrayMesh" path="res://town/far_4_3.res" id="68_dpwqh"]
+[ext_resource type="ArrayMesh" path="res://town/ground_beyond.res" id="69_qevcm"]
+[ext_resource type="ArrayMesh" path="res://town/ground_ground.res" id="70_vghj5"]
+[ext_resource type="ArrayMesh" path="res://town/ground_quay.res" id="71_2mm1a"]
+[ext_resource type="ArrayMesh" path="res://town/ground_rocks.res" id="72_tjjyi"]
+[ext_resource type="ArrayMesh" path="res://town/home_cover.res" id="73_oodxd"]
+[ext_resource type="ArrayMesh" path="res://town/home_inside.res" id="74_tlpes"]
+[ext_resource type="ArrayMesh" path="res://town/near_-1_-1_body.res" id="75_dk20y"]
+[ext_resource type="ArrayMesh" path="res://town/near_-1_-1_detail.res" id="76_feqjn"]
+[ext_resource type="ArrayMesh" path="res://town/near_-1_-1_mid.res" id="77_ehwvs"]
+[ext_resource type="ArrayMesh" path="res://town/near_-1_-2_body.res" id="78_gmkyv"]
+[ext_resource type="ArrayMesh" path="res://town/near_-1_-2_detail.res" id="79_vqo5u"]
+[ext_resource type="ArrayMesh" path="res://town/near_-1_-2_mid.res" id="80_0h16e"]
+[ext_resource type="ArrayMesh" path="res://town/near_-1_-3_body.res" id="81_nwrr5"]
+[ext_resource type="ArrayMesh" path="res://town/near_-1_-3_detail.res" id="82_mn4j6"]
+[ext_resource type="ArrayMesh" path="res://town/near_-1_-3_mid.res" id="83_0mtwx"]
+[ext_resource type="ArrayMesh" path="res://town/near_-1_-4_body.res" id="84_c045i"]
+[ext_resource type="ArrayMesh" path="res://town/near_-1_-4_mid.res" id="85_svjo4"]
+[ext_resource type="ArrayMesh" path="res://town/near_-1_0_body.res" id="86_pxkyd"]
+[ext_resource type="ArrayMesh" path="res://town/near_-1_0_detail.res" id="87_hlg8v"]
+[ext_resource type="ArrayMesh" path="res://town/near_-1_0_mid.res" id="88_natsf"]
+[ext_resource type="ArrayMesh" path="res://town/near_-1_1_body.res" id="89_bpib2"]
+[ext_resource type="ArrayMesh" path="res://town/near_-1_1_detail.res" id="90_bt574"]
+[ext_resource type="ArrayMesh" path="res://town/near_-1_1_mid.res" id="91_qxqph"]
+[ext_resource type="ArrayMesh" path="res://town/near_-1_2_body.res" id="92_8ebat"]
+[ext_resource type="ArrayMesh" path="res://town/near_-1_2_detail.res" id="93_880s1"]
+[ext_resource type="ArrayMesh" path="res://town/near_-2_-1_body.res" id="94_v47kf"]
+[ext_resource type="ArrayMesh" path="res://town/near_-2_-1_detail.res" id="95_4tyxq"]
+[ext_resource type="ArrayMesh" path="res://town/near_-2_-1_mid.res" id="96_04q82"]
+[ext_resource type="ArrayMesh" path="res://town/near_-2_-2_body.res" id="97_mnmai"]
+[ext_resource type="ArrayMesh" path="res://town/near_-2_-2_detail.res" id="98_1oona"]
+[ext_resource type="ArrayMesh" path="res://town/near_-2_-2_mid.res" id="99_j0yrc"]
+[ext_resource type="ArrayMesh" path="res://town/near_-2_-3_body.res" id="100_6hi6r"]
+[ext_resource type="ArrayMesh" path="res://town/near_-2_-3_detail.res" id="101_8bhxh"]
+[ext_resource type="ArrayMesh" path="res://town/near_-2_-3_mid.res" id="102_12ol8"]
+[ext_resource type="ArrayMesh" path="res://town/near_-2_-4_body.res" id="103_r3073"]
+[ext_resource type="ArrayMesh" path="res://town/near_-2_-4_mid.res" id="104_d3yvw"]
+[ext_resource type="ArrayMesh" path="res://town/near_-2_0_body.res" id="105_s7cay"]
+[ext_resource type="ArrayMesh" path="res://town/near_-2_0_detail.res" id="106_k7u88"]
+[ext_resource type="ArrayMesh" path="res://town/near_-2_0_mid.res" id="107_wj37f"]
+[ext_resource type="ArrayMesh" path="res://town/near_-2_1_body.res" id="108_p40ha"]
+[ext_resource type="ArrayMesh" path="res://town/near_-2_1_detail.res" id="109_od8uy"]
+[ext_resource type="ArrayMesh" path="res://town/near_-3_-1_body.res" id="110_a3dy2"]
+[ext_resource type="ArrayMesh" path="res://town/near_-3_-1_detail.res" id="111_cs64a"]
+[ext_resource type="ArrayMesh" path="res://town/near_-3_-1_mid.res" id="112_xqqtf"]
+[ext_resource type="ArrayMesh" path="res://town/near_-3_-2_body.res" id="113_87brd"]
+[ext_resource type="ArrayMesh" path="res://town/near_-3_-2_detail.res" id="114_jgdch"]
+[ext_resource type="ArrayMesh" path="res://town/near_-3_-2_mid.res" id="115_04jug"]
+[ext_resource type="ArrayMesh" path="res://town/near_-3_-3_body.res" id="116_4ue2b"]
+[ext_resource type="ArrayMesh" path="res://town/near_-3_-3_mid.res" id="117_v6vmj"]
+[ext_resource type="ArrayMesh" path="res://town/near_-3_0_body.res" id="118_rl78w"]
+[ext_resource type="ArrayMesh" path="res://town/near_-3_0_detail.res" id="119_fvtsc"]
+[ext_resource type="ArrayMesh" path="res://town/near_-3_0_mid.res" id="120_f60l8"]
+[ext_resource type="ArrayMesh" path="res://town/near_-3_1_body.res" id="121_8ujb7"]
+[ext_resource type="ArrayMesh" path="res://town/near_-3_1_detail.res" id="122_j0yhl"]
+[ext_resource type="ArrayMesh" path="res://town/near_-4_-1_body.res" id="123_bq4n7"]
+[ext_resource type="ArrayMesh" path="res://town/near_-4_-1_detail.res" id="124_yhbjw"]
+[ext_resource type="ArrayMesh" path="res://town/near_-4_-1_mid.res" id="125_qe5wa"]
+[ext_resource type="ArrayMesh" path="res://town/near_-4_-2_body.res" id="126_8gg16"]
+[ext_resource type="ArrayMesh" path="res://town/near_-4_-2_mid.res" id="127_f3stv"]
+[ext_resource type="ArrayMesh" path="res://town/near_-4_-3_body.res" id="128_u2d4n"]
+[ext_resource type="ArrayMesh" path="res://town/near_0_-1_body.res" id="129_38qp4"]
+[ext_resource type="ArrayMesh" path="res://town/near_0_-1_detail.res" id="130_y0m3w"]
+[ext_resource type="ArrayMesh" path="res://town/near_0_-1_mid.res" id="131_e4je8"]
+[ext_resource type="ArrayMesh" path="res://town/near_0_-2_body.res" id="132_y08wt"]
+[ext_resource type="ArrayMesh" path="res://town/near_0_-2_detail.res" id="133_6hayr"]
+[ext_resource type="ArrayMesh" path="res://town/near_0_-2_mid.res" id="134_cs8wa"]
+[ext_resource type="ArrayMesh" path="res://town/near_0_-3_body.res" id="135_7f6u5"]
+[ext_resource type="ArrayMesh" path="res://town/near_0_-3_detail.res" id="136_ws7bb"]
+[ext_resource type="ArrayMesh" path="res://town/near_0_-3_mid.res" id="137_5k7n8"]
+[ext_resource type="ArrayMesh" path="res://town/near_0_-4_body.res" id="138_1hvan"]
+[ext_resource type="ArrayMesh" path="res://town/near_0_-4_mid.res" id="139_vnuiy"]
+[ext_resource type="ArrayMesh" path="res://town/near_0_0_body.res" id="140_ifnod"]
+[ext_resource type="ArrayMesh" path="res://town/near_0_0_detail.res" id="141_cl11d"]
+[ext_resource type="ArrayMesh" path="res://town/near_0_0_mid.res" id="142_e1cwq"]
+[ext_resource type="ArrayMesh" path="res://town/near_0_1_body.res" id="143_3twwt"]
+[ext_resource type="ArrayMesh" path="res://town/near_0_1_detail.res" id="144_y7q7w"]
+[ext_resource type="ArrayMesh" path="res://town/near_0_1_mid.res" id="145_8mn2s"]
+[ext_resource type="ArrayMesh" path="res://town/near_0_2_body.res" id="146_7c2v3"]
+[ext_resource type="ArrayMesh" path="res://town/near_0_2_detail.res" id="147_78s20"]
+[ext_resource type="ArrayMesh" path="res://town/near_0_2_mid.res" id="148_6wurw"]
+[ext_resource type="ArrayMesh" path="res://town/near_0_3_detail.res" id="149_dii18"]
+[ext_resource type="ArrayMesh" path="res://town/near_1_-1_body.res" id="150_dgmw5"]
+[ext_resource type="ArrayMesh" path="res://town/near_1_-1_detail.res" id="151_3bixc"]
+[ext_resource type="ArrayMesh" path="res://town/near_1_-1_mid.res" id="152_c405n"]
+[ext_resource type="ArrayMesh" path="res://town/near_1_-2_body.res" id="153_kn8oo"]
+[ext_resource type="ArrayMesh" path="res://town/near_1_-2_detail.res" id="154_oa3nd"]
+[ext_resource type="ArrayMesh" path="res://town/near_1_-2_mid.res" id="155_12ay1"]
+[ext_resource type="ArrayMesh" path="res://town/near_1_-3_body.res" id="156_8c5dx"]
+[ext_resource type="ArrayMesh" path="res://town/near_1_-3_detail.res" id="157_ly6xo"]
+[ext_resource type="ArrayMesh" path="res://town/near_1_-3_mid.res" id="158_mwr37"]
+[ext_resource type="ArrayMesh" path="res://town/near_1_-4_body.res" id="159_snhip"]
+[ext_resource type="ArrayMesh" path="res://town/near_1_-4_mid.res" id="160_qipsv"]
+[ext_resource type="ArrayMesh" path="res://town/near_1_0_body.res" id="161_7l5ep"]
+[ext_resource type="ArrayMesh" path="res://town/near_1_0_detail.res" id="162_j8gu2"]
+[ext_resource type="ArrayMesh" path="res://town/near_1_0_mid.res" id="163_cy0o3"]
+[ext_resource type="ArrayMesh" path="res://town/near_1_1_body.res" id="164_6g1uy"]
+[ext_resource type="ArrayMesh" path="res://town/near_1_1_detail.res" id="165_g1iie"]
+[ext_resource type="ArrayMesh" path="res://town/near_1_1_mid.res" id="166_fnh60"]
+[ext_resource type="ArrayMesh" path="res://town/near_1_2_body.res" id="167_2pnx6"]
+[ext_resource type="ArrayMesh" path="res://town/near_1_2_detail.res" id="168_u72mc"]
+[ext_resource type="ArrayMesh" path="res://town/near_1_2_mid.res" id="169_ly7qq"]
+[ext_resource type="ArrayMesh" path="res://town/near_1_3_body.res" id="170_lfj5h"]
+[ext_resource type="ArrayMesh" path="res://town/near_1_3_detail.res" id="171_x1gu0"]
+[ext_resource type="ArrayMesh" path="res://town/near_1_3_mid.res" id="172_8pq6i"]
+[ext_resource type="ArrayMesh" path="res://town/near_2_-1_body.res" id="173_pesnm"]
+[ext_resource type="ArrayMesh" path="res://town/near_2_-1_detail.res" id="174_wmd5d"]
+[ext_resource type="ArrayMesh" path="res://town/near_2_-1_mid.res" id="175_6i3lf"]
+[ext_resource type="ArrayMesh" path="res://town/near_2_-2_body.res" id="176_cuajy"]
+[ext_resource type="ArrayMesh" path="res://town/near_2_-2_detail.res" id="177_c7qfa"]
+[ext_resource type="ArrayMesh" path="res://town/near_2_-2_mid.res" id="178_1knqg"]
+[ext_resource type="ArrayMesh" path="res://town/near_2_-3_body.res" id="179_38esh"]
+[ext_resource type="ArrayMesh" path="res://town/near_2_-3_detail.res" id="180_7vgoy"]
+[ext_resource type="ArrayMesh" path="res://town/near_2_-3_mid.res" id="181_45nup"]
+[ext_resource type="ArrayMesh" path="res://town/near_2_-4_body.res" id="182_unvvk"]
+[ext_resource type="ArrayMesh" path="res://town/near_2_-4_mid.res" id="183_hufwp"]
+[ext_resource type="ArrayMesh" path="res://town/near_2_0_body.res" id="184_5o0wr"]
+[ext_resource type="ArrayMesh" path="res://town/near_2_0_detail.res" id="185_byn82"]
+[ext_resource type="ArrayMesh" path="res://town/near_2_0_mid.res" id="186_so6gx"]
+[ext_resource type="ArrayMesh" path="res://town/near_2_1_body.res" id="187_dmme5"]
+[ext_resource type="ArrayMesh" path="res://town/near_2_1_detail.res" id="188_njrc4"]
+[ext_resource type="ArrayMesh" path="res://town/near_2_1_mid.res" id="189_e81dd"]
+[ext_resource type="ArrayMesh" path="res://town/near_2_2_body.res" id="190_773gl"]
+[ext_resource type="ArrayMesh" path="res://town/near_2_2_detail.res" id="191_iecdf"]
+[ext_resource type="ArrayMesh" path="res://town/near_2_2_mid.res" id="192_kt50i"]
+[ext_resource type="ArrayMesh" path="res://town/near_2_3_body.res" id="193_141e3"]
+[ext_resource type="ArrayMesh" path="res://town/near_2_3_mid.res" id="194_rf34o"]
+[ext_resource type="ArrayMesh" path="res://town/near_2_4_body.res" id="195_6h2ch"]
+[ext_resource type="ArrayMesh" path="res://town/near_2_4_mid.res" id="196_i1e87"]
+[ext_resource type="ArrayMesh" path="res://town/near_3_-1_body.res" id="197_ij0bn"]
+[ext_resource type="ArrayMesh" path="res://town/near_3_-1_detail.res" id="198_01jcx"]
+[ext_resource type="ArrayMesh" path="res://town/near_3_-1_mid.res" id="199_k8357"]
+[ext_resource type="ArrayMesh" path="res://town/near_3_-2_body.res" id="200_hdov7"]
+[ext_resource type="ArrayMesh" path="res://town/near_3_-2_mid.res" id="201_u1wm1"]
+[ext_resource type="ArrayMesh" path="res://town/near_3_-3_body.res" id="202_5pp8v"]
+[ext_resource type="ArrayMesh" path="res://town/near_3_-3_mid.res" id="203_jvjrm"]
+[ext_resource type="ArrayMesh" path="res://town/near_3_0_body.res" id="204_1ibxl"]
+[ext_resource type="ArrayMesh" path="res://town/near_3_0_detail.res" id="205_hqpy2"]
+[ext_resource type="ArrayMesh" path="res://town/near_3_0_mid.res" id="206_2li4c"]
+[ext_resource type="ArrayMesh" path="res://town/near_3_1_body.res" id="207_sj3uw"]
+[ext_resource type="ArrayMesh" path="res://town/near_3_1_detail.res" id="208_g1sdh"]
+[ext_resource type="ArrayMesh" path="res://town/near_3_1_mid.res" id="209_7r34c"]
+[ext_resource type="ArrayMesh" path="res://town/near_3_2_body.res" id="210_l23lr"]
+[ext_resource type="ArrayMesh" path="res://town/near_3_2_mid.res" id="211_ttyvo"]
+[ext_resource type="ArrayMesh" path="res://town/near_3_3_body.res" id="212_5ol47"]
+[ext_resource type="ArrayMesh" path="res://town/near_3_3_mid.res" id="213_iofc2"]
+[ext_resource type="ArrayMesh" path="res://town/near_4_-2_body.res" id="214_xye73"]
+[ext_resource type="ArrayMesh" path="res://town/near_4_-2_mid.res" id="215_lcrr0"]
+[ext_resource type="ArrayMesh" path="res://town/near_4_2_body.res" id="216_4xm2e"]
+
+[node name="Town" type="Node3D" unique_id=1855681066]
+
+[node name="far_-1_-1" type="MeshInstance3D" parent="." unique_id=217640618]
+gi_mode = 0
+mesh = ExtResource("1_iagre")
+
+[node name="far_-1_-2" type="MeshInstance3D" parent="." unique_id=1421918344]
+gi_mode = 0
+mesh = ExtResource("2_l53d2")
+
+[node name="far_-1_-3" type="MeshInstance3D" parent="." unique_id=7754976]
+gi_mode = 0
+mesh = ExtResource("3_x0x85")
+
+[node name="far_-1_-4" type="MeshInstance3D" parent="." unique_id=629974786]
+gi_mode = 0
+mesh = ExtResource("4_fiuor")
+
+[node name="far_-1_-5" type="MeshInstance3D" parent="." unique_id=833083267]
+gi_mode = 0
+mesh = ExtResource("5_xxh7d")
+
+[node name="far_-1_-6" type="MeshInstance3D" parent="." unique_id=615040260]
+gi_mode = 0
+mesh = ExtResource("6_1kwlg")
+
+[node name="far_-1_0" type="MeshInstance3D" parent="." unique_id=1128942284]
+gi_mode = 0
+mesh = ExtResource("7_fypjr")
+
+[node name="far_-2_-1" type="MeshInstance3D" parent="." unique_id=1426991509]
+gi_mode = 0
+mesh = ExtResource("8_7gcrf")
+
+[node name="far_-2_-2" type="MeshInstance3D" parent="." unique_id=1152030618]
+gi_mode = 0
+mesh = ExtResource("9_csuoo")
+
+[node name="far_-2_-3" type="MeshInstance3D" parent="." unique_id=1315934261]
+gi_mode = 0
+mesh = ExtResource("10_biqgi")
+
+[node name="far_-2_-4" type="MeshInstance3D" parent="." unique_id=2106906872]
+gi_mode = 0
+mesh = ExtResource("11_8yjb2")
+
+[node name="far_-2_-5" type="MeshInstance3D" parent="." unique_id=553720946]
+gi_mode = 0
+mesh = ExtResource("12_j8548")
+
+[node name="far_-2_-6" type="MeshInstance3D" parent="." unique_id=1383731821]
+gi_mode = 0
+mesh = ExtResource("13_ym5xh")
+
+[node name="far_-2_0" type="MeshInstance3D" parent="." unique_id=1697659234]
+gi_mode = 0
+mesh = ExtResource("14_alaqb")
+
+[node name="far_-3_-1" type="MeshInstance3D" parent="." unique_id=737770859]
+gi_mode = 0
+mesh = ExtResource("15_4k0kl")
+
+[node name="far_-3_-2" type="MeshInstance3D" parent="." unique_id=1370046403]
+gi_mode = 0
+mesh = ExtResource("16_n44x7")
+
+[node name="far_-3_-3" type="MeshInstance3D" parent="." unique_id=1027568007]
+gi_mode = 0
+mesh = ExtResource("17_nocv7")
+
+[node name="far_-3_-4" type="MeshInstance3D" parent="." unique_id=67993482]
+gi_mode = 0
+mesh = ExtResource("18_20s6b")
+
+[node name="far_-3_-5" type="MeshInstance3D" parent="." unique_id=231398548]
+gi_mode = 0
+mesh = ExtResource("19_un2m5")
+
+[node name="far_-3_-6" type="MeshInstance3D" parent="." unique_id=213950583]
+gi_mode = 0
+mesh = ExtResource("20_2oguo")
+
+[node name="far_-4_-3" type="MeshInstance3D" parent="." unique_id=183984982]
+gi_mode = 0
+mesh = ExtResource("21_ydu3y")
+
+[node name="far_-4_-4" type="MeshInstance3D" parent="." unique_id=1014879663]
+gi_mode = 0
+mesh = ExtResource("22_3usp5")
+
+[node name="far_-4_-5" type="MeshInstance3D" parent="." unique_id=1227918724]
+gi_mode = 0
+mesh = ExtResource("23_nxv8i")
+
+[node name="far_-4_-6" type="MeshInstance3D" parent="." unique_id=1076582255]
+gi_mode = 0
+mesh = ExtResource("24_1oqkx")
+
+[node name="far_-4_-7" type="MeshInstance3D" parent="." unique_id=695150574]
+gi_mode = 0
+mesh = ExtResource("25_v5vkl")
+
+[node name="far_-5_-4" type="MeshInstance3D" parent="." unique_id=843869125]
+gi_mode = 0
+mesh = ExtResource("26_dcy1j")
+
+[node name="far_-5_-5" type="MeshInstance3D" parent="." unique_id=182327550]
+gi_mode = 0
+mesh = ExtResource("27_560c0")
+
+[node name="far_-5_-6" type="MeshInstance3D" parent="." unique_id=1187620808]
+gi_mode = 0
+mesh = ExtResource("28_osrfi")
+
+[node name="far_-6_-5" type="MeshInstance3D" parent="." unique_id=1182514307]
+gi_mode = 0
+mesh = ExtResource("29_05g10")
+
+[node name="far_-6_-6" type="MeshInstance3D" parent="." unique_id=1039929638]
+gi_mode = 0
+mesh = ExtResource("30_iqnpe")
+
+[node name="far_-6_-7" type="MeshInstance3D" parent="." unique_id=1806579193]
+gi_mode = 0
+mesh = ExtResource("31_t08hb")
+
+[node name="far_-7_-7" type="MeshInstance3D" parent="." unique_id=1146534465]
+gi_mode = 0
+mesh = ExtResource("32_2eojd")
+
+[node name="far_-8_-6" type="MeshInstance3D" parent="." unique_id=898706936]
+gi_mode = 0
+mesh = ExtResource("33_2v4xb")
+
+[node name="far_0_-1" type="MeshInstance3D" parent="." unique_id=1260209942]
+gi_mode = 0
+mesh = ExtResource("34_s7y8j")
+
+[node name="far_0_-2" type="MeshInstance3D" parent="." unique_id=13596455]
+gi_mode = 0
+mesh = ExtResource("35_504rx")
+
+[node name="far_0_-3" type="MeshInstance3D" parent="." unique_id=1602456606]
+gi_mode = 0
+mesh = ExtResource("36_sktw0")
+
+[node name="far_0_-4" type="MeshInstance3D" parent="." unique_id=328236205]
+gi_mode = 0
+mesh = ExtResource("37_33lg5")
+
+[node name="far_0_-5" type="MeshInstance3D" parent="." unique_id=1113687497]
+gi_mode = 0
+mesh = ExtResource("38_55htp")
+
+[node name="far_0_-6" type="MeshInstance3D" parent="." unique_id=222698713]
+gi_mode = 0
+mesh = ExtResource("39_bxgrg")
+
+[node name="far_0_0" type="MeshInstance3D" parent="." unique_id=1137363086]
+gi_mode = 0
+mesh = ExtResource("40_koe5f")
+
+[node name="far_1_-1" type="MeshInstance3D" parent="." unique_id=730970184]
+gi_mode = 0
+mesh = ExtResource("41_h3wt7")
+
+[node name="far_1_-2" type="MeshInstance3D" parent="." unique_id=456553233]
+gi_mode = 0
+mesh = ExtResource("42_blqht")
+
+[node name="far_1_-3" type="MeshInstance3D" parent="." unique_id=39109641]
+gi_mode = 0
+mesh = ExtResource("43_iyv05")
+
+[node name="far_1_-4" type="MeshInstance3D" parent="." unique_id=122193113]
+gi_mode = 0
+mesh = ExtResource("44_4y1oj")
+
+[node name="far_1_-5" type="MeshInstance3D" parent="." unique_id=1070403323]
+gi_mode = 0
+mesh = ExtResource("45_0iwnb")
+
+[node name="far_1_0" type="MeshInstance3D" parent="." unique_id=1553956343]
+gi_mode = 0
+mesh = ExtResource("46_8vgeq")
+
+[node name="far_2_-1" type="MeshInstance3D" parent="." unique_id=920753802]
+gi_mode = 0
+mesh = ExtResource("47_30u7o")
+
+[node name="far_2_-2" type="MeshInstance3D" parent="." unique_id=12370651]
+gi_mode = 0
+mesh = ExtResource("48_dcqna")
+
+[node name="far_2_-3" type="MeshInstance3D" parent="." unique_id=1682247390]
+gi_mode = 0
+mesh = ExtResource("49_hwr2u")
+
+[node name="far_2_-4" type="MeshInstance3D" parent="." unique_id=52532280]
+gi_mode = 0
+mesh = ExtResource("50_cnc4n")
+
+[node name="far_2_-5" type="MeshInstance3D" parent="." unique_id=1529663647]
+gi_mode = 0
+mesh = ExtResource("51_mq4yq")
+
+[node name="far_2_-6" type="MeshInstance3D" parent="." unique_id=550505877]
+gi_mode = 0
+mesh = ExtResource("52_rpb6d")
+
+[node name="far_3_-1" type="MeshInstance3D" parent="." unique_id=1509741109]
+gi_mode = 0
+mesh = ExtResource("53_3t0m4")
+
+[node name="far_3_-2" type="MeshInstance3D" parent="." unique_id=895211097]
+gi_mode = 0
+mesh = ExtResource("54_udq3l")
+
+[node name="far_3_-3" type="MeshInstance3D" parent="." unique_id=128673602]
+gi_mode = 0
+mesh = ExtResource("55_qcngd")
+
+[node name="far_3_-4" type="MeshInstance3D" parent="." unique_id=155430609]
+gi_mode = 0
+mesh = ExtResource("56_7r5mb")
+
+[node name="far_3_-5" type="MeshInstance3D" parent="." unique_id=1353194435]
+gi_mode = 0
+mesh = ExtResource("57_byclt")
+
+[node name="far_3_-6" type="MeshInstance3D" parent="." unique_id=268536356]
+gi_mode = 0
+mesh = ExtResource("58_ljkhe")
+
+[node name="far_3_2" type="MeshInstance3D" parent="." unique_id=1905699203]
+gi_mode = 0
+mesh = ExtResource("59_78xb8")
+
+[node name="far_3_3" type="MeshInstance3D" parent="." unique_id=385193886]
+gi_mode = 0
+mesh = ExtResource("60_b0mh1")
+
+[node name="far_4_-1" type="MeshInstance3D" parent="." unique_id=1028950296]
+gi_mode = 0
+mesh = ExtResource("61_uuq3r")
+
+[node name="far_4_-2" type="MeshInstance3D" parent="." unique_id=595973406]
+gi_mode = 0
+mesh = ExtResource("62_k2iqr")
+
+[node name="far_4_-3" type="MeshInstance3D" parent="." unique_id=1274773869]
+gi_mode = 0
+mesh = ExtResource("63_1bkng")
+
+[node name="far_4_-4" type="MeshInstance3D" parent="." unique_id=740275405]
+gi_mode = 0
+mesh = ExtResource("64_shj6t")
+
+[node name="far_4_-5" type="MeshInstance3D" parent="." unique_id=2040760845]
+gi_mode = 0
+mesh = ExtResource("65_84muu")
+
+[node name="far_4_-6" type="MeshInstance3D" parent="." unique_id=724973662]
+gi_mode = 0
+mesh = ExtResource("66_kyq88")
+
+[node name="far_4_2" type="MeshInstance3D" parent="." unique_id=1678640346]
+gi_mode = 0
+mesh = ExtResource("67_lq56a")
+
+[node name="far_4_3" type="MeshInstance3D" parent="." unique_id=1171545428]
+gi_mode = 0
+mesh = ExtResource("68_dpwqh")
+
+[node name="ground_beyond" type="MeshInstance3D" parent="." unique_id=702729550]
+gi_mode = 0
+mesh = ExtResource("69_qevcm")
+
+[node name="ground_ground" type="MeshInstance3D" parent="." unique_id=659940524]
+gi_mode = 0
+mesh = ExtResource("70_vghj5")
+
+[node name="ground_quay" type="MeshInstance3D" parent="." unique_id=1379260097]
+gi_mode = 0
+mesh = ExtResource("71_2mm1a")
+
+[node name="ground_rocks" type="MeshInstance3D" parent="." unique_id=1462442462]
+gi_mode = 0
+mesh = ExtResource("72_tjjyi")
+
+[node name="home_cover" type="MeshInstance3D" parent="." unique_id=795997076]
+gi_mode = 0
+visibility_range_end = 75.0
+mesh = ExtResource("73_oodxd")
+
+[node name="home_inside" type="MeshInstance3D" parent="." unique_id=906432468]
+gi_mode = 0
+visibility_range_end = 75.0
+mesh = ExtResource("74_tlpes")
+
+[node name="near_-1_-1_body" type="MeshInstance3D" parent="." unique_id=1180717985]
+gi_mode = 0
+mesh = ExtResource("75_dk20y")
+
+[node name="near_-1_-1_detail" type="MeshInstance3D" parent="." unique_id=540174825]
+gi_mode = 0
+visibility_range_end = 88.0
+visibility_range_end_margin = 3.0
+mesh = ExtResource("76_feqjn")
+
+[node name="near_-1_-1_mid" type="MeshInstance3D" parent="." unique_id=157244723]
+gi_mode = 0
+visibility_range_begin = 88.0
+visibility_range_begin_margin = 3.0
+mesh = ExtResource("77_ehwvs")
+
+[node name="near_-1_-2_body" type="MeshInstance3D" parent="." unique_id=917294669]
+gi_mode = 0
+mesh = ExtResource("78_gmkyv")
+
+[node name="near_-1_-2_detail" type="MeshInstance3D" parent="." unique_id=1787424148]
+gi_mode = 0
+visibility_range_end = 88.0
+visibility_range_end_margin = 3.0
+mesh = ExtResource("79_vqo5u")
+
+[node name="near_-1_-2_mid" type="MeshInstance3D" parent="." unique_id=2061205706]
+gi_mode = 0
+visibility_range_begin = 88.0
+visibility_range_begin_margin = 3.0
+mesh = ExtResource("80_0h16e")
+
+[node name="near_-1_-3_body" type="MeshInstance3D" parent="." unique_id=1612913951]
+gi_mode = 0
+mesh = ExtResource("81_nwrr5")
+
+[node name="near_-1_-3_detail" type="MeshInstance3D" parent="." unique_id=818486740]
+gi_mode = 0
+visibility_range_end = 88.0
+visibility_range_end_margin = 3.0
+mesh = ExtResource("82_mn4j6")
+
+[node name="near_-1_-3_mid" type="MeshInstance3D" parent="." unique_id=591433066]
+gi_mode = 0
+visibility_range_begin = 88.0
+visibility_range_begin_margin = 3.0
+mesh = ExtResource("83_0mtwx")
+
+[node name="near_-1_-4_body" type="MeshInstance3D" parent="." unique_id=469088319]
+gi_mode = 0
+mesh = ExtResource("84_c045i")
+
+[node name="near_-1_-4_mid" type="MeshInstance3D" parent="." unique_id=2129466703]
+gi_mode = 0
+visibility_range_begin = 88.0
+visibility_range_begin_margin = 3.0
+mesh = ExtResource("85_svjo4")
+
+[node name="near_-1_0_body" type="MeshInstance3D" parent="." unique_id=1360684483]
+gi_mode = 0
+mesh = ExtResource("86_pxkyd")
+
+[node name="near_-1_0_detail" type="MeshInstance3D" parent="." unique_id=527032598]
+gi_mode = 0
+visibility_range_end = 88.0
+visibility_range_end_margin = 3.0
+mesh = ExtResource("87_hlg8v")
+
+[node name="near_-1_0_mid" type="MeshInstance3D" parent="." unique_id=45226260]
+gi_mode = 0
+visibility_range_begin = 88.0
+visibility_range_begin_margin = 3.0
+mesh = ExtResource("88_natsf")
+
+[node name="near_-1_1_body" type="MeshInstance3D" parent="." unique_id=1343312432]
+gi_mode = 0
+mesh = ExtResource("89_bpib2")
+
+[node name="near_-1_1_detail" type="MeshInstance3D" parent="." unique_id=2076675557]
+gi_mode = 0
+visibility_range_end = 88.0
+visibility_range_end_margin = 3.0
+mesh = ExtResource("90_bt574")
+
+[node name="near_-1_1_mid" type="MeshInstance3D" parent="." unique_id=155558368]
+gi_mode = 0
+visibility_range_begin = 88.0
+visibility_range_begin_margin = 3.0
+mesh = ExtResource("91_qxqph")
+
+[node name="near_-1_2_body" type="MeshInstance3D" parent="." unique_id=1732967828]
+gi_mode = 0
+mesh = ExtResource("92_8ebat")
+
+[node name="near_-1_2_detail" type="MeshInstance3D" parent="." unique_id=1263919990]
+gi_mode = 0
+visibility_range_end = 88.0
+visibility_range_end_margin = 3.0
+mesh = ExtResource("93_880s1")
+
+[node name="near_-2_-1_body" type="MeshInstance3D" parent="." unique_id=1850382184]
+gi_mode = 0
+mesh = ExtResource("94_v47kf")
+
+[node name="near_-2_-1_detail" type="MeshInstance3D" parent="." unique_id=125814611]
+gi_mode = 0
+visibility_range_end = 88.0
+visibility_range_end_margin = 3.0
+mesh = ExtResource("95_4tyxq")
+
+[node name="near_-2_-1_mid" type="MeshInstance3D" parent="." unique_id=730847981]
+gi_mode = 0
+visibility_range_begin = 88.0
+visibility_range_begin_margin = 3.0
+mesh = ExtResource("96_04q82")
+
+[node name="near_-2_-2_body" type="MeshInstance3D" parent="." unique_id=1714902396]
+gi_mode = 0
+mesh = ExtResource("97_mnmai")
+
+[node name="near_-2_-2_detail" type="MeshInstance3D" parent="." unique_id=675793131]
+gi_mode = 0
+visibility_range_end = 88.0
+visibility_range_end_margin = 3.0
+mesh = ExtResource("98_1oona")
+
+[node name="near_-2_-2_mid" type="MeshInstance3D" parent="." unique_id=301114581]
+gi_mode = 0
+visibility_range_begin = 88.0
+visibility_range_begin_margin = 3.0
+mesh = ExtResource("99_j0yrc")
+
+[node name="near_-2_-3_body" type="MeshInstance3D" parent="." unique_id=1645079693]
+gi_mode = 0
+mesh = ExtResource("100_6hi6r")
+
+[node name="near_-2_-3_detail" type="MeshInstance3D" parent="." unique_id=1407121059]
+gi_mode = 0
+visibility_range_end = 88.0
+visibility_range_end_margin = 3.0
+mesh = ExtResource("101_8bhxh")
+
+[node name="near_-2_-3_mid" type="MeshInstance3D" parent="." unique_id=1759681271]
+gi_mode = 0
+visibility_range_begin = 88.0
+visibility_range_begin_margin = 3.0
+mesh = ExtResource("102_12ol8")
+
+[node name="near_-2_-4_body" type="MeshInstance3D" parent="." unique_id=825548202]
+gi_mode = 0
+mesh = ExtResource("103_r3073")
+
+[node name="near_-2_-4_mid" type="MeshInstance3D" parent="." unique_id=137107807]
+gi_mode = 0
+visibility_range_begin = 88.0
+visibility_range_begin_margin = 3.0
+mesh = ExtResource("104_d3yvw")
+
+[node name="near_-2_0_body" type="MeshInstance3D" parent="." unique_id=201335671]
+gi_mode = 0
+mesh = ExtResource("105_s7cay")
+
+[node name="near_-2_0_detail" type="MeshInstance3D" parent="." unique_id=2028690880]
+gi_mode = 0
+visibility_range_end = 88.0
+visibility_range_end_margin = 3.0
+mesh = ExtResource("106_k7u88")
+
+[node name="near_-2_0_mid" type="MeshInstance3D" parent="." unique_id=1993993743]
+gi_mode = 0
+visibility_range_begin = 88.0
+visibility_range_begin_margin = 3.0
+mesh = ExtResource("107_wj37f")
+
+[node name="near_-2_1_body" type="MeshInstance3D" parent="." unique_id=964004089]
+gi_mode = 0
+mesh = ExtResource("108_p40ha")
+
+[node name="near_-2_1_detail" type="MeshInstance3D" parent="." unique_id=153454746]
+gi_mode = 0
+visibility_range_end = 88.0
+visibility_range_end_margin = 3.0
+mesh = ExtResource("109_od8uy")
+
+[node name="near_-3_-1_body" type="MeshInstance3D" parent="." unique_id=1044335566]
+gi_mode = 0
+mesh = ExtResource("110_a3dy2")
+
+[node name="near_-3_-1_detail" type="MeshInstance3D" parent="." unique_id=894153062]
+gi_mode = 0
+visibility_range_end = 88.0
+visibility_range_end_margin = 3.0
+mesh = ExtResource("111_cs64a")
+
+[node name="near_-3_-1_mid" type="MeshInstance3D" parent="." unique_id=2020842634]
+gi_mode = 0
+visibility_range_begin = 88.0
+visibility_range_begin_margin = 3.0
+mesh = ExtResource("112_xqqtf")
+
+[node name="near_-3_-2_body" type="MeshInstance3D" parent="." unique_id=383973829]
+gi_mode = 0
+mesh = ExtResource("113_87brd")
+
+[node name="near_-3_-2_detail" type="MeshInstance3D" parent="." unique_id=628008482]
+gi_mode = 0
+visibility_range_end = 88.0
+visibility_range_end_margin = 3.0
+mesh = ExtResource("114_jgdch")
+
+[node name="near_-3_-2_mid" type="MeshInstance3D" parent="." unique_id=1911964346]
+gi_mode = 0
+visibility_range_begin = 88.0
+visibility_range_begin_margin = 3.0
+mesh = ExtResource("115_04jug")
+
+[node name="near_-3_-3_body" type="MeshInstance3D" parent="." unique_id=1392923484]
+gi_mode = 0
+mesh = ExtResource("116_4ue2b")
+
+[node name="near_-3_-3_mid" type="MeshInstance3D" parent="." unique_id=1448472408]
+gi_mode = 0
+visibility_range_begin = 88.0
+visibility_range_begin_margin = 3.0
+mesh = ExtResource("117_v6vmj")
+
+[node name="near_-3_0_body" type="MeshInstance3D" parent="." unique_id=1184652959]
+gi_mode = 0
+mesh = ExtResource("118_rl78w")
+
+[node name="near_-3_0_detail" type="MeshInstance3D" parent="." unique_id=329062136]
+gi_mode = 0
+visibility_range_end = 88.0
+visibility_range_end_margin = 3.0
+mesh = ExtResource("119_fvtsc")
+
+[node name="near_-3_0_mid" type="MeshInstance3D" parent="." unique_id=327880305]
+gi_mode = 0
+visibility_range_begin = 88.0
+visibility_range_begin_margin = 3.0
+mesh = ExtResource("120_f60l8")
+
+[node name="near_-3_1_body" type="MeshInstance3D" parent="." unique_id=1869397678]
+gi_mode = 0
+mesh = ExtResource("121_8ujb7")
+
+[node name="near_-3_1_detail" type="MeshInstance3D" parent="." unique_id=1387070015]
+gi_mode = 0
+visibility_range_end = 88.0
+visibility_range_end_margin = 3.0
+mesh = ExtResource("122_j0yhl")
+
+[node name="near_-4_-1_body" type="MeshInstance3D" parent="." unique_id=1106934521]
+gi_mode = 0
+mesh = ExtResource("123_bq4n7")
+
+[node name="near_-4_-1_detail" type="MeshInstance3D" parent="." unique_id=933825340]
+gi_mode = 0
+visibility_range_end = 88.0
+visibility_range_end_margin = 3.0
+mesh = ExtResource("124_yhbjw")
+
+[node name="near_-4_-1_mid" type="MeshInstance3D" parent="." unique_id=201728231]
+gi_mode = 0
+visibility_range_begin = 88.0
+visibility_range_begin_margin = 3.0
+mesh = ExtResource("125_qe5wa")
+
+[node name="near_-4_-2_body" type="MeshInstance3D" parent="." unique_id=793183436]
+gi_mode = 0
+mesh = ExtResource("126_8gg16")
+
+[node name="near_-4_-2_mid" type="MeshInstance3D" parent="." unique_id=1355344463]
+gi_mode = 0
+visibility_range_begin = 88.0
+visibility_range_begin_margin = 3.0
+mesh = ExtResource("127_f3stv")
+
+[node name="near_-4_-3_body" type="MeshInstance3D" parent="." unique_id=609078248]
+gi_mode = 0
+mesh = ExtResource("128_u2d4n")
+
+[node name="near_0_-1_body" type="MeshInstance3D" parent="." unique_id=2069616688]
+gi_mode = 0
+mesh = ExtResource("129_38qp4")
+
+[node name="near_0_-1_detail" type="MeshInstance3D" parent="." unique_id=270407628]
+gi_mode = 0
+visibility_range_end = 88.0
+visibility_range_end_margin = 3.0
+mesh = ExtResource("130_y0m3w")
+
+[node name="near_0_-1_mid" type="MeshInstance3D" parent="." unique_id=1845479046]
+gi_mode = 0
+visibility_range_begin = 88.0
+visibility_range_begin_margin = 3.0
+mesh = ExtResource("131_e4je8")
+
+[node name="near_0_-2_body" type="MeshInstance3D" parent="." unique_id=239480639]
+gi_mode = 0
+mesh = ExtResource("132_y08wt")
+
+[node name="near_0_-2_detail" type="MeshInstance3D" parent="." unique_id=490176281]
+gi_mode = 0
+visibility_range_end = 88.0
+visibility_range_end_margin = 3.0
+mesh = ExtResource("133_6hayr")
+
+[node name="near_0_-2_mid" type="MeshInstance3D" parent="." unique_id=684604348]
+gi_mode = 0
+visibility_range_begin = 88.0
+visibility_range_begin_margin = 3.0
+mesh = ExtResource("134_cs8wa")
+
+[node name="near_0_-3_body" type="MeshInstance3D" parent="." unique_id=1948821592]
+gi_mode = 0
+mesh = ExtResource("135_7f6u5")
+
+[node name="near_0_-3_detail" type="MeshInstance3D" parent="." unique_id=1579850023]
+gi_mode = 0
+visibility_range_end = 88.0
+visibility_range_end_margin = 3.0
+mesh = ExtResource("136_ws7bb")
+
+[node name="near_0_-3_mid" type="MeshInstance3D" parent="." unique_id=1038694150]
+gi_mode = 0
+visibility_range_begin = 88.0
+visibility_range_begin_margin = 3.0
+mesh = ExtResource("137_5k7n8")
+
+[node name="near_0_-4_body" type="MeshInstance3D" parent="." unique_id=2130650057]
+gi_mode = 0
+mesh = ExtResource("138_1hvan")
+
+[node name="near_0_-4_mid" type="MeshInstance3D" parent="." unique_id=308602004]
+gi_mode = 0
+visibility_range_begin = 88.0
+visibility_range_begin_margin = 3.0
+mesh = ExtResource("139_vnuiy")
+
+[node name="near_0_0_body" type="MeshInstance3D" parent="." unique_id=124126367]
+gi_mode = 0
+mesh = ExtResource("140_ifnod")
+
+[node name="near_0_0_detail" type="MeshInstance3D" parent="." unique_id=1148475837]
+gi_mode = 0
+visibility_range_end = 88.0
+visibility_range_end_margin = 3.0
+mesh = ExtResource("141_cl11d")
+
+[node name="near_0_0_mid" type="MeshInstance3D" parent="." unique_id=657927059]
+gi_mode = 0
+visibility_range_begin = 88.0
+visibility_range_begin_margin = 3.0
+mesh = ExtResource("142_e1cwq")
+
+[node name="near_0_1_body" type="MeshInstance3D" parent="." unique_id=882844813]
+gi_mode = 0
+mesh = ExtResource("143_3twwt")
+
+[node name="near_0_1_detail" type="MeshInstance3D" parent="." unique_id=1432291783]
+gi_mode = 0
+visibility_range_end = 88.0
+visibility_range_end_margin = 3.0
+mesh = ExtResource("144_y7q7w")
+
+[node name="near_0_1_mid" type="MeshInstance3D" parent="." unique_id=888368639]
+gi_mode = 0
+visibility_range_begin = 88.0
+visibility_range_begin_margin = 3.0
+mesh = ExtResource("145_8mn2s")
+
+[node name="near_0_2_body" type="MeshInstance3D" parent="." unique_id=1827146483]
+gi_mode = 0
+mesh = ExtResource("146_7c2v3")
+
+[node name="near_0_2_detail" type="MeshInstance3D" parent="." unique_id=2137639004]
+gi_mode = 0
+visibility_range_end = 88.0
+visibility_range_end_margin = 3.0
+mesh = ExtResource("147_78s20")
+
+[node name="near_0_2_mid" type="MeshInstance3D" parent="." unique_id=417977432]
+gi_mode = 0
+visibility_range_begin = 88.0
+visibility_range_begin_margin = 3.0
+mesh = ExtResource("148_6wurw")
+
+[node name="near_0_3_detail" type="MeshInstance3D" parent="." unique_id=1878993995]
+gi_mode = 0
+visibility_range_end = 88.0
+visibility_range_end_margin = 3.0
+mesh = ExtResource("149_dii18")
+
+[node name="near_1_-1_body" type="MeshInstance3D" parent="." unique_id=1665555921]
+gi_mode = 0
+mesh = ExtResource("150_dgmw5")
+
+[node name="near_1_-1_detail" type="MeshInstance3D" parent="." unique_id=845424516]
+gi_mode = 0
+visibility_range_end = 88.0
+visibility_range_end_margin = 3.0
+mesh = ExtResource("151_3bixc")
+
+[node name="near_1_-1_mid" type="MeshInstance3D" parent="." unique_id=1421703382]
+gi_mode = 0
+visibility_range_begin = 88.0
+visibility_range_begin_margin = 3.0
+mesh = ExtResource("152_c405n")
+
+[node name="near_1_-2_body" type="MeshInstance3D" parent="." unique_id=1557185051]
+gi_mode = 0
+mesh = ExtResource("153_kn8oo")
+
+[node name="near_1_-2_detail" type="MeshInstance3D" parent="." unique_id=1703172072]
+gi_mode = 0
+visibility_range_end = 88.0
+visibility_range_end_margin = 3.0
+mesh = ExtResource("154_oa3nd")
+
+[node name="near_1_-2_mid" type="MeshInstance3D" parent="." unique_id=99899141]
+gi_mode = 0
+visibility_range_begin = 88.0
+visibility_range_begin_margin = 3.0
+mesh = ExtResource("155_12ay1")
+
+[node name="near_1_-3_body" type="MeshInstance3D" parent="." unique_id=1810015382]
+gi_mode = 0
+mesh = ExtResource("156_8c5dx")
+
+[node name="near_1_-3_detail" type="MeshInstance3D" parent="." unique_id=1646800976]
+gi_mode = 0
+visibility_range_end = 88.0
+visibility_range_end_margin = 3.0
+mesh = ExtResource("157_ly6xo")
+
+[node name="near_1_-3_mid" type="MeshInstance3D" parent="." unique_id=97172290]
+gi_mode = 0
+visibility_range_begin = 88.0
+visibility_range_begin_margin = 3.0
+mesh = ExtResource("158_mwr37")
+
+[node name="near_1_-4_body" type="MeshInstance3D" parent="." unique_id=400218348]
+gi_mode = 0
+mesh = ExtResource("159_snhip")
+
+[node name="near_1_-4_mid" type="MeshInstance3D" parent="." unique_id=49945422]
+gi_mode = 0
+visibility_range_begin = 88.0
+visibility_range_begin_margin = 3.0
+mesh = ExtResource("160_qipsv")
+
+[node name="near_1_0_body" type="MeshInstance3D" parent="." unique_id=1101476093]
+gi_mode = 0
+mesh = ExtResource("161_7l5ep")
+
+[node name="near_1_0_detail" type="MeshInstance3D" parent="." unique_id=498318903]
+gi_mode = 0
+visibility_range_end = 88.0
+visibility_range_end_margin = 3.0
+mesh = ExtResource("162_j8gu2")
+
+[node name="near_1_0_mid" type="MeshInstance3D" parent="." unique_id=1034297772]
+gi_mode = 0
+visibility_range_begin = 88.0
+visibility_range_begin_margin = 3.0
+mesh = ExtResource("163_cy0o3")
+
+[node name="near_1_1_body" type="MeshInstance3D" parent="." unique_id=2057530069]
+gi_mode = 0
+mesh = ExtResource("164_6g1uy")
+
+[node name="near_1_1_detail" type="MeshInstance3D" parent="." unique_id=923442401]
+gi_mode = 0
+visibility_range_end = 88.0
+visibility_range_end_margin = 3.0
+mesh = ExtResource("165_g1iie")
+
+[node name="near_1_1_mid" type="MeshInstance3D" parent="." unique_id=1519497680]
+gi_mode = 0
+visibility_range_begin = 88.0
+visibility_range_begin_margin = 3.0
+mesh = ExtResource("166_fnh60")
+
+[node name="near_1_2_body" type="MeshInstance3D" parent="." unique_id=1154204698]
+gi_mode = 0
+mesh = ExtResource("167_2pnx6")
+
+[node name="near_1_2_detail" type="MeshInstance3D" parent="." unique_id=1340218145]
+gi_mode = 0
+visibility_range_end = 88.0
+visibility_range_end_margin = 3.0
+mesh = ExtResource("168_u72mc")
+
+[node name="near_1_2_mid" type="MeshInstance3D" parent="." unique_id=311743749]
+gi_mode = 0
+visibility_range_begin = 88.0
+visibility_range_begin_margin = 3.0
+mesh = ExtResource("169_ly7qq")
+
+[node name="near_1_3_body" type="MeshInstance3D" parent="." unique_id=202707465]
+gi_mode = 0
+mesh = ExtResource("170_lfj5h")
+
+[node name="near_1_3_detail" type="MeshInstance3D" parent="." unique_id=915880040]
+gi_mode = 0
+visibility_range_end = 88.0
+visibility_range_end_margin = 3.0
+mesh = ExtResource("171_x1gu0")
+
+[node name="near_1_3_mid" type="MeshInstance3D" parent="." unique_id=1833394912]
+gi_mode = 0
+visibility_range_begin = 88.0
+visibility_range_begin_margin = 3.0
+mesh = ExtResource("172_8pq6i")
+
+[node name="near_2_-1_body" type="MeshInstance3D" parent="." unique_id=2103091056]
+gi_mode = 0
+mesh = ExtResource("173_pesnm")
+
+[node name="near_2_-1_detail" type="MeshInstance3D" parent="." unique_id=651889196]
+gi_mode = 0
+visibility_range_end = 88.0
+visibility_range_end_margin = 3.0
+mesh = ExtResource("174_wmd5d")
+
+[node name="near_2_-1_mid" type="MeshInstance3D" parent="." unique_id=2135146965]
+gi_mode = 0
+visibility_range_begin = 88.0
+visibility_range_begin_margin = 3.0
+mesh = ExtResource("175_6i3lf")
+
+[node name="near_2_-2_body" type="MeshInstance3D" parent="." unique_id=1349294720]
+gi_mode = 0
+mesh = ExtResource("176_cuajy")
+
+[node name="near_2_-2_detail" type="MeshInstance3D" parent="." unique_id=1223506968]
+gi_mode = 0
+visibility_range_end = 88.0
+visibility_range_end_margin = 3.0
+mesh = ExtResource("177_c7qfa")
+
+[node name="near_2_-2_mid" type="MeshInstance3D" parent="." unique_id=121553766]
+gi_mode = 0
+visibility_range_begin = 88.0
+visibility_range_begin_margin = 3.0
+mesh = ExtResource("178_1knqg")
+
+[node name="near_2_-3_body" type="MeshInstance3D" parent="." unique_id=1878128781]
+gi_mode = 0
+mesh = ExtResource("179_38esh")
+
+[node name="near_2_-3_detail" type="MeshInstance3D" parent="." unique_id=462791556]
+gi_mode = 0
+visibility_range_end = 88.0
+visibility_range_end_margin = 3.0
+mesh = ExtResource("180_7vgoy")
+
+[node name="near_2_-3_mid" type="MeshInstance3D" parent="." unique_id=462773673]
+gi_mode = 0
+visibility_range_begin = 88.0
+visibility_range_begin_margin = 3.0
+mesh = ExtResource("181_45nup")
+
+[node name="near_2_-4_body" type="MeshInstance3D" parent="." unique_id=1064790727]
+gi_mode = 0
+mesh = ExtResource("182_unvvk")
+
+[node name="near_2_-4_mid" type="MeshInstance3D" parent="." unique_id=256355706]
+gi_mode = 0
+visibility_range_begin = 88.0
+visibility_range_begin_margin = 3.0
+mesh = ExtResource("183_hufwp")
+
+[node name="near_2_0_body" type="MeshInstance3D" parent="." unique_id=538473961]
+gi_mode = 0
+mesh = ExtResource("184_5o0wr")
+
+[node name="near_2_0_detail" type="MeshInstance3D" parent="." unique_id=72140634]
+gi_mode = 0
+visibility_range_end = 88.0
+visibility_range_end_margin = 3.0
+mesh = ExtResource("185_byn82")
+
+[node name="near_2_0_mid" type="MeshInstance3D" parent="." unique_id=812664050]
+gi_mode = 0
+visibility_range_begin = 88.0
+visibility_range_begin_margin = 3.0
+mesh = ExtResource("186_so6gx")
+
+[node name="near_2_1_body" type="MeshInstance3D" parent="." unique_id=1531985770]
+gi_mode = 0
+mesh = ExtResource("187_dmme5")
+
+[node name="near_2_1_detail" type="MeshInstance3D" parent="." unique_id=727782476]
+gi_mode = 0
+visibility_range_end = 88.0
+visibility_range_end_margin = 3.0
+mesh = ExtResource("188_njrc4")
+
+[node name="near_2_1_mid" type="MeshInstance3D" parent="." unique_id=161878733]
+gi_mode = 0
+visibility_range_begin = 88.0
+visibility_range_begin_margin = 3.0
+mesh = ExtResource("189_e81dd")
+
+[node name="near_2_2_body" type="MeshInstance3D" parent="." unique_id=839480586]
+gi_mode = 0
+mesh = ExtResource("190_773gl")
+
+[node name="near_2_2_detail" type="MeshInstance3D" parent="." unique_id=1407911812]
+gi_mode = 0
+visibility_range_end = 88.0
+visibility_range_end_margin = 3.0
+mesh = ExtResource("191_iecdf")
+
+[node name="near_2_2_mid" type="MeshInstance3D" parent="." unique_id=1082111524]
+gi_mode = 0
+visibility_range_begin = 88.0
+visibility_range_begin_margin = 3.0
+mesh = ExtResource("192_kt50i")
+
+[node name="near_2_3_body" type="MeshInstance3D" parent="." unique_id=1525178546]
+gi_mode = 0
+mesh = ExtResource("193_141e3")
+
+[node name="near_2_3_mid" type="MeshInstance3D" parent="." unique_id=1997447850]
+gi_mode = 0
+visibility_range_begin = 88.0
+visibility_range_begin_margin = 3.0
+mesh = ExtResource("194_rf34o")
+
+[node name="near_2_4_body" type="MeshInstance3D" parent="." unique_id=937740579]
+gi_mode = 0
+mesh = ExtResource("195_6h2ch")
+
+[node name="near_2_4_mid" type="MeshInstance3D" parent="." unique_id=3279787]
+gi_mode = 0
+visibility_range_begin = 88.0
+visibility_range_begin_margin = 3.0
+mesh = ExtResource("196_i1e87")
+
+[node name="near_3_-1_body" type="MeshInstance3D" parent="." unique_id=845089249]
+gi_mode = 0
+mesh = ExtResource("197_ij0bn")
+
+[node name="near_3_-1_detail" type="MeshInstance3D" parent="." unique_id=801028855]
+gi_mode = 0
+visibility_range_end = 88.0
+visibility_range_end_margin = 3.0
+mesh = ExtResource("198_01jcx")
+
+[node name="near_3_-1_mid" type="MeshInstance3D" parent="." unique_id=903151200]
+gi_mode = 0
+visibility_range_begin = 88.0
+visibility_range_begin_margin = 3.0
+mesh = ExtResource("199_k8357")
+
+[node name="near_3_-2_body" type="MeshInstance3D" parent="." unique_id=1976401170]
+gi_mode = 0
+mesh = ExtResource("200_hdov7")
+
+[node name="near_3_-2_mid" type="MeshInstance3D" parent="." unique_id=1540978076]
+gi_mode = 0
+visibility_range_begin = 88.0
+visibility_range_begin_margin = 3.0
+mesh = ExtResource("201_u1wm1")
+
+[node name="near_3_-3_body" type="MeshInstance3D" parent="." unique_id=1805256080]
+gi_mode = 0
+mesh = ExtResource("202_5pp8v")
+
+[node name="near_3_-3_mid" type="MeshInstance3D" parent="." unique_id=5708582]
+gi_mode = 0
+visibility_range_begin = 88.0
+visibility_range_begin_margin = 3.0
+mesh = ExtResource("203_jvjrm")
+
+[node name="near_3_0_body" type="MeshInstance3D" parent="." unique_id=2037933157]
+gi_mode = 0
+mesh = ExtResource("204_1ibxl")
+
+[node name="near_3_0_detail" type="MeshInstance3D" parent="." unique_id=1988110112]
+gi_mode = 0
+visibility_range_end = 88.0
+visibility_range_end_margin = 3.0
+mesh = ExtResource("205_hqpy2")
+
+[node name="near_3_0_mid" type="MeshInstance3D" parent="." unique_id=1877440359]
+gi_mode = 0
+visibility_range_begin = 88.0
+visibility_range_begin_margin = 3.0
+mesh = ExtResource("206_2li4c")
+
+[node name="near_3_1_body" type="MeshInstance3D" parent="." unique_id=1182567067]
+gi_mode = 0
+mesh = ExtResource("207_sj3uw")
+
+[node name="near_3_1_detail" type="MeshInstance3D" parent="." unique_id=1039058005]
+gi_mode = 0
+visibility_range_end = 88.0
+visibility_range_end_margin = 3.0
+mesh = ExtResource("208_g1sdh")
+
+[node name="near_3_1_mid" type="MeshInstance3D" parent="." unique_id=1447646526]
+gi_mode = 0
+visibility_range_begin = 88.0
+visibility_range_begin_margin = 3.0
+mesh = ExtResource("209_7r34c")
+
+[node name="near_3_2_body" type="MeshInstance3D" parent="." unique_id=1307472410]
+gi_mode = 0
+mesh = ExtResource("210_l23lr")
+
+[node name="near_3_2_mid" type="MeshInstance3D" parent="." unique_id=1833738792]
+gi_mode = 0
+visibility_range_begin = 88.0
+visibility_range_begin_margin = 3.0
+mesh = ExtResource("211_ttyvo")
+
+[node name="near_3_3_body" type="MeshInstance3D" parent="." unique_id=1121084825]
+gi_mode = 0
+mesh = ExtResource("212_5ol47")
+
+[node name="near_3_3_mid" type="MeshInstance3D" parent="." unique_id=1508127210]
+gi_mode = 0
+visibility_range_begin = 88.0
+visibility_range_begin_margin = 3.0
+mesh = ExtResource("213_iofc2")
+
+[node name="near_4_-2_body" type="MeshInstance3D" parent="." unique_id=306119308]
+gi_mode = 0
+mesh = ExtResource("214_xye73")
+
+[node name="near_4_-2_mid" type="MeshInstance3D" parent="." unique_id=1040149085]
+gi_mode = 0
+visibility_range_begin = 88.0
+visibility_range_begin_margin = 3.0
+mesh = ExtResource("215_lcrr0")
+
+[node name="near_4_2_body" type="MeshInstance3D" parent="." unique_id=239174419]
+gi_mode = 0
+mesh = ExtResource("216_4xm2e")
