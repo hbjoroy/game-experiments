@@ -139,7 +139,7 @@ ML Building Footprints inside the bbox, cut from the Greece file for quadkey 122
   (storefronts of real businesses), `render/streets.ts` (paving, kerbs, markings,
   stairs), `render/shore.ts` (seafront boulders, quay walls), `render/shoreline.ts` (the quay-line rule shared with core),
   `render/backdrop.ts` (the distant hills, one mesh), `render/shopfronts.ts` (shopfronts, signs, awnings, pergolas), `render/seafront.ts` (promenade bollards and lamps), `render/scans.ts` (photo-scan textures), `render/environment.ts`
-  (sky, sun, sea), `render/character.ts` (the stand-in people and the animator), `render/people.ts` (the modelled people, `docs/characters.md`), `render/kiosk.ts` (the water machine), `render/textures.ts` (procedural
+  (sky, sun, sea), `render/character.ts` (the stand-in people and the animator), `render/people.ts` (the modelled people, `docs/characters.md`), `render/kiosk.ts` (the water machine), `render/water.ts` (the bottles you carry), `render/textures.ts` (procedural
   textures), `camera.ts`, `input.ts`, `hud.ts`, `main.ts`
 
 ## Decisions
@@ -658,6 +658,12 @@ ML Building Footprints inside the bbox, cut from the Greece file for quadkey 122
   body's width and headroom, how deep a swimmer floats, how tall everybody is drawn and how high the camera looks (`body_scale()` tells the
   client). Speeds, jumps and climbs stay as they were, so every roof can still be reached. In the home's rooms and corridor that gives 5 to 22% more floor
   to stand on. Indoors the camera now looks at the eyes instead of the shoulders: lower down, plants and tables got in the way.
+- 2026-12-31 — **The water goes in the kitchen, not on the doorstep.** `Spot::Home` became `Spot::Door` (ends the day) and
+  `Spot::Kitchen` (empty bottles, water, staying in). The kitchen has no point to stand on: being in the room is enough, so
+  it cannot be used from the street below or the roof above. The crate and the six-pack are drawn on the worktop and in the
+  player's hand from the day's stage alone (`render/water.ts`), so core keeps no positions of things. They hang from the
+  palm without turning with it; climbing takes both hands, so then they hang at the hip. Known
+  shortcut: there is one place on the worktop, so a six-pack stands where the empties were.
 
 ## Businesses
 
@@ -739,7 +745,7 @@ given anyway.
 - Day/night cycle and time as an input to core: shops open and close, people move between places on schedules.
 - People who remember what you talked about; small favours and errands as the first "quests".
 - Save/load (serialise `Explore`; `World` is regenerated from `world.json`).
-- The home: use the kitchen, the wardrobe, the lamps; water delivered in the kitchen; closing doors; going to
+- The home: use the wardrobe and the lamps; end the day up on the roof terrace itself; closing doors; going to
   bed as the end of the day (`docs/home.md`, "Not there yet").
 - Fast travel to discovered places (`Event::Teleport` already exists as a development aid).
 - Audio: footsteps per surface (`Ground::Land(Cover)` is ready for it), sea, cicadas, church bells; effects already come out of core (`Jumped`, `Landed`, `Splashed` …).

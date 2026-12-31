@@ -9,6 +9,7 @@
 use glam::{Vec2, Vec3Swizzles};
 use serde::{Deserialize, Serialize};
 
+use crate::home::{Room, Setting};
 use crate::model::{Effect, Familiarity, Motion, Player};
 use crate::world::{PersonId, World};
 
@@ -169,8 +170,10 @@ impl Cast {
 /// A place where something can be done without anybody there.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub enum Spot {
-    /// Your own front door.
-    Home,
+    /// Your own front door, on the street: home for the night.
+    Door,
+    /// Your own kitchen, upstairs: anywhere in the room will do.
+    Kitchen,
     /// The water machine.
     Kiosk,
 }
@@ -186,7 +189,7 @@ pub enum Venue {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(tag = "kind", rename_all_fields = "camelCase")]
 pub enum Choice {
-    /// Pick up the empty bottles at home.
+    /// Pick up the crate of empty bottles in the kitchen.
     TakeBottles,
     /// A six-pack at the mini-market.
     BuyBottledWater,
@@ -227,22 +230,26 @@ pub enum Heard {
     Thanks,
 }
 
-/// The spot the player could use right now, if any. Like talking, it takes standing on the street.
+/// The spot the player could use right now, if any. The kitchen is a room you are in; the others,
+/// like talking, take standing on the street beside them.
 #[must_use]
 pub fn spot_near(world: &World, player: &Player) -> Option<Spot> {
     let here = player.pos.xy();
-    let street = world.land_height(here);
-    let standing = matches!(player.motion, Motion::Grounded { .. }) && player.pos.z < street + 1.0;
     let near = |pos: Vec2| pos.distance(here) <= SPOT_RANGE;
-    standing
-        .then(|| {
-            world
-                .kiosk
-                .filter(|&k| near(k))
-                .map(|_| Spot::Kiosk)
-                .or_else(|| near(world.spawn.pos).then_some(Spot::Home))
-        })
-        .flatten()
+    match (player.motion, world.setting(player.pos)) {
+        (
+            Motion::Grounded { .. },
+            Setting::Indoors {
+                room: Room::Kitchen,
+            },
+        ) => Some(Spot::Kitchen),
+        (Motion::Grounded { .. }, _) if player.pos.z < world.land_height(here) + 1.0 => world
+            .kiosk
+            .filter(|&k| near(k))
+            .map(|_| Spot::Kiosk)
+            .or_else(|| near(world.spawn.pos).then_some(Spot::Door)),
+        _ => None,
+    }
 }
 
 /// What is on offer. An empty list means there is nothing to do there now.
@@ -250,20 +257,27 @@ pub fn spot_near(world: &World, player: &Player) -> Option<Spot> {
 pub fn options(day: &Day, venue: Venue) -> Vec<Choice> {
     match (venue, day.stage) {
         (
-            Venue::At { spot: Spot::Home },
+            Venue::At {
+                spot: Spot::Kitchen,
+            },
             Stage::Thirsty {
                 carrying: Carrying::Nothing,
             },
         ) if day.knows(Fact::WaterKiosk) => vec![Choice::TakeBottles, Choice::NotNow],
         (
-            Venue::At { spot: Spot::Home },
+            Venue::At {
+                spot: Spot::Kitchen,
+            },
             Stage::Thirsty {
                 carrying: Carrying::Water { .. },
             },
         ) => vec![Choice::StoreWater],
-        (Venue::At { spot: Spot::Home }, Stage::Evening { .. }) => {
-            vec![Choice::EndDay, Choice::NotNow]
-        }
+        (
+            Venue::At {
+                spot: Spot::Door | Spot::Kitchen,
+            },
+            Stage::Evening { .. },
+        ) => vec![Choice::EndDay, Choice::NotNow],
         (
             Venue::At { spot: Spot::Kiosk },
             Stage::Thirsty {
@@ -298,7 +312,7 @@ pub fn options(day: &Day, venue: Venue) -> Vec<Choice> {
         ],
         (
             Venue::At {
-                spot: Spot::Home | Spot::Kiosk,
+                spot: Spot::Door | Spot::Kitchen | Spot::Kiosk,
             }
             | Venue::With {
                 cast: Cast::Katerina | Cast::Giorgos | Cast::Vangelis | Cast::Rena,
@@ -313,7 +327,7 @@ pub fn options(day: &Day, venue: Venue) -> Vec<Choice> {
 pub fn visit(day: Day, spot: Spot) -> (Day, Vec<Effect>) {
     match spot {
         Spot::Kiosk => learn(day, Fact::WaterKiosk),
-        Spot::Home => (day, vec![]),
+        Spot::Door | Spot::Kitchen => (day, vec![]),
     }
 }
 
@@ -322,7 +336,7 @@ pub fn visit(day: Day, spot: Spot) -> (Day, Vec<Effect>) {
 pub fn worth_visiting(day: &Day, spot: Spot) -> bool {
     let news = match spot {
         Spot::Kiosk => !day.knows(Fact::WaterKiosk),
-        Spot::Home => false,
+        Spot::Door | Spot::Kitchen => false,
     };
     news || !options(day, Venue::At { spot }).is_empty()
 }

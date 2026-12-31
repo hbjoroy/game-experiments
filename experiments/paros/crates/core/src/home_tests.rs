@@ -6,10 +6,12 @@
 use glam::{Vec2, Vec3, Vec3Swizzles};
 use serde::Deserialize;
 
+use crate::day::{Carrying, Day, Spot, Stage, WaterSource};
 use crate::home::{Room, Setting};
-use crate::model::{Effect, Event, Motion, Pace, Phase, Player, State};
+use crate::model::{Effect, Event, Explore, Motion, Pace, Phase, Player, State};
 use crate::movement::{HEIGHT, RADIUS};
 use crate::rules::{init, update};
+use crate::tests::map_explore;
 use crate::view::{Prompt, view};
 use crate::world::World;
 
@@ -306,6 +308,65 @@ fn every_room_can_be_visited() {
             Setting::Indoors { room: *room }
         );
     }
+}
+
+#[test]
+fn the_water_is_carried_up_to_the_kitchen() {
+    let world = home_world();
+    let home = Placed::new();
+    // Back in the street with a six-pack.
+    let street = map_explore(up(&world), |e| Explore {
+        player: Player {
+            pos: world.spawn.pos.extend(world.land_height(world.spawn.pos)),
+            ..e.player
+        },
+        day: Day {
+            stage: Stage::Thirsty {
+                carrying: Carrying::Water {
+                    source: WaterSource::Bottled,
+                },
+            },
+            ..e.day
+        },
+        ..e
+    });
+    assert_eq!(view(&world, &street).prompt, Prompt::Nothing);
+    let hall = walk(
+        &world,
+        &home,
+        street,
+        Pace::Run,
+        &[
+            (6.25, 5.5),
+            (6.25, 8.45),
+            (7.37, 8.45),
+            (7.37, 5.6),
+            (6.2, 5.55),
+            (5.0, 5.55),
+        ],
+    );
+    assert_eq!(view(&world, &hall).prompt, Prompt::Nothing);
+    let kitchen = walk(
+        &world,
+        &home,
+        hall,
+        Pace::Run,
+        &[(3.1, 4.9), (2.05, 4.9), (2.05, 3.2)],
+    );
+    assert!(matches!(
+        view(&world, &kitchen).prompt,
+        Prompt::Use {
+            spot: Spot::Kitchen,
+            ..
+        }
+    ));
+    let (asked, _) = update(&world, kitchen, Event::Interact);
+    let (stored, effects) = update(&world, asked, Event::Choose { index: 0 });
+    assert_eq!(effects, vec![Effect::EveningFell]);
+    // Staying in is one press away, without going down to the street again.
+    let (asked, _) = update(&world, stored, Event::Interact);
+    let (_, effects) = update(&world, asked, Event::Choose { index: 0 });
+    assert!(matches!(effects[..], [Effect::DayEnded { .. }]));
 }
 
 #[test]

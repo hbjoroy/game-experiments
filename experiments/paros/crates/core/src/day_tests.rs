@@ -9,12 +9,15 @@ use crate::day::{
 };
 use crate::script;
 use crate::tests::{explore, exploring_at, inside_any_wall, map_explore, real_world, test_world};
-use crate::{Activity, Effect, Event, Explore, Ground, Pace, State, World, update, view};
+use crate::view::Prompt;
+use crate::{
+    Activity, Effect, Event, Explore, Gait, Ground, Motion, Pace, State, World, update, view,
+};
 
 const NEIGHBOURHOOD_JSON: &str = include_str!("../../../assets/source/neighbourhood.json");
 
 /// The test world with the cast on the flat ground south-east of the houses and the machine
-/// west of them. Home is the spawn, at (-5, 3).
+/// west of them. The street door is the spawn, at (-5, 3), and the kitchen a room further along.
 fn world() -> World {
     let person = |id: &str, x: f32, y: f32| {
         format!(
@@ -29,14 +32,22 @@ fn world() -> World {
         person("rena", 22.0, -20.0),
     ]
     .join(",");
+    let home = r#"{ "building": 99,
+        "bed": { "lie": [-5, -12, 0.5], "beside": [-5, -11, 0], "heading": 0, "look": 0 },
+        "door": { "pos": [-5, 3], "facing": 0 },
+        "rooms": [{ "room": "Kitchen", "footprint": [[-7,-7],[-4,-7],[-4,-4],[-7,-4]], "bottom": -0.1, "top": 3 }],
+        "solids": [] }"#;
     test_world()
+        .with_home(home)
+        .expect("test home parses")
         .with_neighbourhood(&format!(
             r#"{{ "people": [{people}], "kiosk": {{ "pos": [8, -18] }} }}"#
         ))
         .expect("test neighbourhood parses")
 }
 
-const HOME: Vec2 = Vec2::new(-5.0, 3.0);
+const DOOR: Vec2 = Vec2::new(-5.0, 3.0);
+const KITCHEN: Vec2 = Vec2::new(-5.0, -5.0);
 const KIOSK: Vec2 = Vec2::new(8.0, -18.0);
 
 fn beside(world: &World, cast: Cast) -> Vec2 {
@@ -52,6 +63,7 @@ fn stand(state: State, at: Vec2) -> State {
     map_explore(state, |e| Explore {
         player: crate::Player {
             pos: at.extend(0.0),
+            motion: Motion::Grounded { gait: Gait::Idle },
             ..e.player
         },
         ..e
@@ -97,7 +109,7 @@ fn today(state: &State) -> &Day {
 }
 
 fn morning(world: &World) -> State {
-    exploring_at(world, HOME.x, HOME.y, 0.0)
+    stand(exploring_at(world, DOOR.x, DOOR.y, 0.0), DOOR)
 }
 
 // --- the two ways through the day ---------------------------------------------------------------
@@ -106,8 +118,8 @@ fn morning(world: &World) -> State {
 fn the_local_way_earns_every_star() {
     let world = world();
     let state = morning(&world);
-    // Nothing to do at home until somebody has told you about the machine.
-    let (state, effects) = interact(&world, state);
+    // The empty bottles are no use until somebody has told you about the machine.
+    let (state, effects) = interact(&world, stand(state, KITCHEN));
     assert_eq!(effects, vec![]);
     assert_eq!(explore(&state).activity, Activity::Roaming);
 
@@ -117,7 +129,7 @@ fn the_local_way_earns_every_star() {
     }));
     assert_eq!(explore(&state).activity, Activity::Roaming);
 
-    let (state, _) = interact(&world, stand(state, HOME));
+    let (state, _) = interact(&world, stand(state, KITCHEN));
     let (state, effects) = pick(&world, state, Choice::TakeBottles);
     assert_eq!(effects, vec![Effect::TookBottles]);
 
@@ -133,7 +145,7 @@ fn the_local_way_earns_every_star() {
         ]
     );
 
-    let (state, _) = interact(&world, stand(state, HOME));
+    let (state, _) = interact(&world, stand(state, KITCHEN));
     let (state, effects) = pick(&world, state, Choice::StoreWater);
     assert_eq!(effects, vec![Effect::EveningFell]);
 
@@ -167,7 +179,7 @@ fn the_local_way_earns_every_star() {
         fact: Fact::Electrician
     }));
 
-    let (state, _) = interact(&world, stand(state, HOME));
+    let (state, _) = interact(&world, stand(state, DOOR));
     let (state, effects) = pick(&world, state, Choice::EndDay);
     assert_eq!(effects, vec![Effect::DayEnded { stars: 5 }]);
     assert_eq!(today(&state).purse, Cents(4000 - 50 - 1600));
@@ -185,7 +197,7 @@ fn the_local_way_earns_every_star() {
     assert_eq!(summary.spent, Cents(1650));
     assert!(summary.lines.iter().all(|l| l.star && !l.text.is_empty()));
     // The day is over: home has nothing more to offer.
-    let (state, effects) = interact(&world, stand(state, HOME));
+    let (state, effects) = interact(&world, stand(state, DOOR));
     assert_eq!(effects, vec![]);
     assert_eq!(explore(&state).activity, Activity::Roaming);
 }
@@ -205,7 +217,7 @@ fn the_tourist_way_still_ends_on_the_terrace() {
             }
         ]
     );
-    let (state, _) = interact(&world, stand(state, HOME));
+    let (state, _) = interact(&world, stand(state, KITCHEN));
     let (state, _) = pick(&world, state, Choice::StoreWater);
     let (state, _) = talk_to(&world, state, Cast::Vangelis);
     let (state, _) = pick(
@@ -215,7 +227,7 @@ fn the_tourist_way_still_ends_on_the_terrace() {
             dish: Dish::Swordfish,
         },
     );
-    let (state, _) = interact(&world, stand(state, HOME));
+    let (state, _) = interact(&world, stand(state, DOOR));
     let (state, effects) = pick(&world, state, Choice::EndDay);
     assert_eq!(effects, vec![Effect::DayEnded { stars: 1 }]);
     assert_eq!(today(&state).purse, Cents(4000 - 450 - 2200));
@@ -271,12 +283,40 @@ fn staying_in_is_allowed() {
     let world = world();
     let (state, _) = talk_to(&world, morning(&world), Cast::Giorgos);
     let (state, _) = pick(&world, state, Choice::BuyBottledWater);
-    let (state, _) = interact(&world, stand(state, HOME));
+    let (state, _) = interact(&world, stand(state, KITCHEN));
     let (state, _) = pick(&world, state, Choice::StoreWater);
     let (state, _) = interact(&world, state);
     let (state, effects) = pick(&world, state, Choice::EndDay);
     assert_eq!(effects, vec![Effect::DayEnded { stars: 1 }]);
     assert!(day::verdict(today(&state).stage).contains(&Verdict::NoSupper));
+}
+
+#[test]
+fn the_water_goes_in_the_kitchen_not_on_the_doorstep() {
+    let world = world();
+    let (state, _) = talk_to(&world, morning(&world), Cast::Giorgos);
+    let (state, _) = pick(&world, state, Choice::BuyBottledWater);
+    let at_the_door = stand(state.clone(), DOOR);
+    assert_eq!(view(&world, &at_the_door).prompt, Prompt::Nothing);
+    let (after, effects) = interact(&world, at_the_door);
+    assert_eq!(effects, vec![]);
+    assert!(matches!(today(&after).stage, Stage::Thirsty { .. }));
+    let kitchen = Prompt::Use {
+        spot: Spot::Kitchen,
+        name: "the kitchen",
+    };
+    assert_eq!(view(&world, &stand(state.clone(), KITCHEN)).prompt, kitchen);
+    // Neither from the street under it nor from the roof over it.
+    for z in [-3.0, 3.3] {
+        let outside = map_explore(stand(state.clone(), KITCHEN), |e| Explore {
+            player: crate::Player {
+                pos: KITCHEN.extend(z),
+                ..e.player
+            },
+            ..e
+        });
+        assert_eq!(view(&world, &outside).prompt, Prompt::Nothing);
+    }
 }
 
 // --- choosing -----------------------------------------------------------------------------------
@@ -411,7 +451,7 @@ fn every_stage() -> Vec<Stage> {
 }
 
 fn every_venue() -> Vec<Venue> {
-    [Spot::Home, Spot::Kiosk]
+    [Spot::Door, Spot::Kitchen, Spot::Kiosk]
         .map(|spot| Venue::At { spot })
         .into_iter()
         .chain(Cast::ALL.map(|cast| Venue::With { cast }))
@@ -499,7 +539,7 @@ fn arb_step() -> impl Strategy<Value = Step> {
     ];
     prop_oneof![
         4 => choice.prop_map(Step::Choose),
-        1 => prop_oneof![Just(Spot::Home), Just(Spot::Kiosk)].prop_map(Step::Visit),
+        1 => prop_oneof![Just(Spot::Door), Just(Spot::Kitchen), Just(Spot::Kiosk)].prop_map(Step::Visit),
         2 => heard.prop_map(Step::Hear),
     ]
 }
@@ -613,7 +653,7 @@ fn the_real_morning_starts_at_the_front_door() {
     let (state, _) = update(&world, crate::init(1), Event::Start);
     assert_eq!(
         day::spot_near(&world, &explore(&state).player),
-        Some(Spot::Home)
+        Some(Spot::Door)
     );
     assert_eq!(today(&state), &Day::default());
 }

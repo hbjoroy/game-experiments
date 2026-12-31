@@ -150,7 +150,7 @@ pub fn objective(day: &Day) -> &'static str {
             carrying: Carrying::Nothing,
         } => {
             if day.knows(Fact::WaterKiosk) {
-                "Fetch your empty bottles from the house, or buy water at the mini-market."
+                "Fetch the empty bottles from your kitchen, or buy water at the mini-market."
             } else {
                 "There is no drinking water in the house. Ask around, or look for a shop."
             }
@@ -160,7 +160,7 @@ pub fn objective(day: &Day) -> &'static str {
         } => "Fill your bottles at the blue water machine on the sea road.",
         Stage::Thirsty {
             carrying: Carrying::Water { .. },
-        } => "Carry the water home.",
+        } => "Carry the water home, up to your kitchen.",
         Stage::Evening {
             dinner: Dinner::NotYet,
             ..
@@ -191,7 +191,8 @@ pub fn objective(day: &Day) -> &'static str {
 #[must_use]
 pub const fn spot_name(spot: Spot) -> &'static str {
     match spot {
-        Spot::Home => "your front door",
+        Spot::Door => "your front door",
+        Spot::Kitchen => "the kitchen",
         Spot::Kiosk => "the water machine",
     }
 }
@@ -200,8 +201,8 @@ pub const fn spot_name(spot: Spot) -> &'static str {
 #[must_use]
 pub fn heading(day: &Day, choices: &[Choice]) -> &'static str {
     match choices.first() {
-        Some(Choice::TakeBottles) => "Home. A crate of empty bottles stands by the door.",
-        Some(Choice::StoreWater) => "Home, with water.",
+        Some(Choice::TakeBottles) => "The kitchen. A crate of empty bottles stands on the worktop.",
+        Some(Choice::StoreWater) => "The kitchen, and water at last.",
         Some(Choice::EndDay) => match day.stage {
             Stage::Evening {
                 dinner: Dinner::NotYet,
@@ -224,7 +225,7 @@ pub fn label(day: &Day, choice: Choice) -> &'static str {
         Choice::TakeBottles => "Take the empty bottles",
         Choice::BuyBottledWater => "Buy a six-pack of water",
         Choice::FillBottles => "Fill your bottles",
-        Choice::StoreWater => "Put the water in the kitchen",
+        Choice::StoreWater => "Put the water on the worktop",
         Choice::Order {
             dish: Dish::Swordfish,
         } => "The swordfish, as he recommends",
