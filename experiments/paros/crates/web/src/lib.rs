@@ -16,6 +16,12 @@ pub fn start() {
     console_error_panic_hook::set_once();
 }
 
+/// How big people are drawn, against the heights in the data ([`game::movement::BODY`]).
+#[wasm_bindgen]
+pub fn body_scale() -> f32 {
+    game::movement::BODY
+}
+
 #[wasm_bindgen]
 pub struct Game {
     world: World,

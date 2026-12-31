@@ -391,12 +391,13 @@ const targetFor = (pose: Pose, phase: number, time: number, hip: number): Target
   }
 };
 
-/** How fast the cycle phase advances for a pose (radians per second). */
-const phaseRate = (pose: Pose): number => {
+/** How fast the cycle phase advances for a pose (radians per second), on legs `leg` times as long as
+ * those of someone 1.75 m tall. */
+const phaseRate = (pose: Pose, leg: number): number => {
   switch (pose.kind) {
     case "Move":
       // One full cycle = two steps; step length grows with speed.
-      return (pose.speed / (0.65 + pose.speed * 0.12)) * Math.PI;
+      return (pose.speed / ((0.65 + pose.speed * 0.12) * leg)) * Math.PI;
     case "Climb":
       return Math.abs(pose.rate) * 5;
     case "Swim":
@@ -421,7 +422,7 @@ export const createAnimator = (hipHeight: number): Animator => {
   let time = Math.random() * 100;
   let current: Target = NEUTRAL;
   return (pose, dt) => {
-    phase += phaseRate(pose) * dt;
+    phase += phaseRate(pose, hipHeight / 0.93) * dt;
     time += dt;
     const target = targetFor(pose, phase, time, hipHeight);
     const k = 1 - Math.exp(-dt * (pose.kind === "Move" || pose.kind === "Swim" ? 18 : 10));

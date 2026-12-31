@@ -11,9 +11,12 @@ use crate::home::Setting;
 use crate::model::{Effect, Gait, Intent, Motion, Pace, Player, Turn};
 use crate::world::{Ground, SEA_LEVEL, World};
 
-pub const RADIUS: f32 = 0.32;
+/// How big people are drawn and walk, against life size. The rooms and streets are life size, but the
+/// camera follows from behind: at full size a body fills a room and catches on its furniture.
+pub const BODY: f32 = 0.9;
+pub const RADIUS: f32 = 0.32 * BODY;
 /// Room for the head: lintels, ceilings and balconies lower than this over the feet are walked into.
-pub const HEIGHT: f32 = 1.75;
+pub const HEIGHT: f32 = 1.75 * BODY;
 /// Kerbs, steps and low thresholds are walked over without climbing.
 pub const STEP_UP: f32 = 0.55;
 pub const WALK_SPEED: f32 = 1.6;
@@ -31,7 +34,7 @@ pub const VAULT_HEIGHT: f32 = 1.5;
 /// While airborne, a ledge this far above the feet can still be grabbed.
 pub const LEDGE_REACH: f32 = 2.0;
 /// Feet height while swimming: head and shoulders above the surface.
-pub const SWIM_Z: f32 = SEA_LEVEL - 1.25;
+pub const SWIM_Z: f32 = SEA_LEVEL - 1.25 * BODY;
 const GROUND_ACCEL: f32 = 10.0;
 const AIR_ACCEL: f32 = 1.5;
 const SWIM_ACCEL: f32 = 3.0;
@@ -43,7 +46,7 @@ const MANTLE_PER_METRE: f32 = 0.12;
 const LEAP_DROP: f32 = 1.0;
 /// Where a mantle onto a thin wall puts the body's centre: this far behind the wall's face.
 const MANTLE_ON_WALL: f32 = 0.15;
-const PERSON_RADIUS: f32 = 0.35;
+const PERSON_RADIUS: f32 = 0.35 * BODY;
 /// Seconds from lying in bed to standing beside it.
 const GET_UP: f32 = 2.2;
 /// Steepest downhill slope (rise over run) walked without leaving the ground.

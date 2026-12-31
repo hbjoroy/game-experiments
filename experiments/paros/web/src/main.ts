@@ -17,8 +17,8 @@ import { createPost, qualityFrom } from "./render/post";
 import { waterKiosk } from "./render/kiosk";
 import { buildTown, toThree } from "./render/town";
 import { createStreaming, DEFAULT_OPTIONS, type StreamStats, type StreamingOptions } from "./streaming";
-import type { BaseData, Effect, Explore, GameEvent, HomePlan, Neighbourhood, Player, Vec2, View } from "./types";
-import init, { Game } from "./wasm/game";
+import type { BaseData, Effect, Explore, GameEvent, HomePlan, Look, Neighbourhood, Player, Vec2, View } from "./types";
+import init, { body_scale, Game } from "./wasm/game";
 import { fetchBackdrop, fetchBase, fetchManifest } from "./world";
 // The home's neighbourhood is small and hand-written: it ships with the client, not the world server.
 import neighbourhoodText from "../../assets/source/neighbourhood.json?raw";
@@ -122,7 +122,10 @@ const main = async (): Promise<void> => {
   // frame resets the counters itself.
   renderer.info.autoReset = !stats;
   container.appendChild(renderer.domElement);
-  const rig = createCameraRig(homePlan.bed.look);
+  // The core says how big people are; the heights in the data are those of real people.
+  const bodyScale = body_scale();
+  const drawn = (look: Look): Look => ({ ...look, height: look.height * bodyScale });
+  const rig = createCameraRig(homePlan.bed.look, bodyScale);
   // Development aid: ?view=<yaw°>,<pitch>,<zoom> aims the camera (yaw counter-clockwise from east,
   // pitch in radians down from level, zoom as wheel steps out) for repeatable screenshots.
   const view = params.get("view")?.split(",").map(Number) ?? [];
@@ -160,7 +163,7 @@ const main = async (): Promise<void> => {
 
   const chosen = chosenPlayer(params);
   const become = (choice: PlayerChoice): Person => {
-    const person = createPerson(choice.id, choice.look);
+    const person = createPerson(choice.id, drawn(choice.look));
     person.attend(0);
     scene.add(person.object);
     return person;
@@ -170,7 +173,7 @@ const main = async (): Promise<void> => {
   // Development aid: ?player=0 hides the player, for screenshots of what stands behind them.
   const playerShown = params.get("player") !== "0";
   const locals: readonly Person[] = world.people.map((p) => {
-    const c = createPerson(p.id, p.look);
+    const c = createPerson(p.id, drawn(p.look));
     c.object.position.copy(toThree(p.pos[0], p.pos[1], town.ground(p.pos[0], p.pos[1])));
     c.object.rotation.y = yawOf(p.facing);
     scene.add(c.object);
@@ -337,7 +340,7 @@ const main = async (): Promise<void> => {
         animateLocals(phase, talkingTo, dt);
         // Someone lying down is looked at in the middle: their feet are at `shown`.
         const shot = shotOf(view, p);
-        const middle = shot === "Bed" ? toThree(-Math.cos(p.heading) * 0.95, -Math.sin(p.heading) * 0.95, 0) : new THREE.Vector3();
+        const middle = shot === "Bed" ? toThree(-Math.cos(p.heading) * 0.95 * bodyScale, -Math.sin(p.heading) * 0.95 * bodyScale, 0) : new THREE.Vector3();
         rig.follow(middle.add(shown), dt, [...streaming.solids(), ...home.solids], town.ground, shot);
         player.object.visible = playerShown && rig.showsPlayer();
         renderer.toneMappingExposure += (EXPOSURE[view.setting.kind] - renderer.toneMappingExposure) * (1 - Math.exp(-dt * 2));

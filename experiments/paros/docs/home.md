@@ -29,6 +29,7 @@ south-east corner, y from that wall into the house, z up from the apartment's fl
   stops at them.
 - Stairs are walked as a smooth ramp of thin slabs; the treads are only drawn.
 - Indoors a run becomes a walk and a sprint a jog, and walls are not climbed.
+- People are nine tenths of life size (`movement::BODY`), the rooms are not: that leaves space to walk between the furniture.
 - `Motion::Lying` is the first moment of the game. Any wish to move, a jump or `E` gets you up
   (`Motion::GettingUp`, 2.2 seconds, `Effect::GotUp`).
 - `View::setting` says which room you are in. The client then brings the camera closer with a wider lens
