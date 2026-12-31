@@ -252,7 +252,7 @@ export const createHud = (root: HTMLElement, world: BaseData, buildings: CanvasI
         else toast("A six-pack of water", "Nine kilos of plastic, cutting into your fingers.");
         break;
       case "EveningFell":
-        toast("Evening", "Water in the kitchen. The afternoon goes by in the shade; now the light turns gold.");
+        toast("Evening", "Water on the worktop. The afternoon goes by in the shade; now the light turns gold.");
         break;
       case "Ate":
         toast(...DISH_TOAST[e.dish]);

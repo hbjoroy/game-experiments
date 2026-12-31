@@ -15,7 +15,8 @@ record of a building.
 | `assets/scripts/home_interior.py` | Plan → `assets/export/home.json`: the upright boxes the rules need, the rooms, the bed, the street door. Also the holes in the outer walls, for the converter |
 | `assets/scripts/blender_home.py` | Plan → `assets/export/models/home.glb`: what it all looks like, with the daylight baked in |
 | `crates/core/src/home.rs`, `home_tests.rs` | `Home`, `Room`, `Setting`; tests that walk from the bed to every room, the street, the balcony and the roof |
-| `web/src/render/home.ts` | Materials for the model; lays the duvet flat when you get up |
+| `web/src/render/home.ts` | Materials for the model; lays the duvet flat when you get up; puts the water on the worktop |
+| `web/src/render/water.ts` | The crate of bottles and the six-pack, in the kitchen and in the hand |
 | `web/home.html`, `web/src/homeGallery.ts` | Development page: the rooms alone, without the town |
 
 All positions in the plan are in the house's own frame, in metres: x along the street wall from its
@@ -30,6 +31,9 @@ south-east corner, y from that wall into the house, z up from the apartment's fl
 - Stairs are walked as a smooth ramp of thin slabs; the treads are only drawn.
 - Indoors a run becomes a walk and a sprint a jog, and walls are not climbed.
 - People are nine tenths of life size (`movement::BODY`), the rooms are not: that leaves space to walk between the furniture.
+- The kitchen is a place to use (`Spot::Kitchen`): anywhere in the room will do. The crate of empty bottles waits
+  on the worktop, the errand's water is put there, and in the evening you can stay in from there. The street
+  door (`Spot::Door`) only ends the day.
 - `Motion::Lying` is the first moment of the game. Any wish to move, a jump or `E` gets you up
   (`Motion::GettingUp`, 2.2 seconds, `Effect::GotUp`).
 - `View::setting` says which room you are in. The client then brings the camera closer with a wider lens
@@ -49,14 +53,14 @@ south-east corner, y from that wall into the house, z up from the apartment's fl
    ```
 
 4. Look: `cd web && npx vite`, then `http://localhost:5173/home.html`. In the console,
-   `__shoot(x, y, eye, yaw, pitch)` takes a view from a spot in the house's frame.
+   `__shoot(x, y, eye, yaw, pitch)` takes a view from a spot in the house's frame; `?water=Filtered` puts the
+   water on the worktop.
 5. `cargo test -p paros_core home_tests`: every room must still be reachable.
 
 In the game itself, `?play&at=x,y,z` (town metres) starts on the highest floor below `z`, so in a room.
 
 ## Not there yet
 
-- Doors stand open and cannot be closed; nothing in the rooms can be used.
-- The errand's water is still delivered at the street door, not in the kitchen.
+- Doors stand open and cannot be closed; of the rooms only the kitchen can be used.
 - The apartment below and the upper neighbours are closed doors.
 - No evening light from the lamps: evenings only dim the rooms.

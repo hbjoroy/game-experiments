@@ -50,7 +50,7 @@ export type WaterSource = "Bottled" | "Filtered";
 export type Dish = "Swordfish" | "RedMullet" | "Salad";
 export type Fact = "WaterKiosk" | "FreshCatch" | "Electrician";
 export type Cast = "Katerina" | "Giorgos" | "Vangelis" | "Rena";
-export type Spot = "Home" | "Kiosk";
+export type Spot = "Door" | "Kitchen" | "Kiosk";
 
 export type Carrying =
   | { readonly kind: "Nothing" }
@@ -399,6 +399,8 @@ export type HomePlan = {
   readonly frame: { readonly origin: Vec2; readonly x: Vec2; readonly y: Vec2 };
   readonly floor: number;
   readonly bed: { readonly lie: Vec3; readonly look: number };
+  /** Where the drinking water stands on the kitchen's worktop. */
+  readonly water: Vec3;
 };
 
 export type BaseData = {

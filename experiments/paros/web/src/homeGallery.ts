@@ -1,7 +1,8 @@
 // Development page (`npm run dev`, then /home.html): the inside of the home alone, without the town,
 // for looking at the rooms after a change to home-interior.json or blender_home.py.
 // Drag to look, or `__shoot(x, y, eye, yaw, pitch)` in the house's frame for repeatable pictures
-// (metres; yaw in degrees from +x towards +y; pitch down, radians).
+// (metres; yaw in degrees from +x towards +y; pitch down, radians). `?water=Empties|Bottled|Filtered`
+// puts that on the worktop.
 
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
@@ -45,7 +46,10 @@ const shoot = (x: number, y: number, eye: number, yaw: number, pitch: number): v
 
 const main = async (): Promise<void> => {
   const gltf = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(homeUrl);
-  scene.add(buildHome(homeParts(gltf.scene), plan).group);
+  const home = buildHome(homeParts(gltf.scene), plan);
+  const water = new URLSearchParams(window.location.search).get("water");
+  home.water(water === "Empties" || water === "Bottled" || water === "Filtered" ? water : undefined);
+  scene.add(home.group);
   let [yaw, pitch] = [-119, 0.3];
   shoot(0.9, 9.4, 1.6, yaw, pitch);
   renderer.domElement.addEventListener("pointermove", (e) => {

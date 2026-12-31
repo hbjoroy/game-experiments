@@ -179,17 +179,18 @@ One day inside the circle, playable from start to terrace.
 
 - *The tourist way*: Giorgos at the mini-market sells a six-pack for €4.50.
 - *The local way*: Kyria Katerina, the neighbour, tells you about the water machine on the sea road. Take the
-  empty bottles from home, fill them for €0.50, carry them back. (Walking up to the machine teaches you
+  crate of empty bottles from your kitchen, fill them for €0.50, carry them back up. (Walking up to the machine teaches you
   the same thing; and if you come home with a six-pack, Katerina teases you and tells you anyway.)
 
-**Evening.** Putting the water in the kitchen turns the day to evening (the light changes). At the new
+**Evening.** Putting the water on the kitchen's worktop turns the day to evening (the light changes). What you
+carry hangs from your hand on the way. At the new
 taverna past Trata, Vangelis the waiter recommends the swordfish (€22). Kyra Rena, the cook, shows you the
 counter if you ask her first: the red mullet came in this morning (€16), the swordfish is from the freezer.
 A salad with house wine is €11. Thank the cook after dinner and she gives you the first piece of gossip:
 who to call when something breaks (Nikos the electrician), which is the hook for day two. You may also
 stay in.
 
-**Night.** Home again, you sit down on the terrace and the day is scored, one to five stars, a reason
+**Night.** Home again (at the street door, or in the kitchen), you sit down on the terrace and the day is scored, one to five stars, a reason
 for each:
 
 | Star | Earned by |

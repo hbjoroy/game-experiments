@@ -7,6 +7,8 @@ import * as THREE from "three";
 import type { HomePlan, Motion } from "../types";
 import type { Models } from "./models";
 import { floorTiles, plaster, terrazzo } from "./textures";
+import { toThree } from "./town";
+import { createSupplies, type Supply } from "./water";
 
 export type HomeScene = {
   readonly group: THREE.Group;
@@ -15,6 +17,8 @@ export type HomeScene = {
   readonly solids: readonly THREE.Object3D[];
   /** The bed clothes: over the player while they lie there, thrown flat as they get up. */
   readonly sleeper: (motion: Motion) => void;
+  /** What stands on the kitchen's worktop. */
+  readonly water: (supply: Supply | undefined) => void;
   /** Daylight in the rooms, by the time of day. */
   readonly light: (time: "Morning" | "Evening") => void;
 };
@@ -92,7 +96,11 @@ export const buildHome = (models: Models["home"], plan: HomePlan): HomeScene => 
   const bedTop = plan.bed.lie[2];
   cover.add(...[...models.cover].map(meshOf).map((m) => (m.geometry.translate(0, -bedTop, 0), m)));
   cover.position.y = bedTop;
-  group.add(...meshes, cover);
+  const supplies = createSupplies();
+  supplies.object.position.copy(toThree(...plan.water));
+  // Its length along the wall, as the worktop runs.
+  supplies.object.rotation.y = Math.atan2(plan.frame.y[1], plan.frame.y[0]);
+  group.add(...meshes, cover, supplies.object);
   return {
     group,
     solids: meshes.filter((m) => CAMERA_STOPS.includes(m.name)),
@@ -101,6 +109,7 @@ export const buildHome = (models: Models["home"], plan: HomePlan): HomeScene => 
       cover.visible = flat < 1;
       cover.scale.y = 1 - 0.8 * flat;
     },
+    water: supplies.show,
     light: (time) => {
       daylight.value = time === "Evening" ? EVENING_LIGHT : DAYLIGHT;
     },

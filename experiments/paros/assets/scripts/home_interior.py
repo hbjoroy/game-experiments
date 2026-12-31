@@ -198,6 +198,8 @@ def export(src: dict, world: dict) -> dict:
             "heading": heading(-hx, -hy),
             "look": heading(*bed["look"]),
         },
+        # where the drinking water stands in the kitchen (the errand of the first day)
+        "water": [*at(*src["water"][:2]), z(src["water"][2])],
         "door": {"pos": at((door[0] + door[2]) / 2, -0.9), "facing": heading(0, -1)},
     }
 

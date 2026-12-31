@@ -1,12 +1,14 @@
 // Development page (people.html, not part of the game build): every modelled person side by side,
 // in any pose, to check a new recipe or a change to the animation.
 //   ?pose=Idle|Walk|Jog|Sprint|Air|Climb|Mantle|Swim|Talk   ?only=<id>,<id>   ?yaw=<radians>
+//   ?carry=Empties|Bottled|Filtered   what hangs from the right hand
 //   ?d=<camera distance>   ?cy=<height the camera looks at>   (a portrait: ?only=<id>&d=1.5&cy=1.52)
 
 import * as THREE from "three";
 import type { Look } from "./types";
 import type { Pose } from "./render/character";
 import { createPerson, modelIds } from "./render/people";
+import { createSupplies } from "./render/water";
 
 const POSES: Readonly<Record<string, Pose>> = {
   Idle: { kind: "Idle" },
@@ -23,6 +25,7 @@ const POSES: Readonly<Record<string, Pose>> = {
 const LOOK: Look = { skin: "#e2bfa3", hair: "#6b4a2f", top: "#f1ece0", bottom: "#8a7d68", build: "Lean", height: 1.72 };
 
 const params = new URLSearchParams(window.location.search);
+const carry = params.get("carry");
 const only = params.get("only")?.split(",");
 const ids = modelIds().filter((id) => !only || only.includes(id));
 let pose: Pose = POSES[params.get("pose") ?? "Idle"] ?? { kind: "Idle" };
@@ -52,6 +55,11 @@ const people = ids.map((id, i) => {
   person.object.position.x = (i - (ids.length - 1) / 2) * spacing;
   person.object.rotation.y = Number(params.get("yaw") ?? 0.4);
   person.attend(0);
+  if (carry === "Empties" || carry === "Bottled" || carry === "Filtered") {
+    const load = createSupplies();
+    load.show(carry);
+    person.carry(load.object);
+  }
   scene.add(person.object);
   return person;
 });

@@ -21,10 +21,15 @@ export type Pose =
   | { readonly kind: "Swim"; readonly speed: number }
   | { readonly kind: "Talk"; readonly speaking: boolean };
 
+/** Whether something heavy hangs from the right hand: that arm then stays straight down. */
+export type Hands = "Free" | "Laden";
+
 export type Character = {
   readonly object: THREE.Group;
+  /** The palm of the right hand. */
+  readonly hand: THREE.Object3D;
   /** Advance the animation (cosmetic only) and apply the pose. */
-  readonly update: (pose: Pose, dt: number) => void;
+  readonly update: (pose: Pose, hands: Hands, dt: number) => void;
 };
 
 type Joints = {
@@ -130,7 +135,7 @@ const joint = (parent: THREE.Object3D, x: number, y: number, z: number): THREE.O
   return j;
 };
 
-const build = (look: Look): { readonly root: THREE.Group; readonly joints: Joints; readonly hipHeight: number } => {
+const build = (look: Look): { readonly root: THREE.Group; readonly joints: Joints; readonly hand: THREE.Object3D; readonly hipHeight: number } => {
   const s = look.height / 1.75;
   const w = BUILD_WIDTH[look.build] * s;
   const skin = skinMaterial(look.skin);
@@ -212,7 +217,7 @@ const build = (look: Look): { readonly root: THREE.Group; readonly joints: Joint
   });
   neck.add(head, hairCap, nose, ...eyes, ...ears);
 
-  const arm = (side: number): readonly [THREE.Object3D, THREE.Object3D] => {
+  const arm = (side: number): readonly [THREE.Object3D, THREE.Object3D, THREE.Object3D] => {
     const shoulder = joint(spine, side * 0.19 * w, 0.4 * s, 0);
     shoulder.add(limb(0.05 * w, 0.29 * s, top, 0.042 * w));
     const elbow = joint(shoulder, 0, -0.29 * s, 0);
@@ -222,7 +227,7 @@ const build = (look: Look): { readonly root: THREE.Group; readonly joints: Joint
     hand.position.y = -0.29 * s;
     hand.castShadow = true;
     elbow.add(hand);
-    return [shoulder, elbow];
+    return [shoulder, elbow, hand];
   };
   const leg = (side: number): readonly [THREE.Object3D, THREE.Object3D] => {
     const thigh = joint(hips, side * 0.09 * w, -0.04 * s, 0);
@@ -236,12 +241,13 @@ const build = (look: Look): { readonly root: THREE.Group; readonly joints: Joint
     return [thigh, knee];
   };
   const [shoulderL, elbowL] = arm(1);
-  const [shoulderR, elbowR] = arm(-1);
+  const [shoulderR, elbowR, hand] = arm(-1);
   const [thighL, kneeL] = leg(1);
   const [thighR, kneeR] = leg(-1);
   return {
     root,
     joints: { body, hips, spine, neck, shoulderL, shoulderR, elbowL, elbowR, thighL, thighR, kneeL, kneeR },
+    hand,
     hipHeight,
   };
 };
@@ -391,6 +397,24 @@ const targetFor = (pose: Pose, phase: number, time: number, hip: number): Target
   }
 };
 
+/** The arm that carries: held a little away from the leg, hardly swinging. Climbing takes both hands,
+ * laden or not. */
+const laden = (pose: Pose, t: Target): Target => {
+  switch (pose.kind) {
+    case "Idle":
+    case "Move":
+    case "Talk":
+    case "Air":
+      return { ...t, shoulderR: t.shoulderR * 0.12, spreadR: 0.2, elbowR: 0.08, spreadL: t.spreadL + 0.08 };
+    case "Lie":
+    case "Rise":
+    case "Climb":
+    case "Mantle":
+    case "Swim":
+      return t;
+  }
+};
+
 /** How fast the cycle phase advances for a pose (radians per second), on legs `leg` times as long as
  * those of someone 1.75 m tall. */
 const phaseRate = (pose: Pose, leg: number): number => {
@@ -415,16 +439,17 @@ const phaseRate = (pose: Pose, leg: number): number => {
 /** Turns poses into joint targets over time: the gait cycle, and easing from one pose to the next.
  * Its state is cosmetic and local to one character. Shared by the stand-in figure below and the
  * modelled people (people.ts). */
-export type Animator = (pose: Pose, dt: number) => Target;
+export type Animator = (pose: Pose, hands: Hands, dt: number) => Target;
 
 export const createAnimator = (hipHeight: number): Animator => {
   let phase = Math.random() * Math.PI * 2;
   let time = Math.random() * 100;
   let current: Target = NEUTRAL;
-  return (pose, dt) => {
+  return (pose, hands, dt) => {
     phase += phaseRate(pose, hipHeight / 0.93) * dt;
     time += dt;
-    const target = targetFor(pose, phase, time, hipHeight);
+    const free = targetFor(pose, phase, time, hipHeight);
+    const target = hands === "Laden" ? laden(pose, free) : free;
     const k = 1 - Math.exp(-dt * (pose.kind === "Move" || pose.kind === "Swim" ? 18 : 10));
     // Nobody falls into the bed: the first frame lies in it already.
     if (pose.kind === "Lie" && current === NEUTRAL) current = target;
@@ -439,11 +464,11 @@ export const createAnimator = (hipHeight: number): Animator => {
 };
 
 export const createCharacter = (look: Look): Character => {
-  const { root, joints, hipHeight } = build(look);
+  const { root, joints, hand, hipHeight } = build(look);
   const animate = createAnimator(hipHeight);
 
-  const update = (pose: Pose, dt: number): void => {
-    const current = animate(pose, dt);
+  const update = (pose: Pose, hands: Hands, dt: number): void => {
+    const current = animate(pose, hands, dt);
     const j = joints;
     j.body.rotation.x = current.bodyPitch;
     j.body.position.y = current.bodyLift;
@@ -461,5 +486,5 @@ export const createCharacter = (look: Look): Character => {
     j.kneeR.rotation.x = current.kneeR;
   };
 
-  return { object: root, update };
+  return { object: root, hand, update };
 };

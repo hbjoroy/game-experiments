@@ -12,9 +12,15 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
 import type { Look } from "../types";
-import { createAnimator, createCharacter, type Character, type Pose, type Target } from "./character";
+import { createAnimator, createCharacter, type Character, type Hands, type Pose, type Target } from "./character";
+import { GRIP } from "./water";
 
-export type Person = Character & {
+export type Person = {
+  readonly object: THREE.Group;
+  /** Advance the animation (cosmetic only) and apply the pose. */
+  readonly update: (pose: Pose, dt: number) => void;
+  /** Hang something from the right hand by its handle, or let go of it. */
+  readonly carry: (load: THREE.Object3D | undefined) => void;
   /** Tell the person how far away the viewer is (metres): loads the model when near, hides the
    * person when too far to see. */
   readonly attend: (distance: number) => void;
@@ -162,14 +168,18 @@ const modelled = (model: THREE.Object3D, look: Look): Character => {
   object.add(body);
   const hipHeight = look.height * 0.53;
   const animate = createAnimator(hipHeight);
-  const update = (pose: Pose, dt: number): void => {
-    const t = animate(pose, dt);
+  const hand = model.getObjectByName("middle_01_r");
+  if (!hand) throw new Error("person model has no right hand");
+  const update = (pose: Pose, hands: Hands, dt: number): void => {
+    const t = animate(pose, hands, dt);
     body.rotation.x = t.bodyPitch;
     body.position.y = t.bodyLift + t.hipsBob;
     apply(t);
   };
-  return { object, update };
+  return { object, hand, update };
 };
+
+const palm = new THREE.Vector3();
 
 export const createPerson = (id: string, look: Look): Person => {
   const object = new THREE.Group();
@@ -177,9 +187,21 @@ export const createPerson = (id: string, look: Look): Person => {
   let shown: Character = createCharacter(look);
   let requested = false;
   let disposed = false;
+  let load: THREE.Object3D | undefined;
   object.add(shown.object);
 
-  const load = (from: string): void => {
+  /** Hanging things hang: they follow the palm, not its turning. */
+  const hang = (thing: THREE.Object3D, pose: Pose): void => {
+    thing.visible = pose.kind !== "Lie" && pose.kind !== "Rise" && pose.kind !== "Swim";
+    // Climbing takes both hands: then it hangs at the hip.
+    if (pose.kind === "Climb" || pose.kind === "Mantle") palm.set(-0.25, look.height * 0.5, -0.12);
+    else object.worldToLocal(shown.hand.getWorldPosition(palm));
+    // Long side along the way you walk, clear of the leg.
+    thing.position.set(palm.x - 0.05, palm.y - GRIP, palm.z);
+    thing.rotation.y = Math.PI / 2;
+  };
+
+  const fetchModel = (from: string): void => {
     requested = true;
     loader
       .loadAsync(from)
@@ -189,7 +211,7 @@ export const createPerson = (id: string, look: Look): Person => {
           return;
         }
         const next = modelled(gltf.scene, look);
-        next.update({ kind: "Idle" }, 0);
+        next.update({ kind: "Idle" }, "Free", 0);
         object.remove(shown.object);
         release(shown.object);
         object.add(next.object);
@@ -200,10 +222,19 @@ export const createPerson = (id: string, look: Look): Person => {
 
   return {
     object,
-    update: (pose, dt) => shown.update(pose, dt),
+    update: (pose, dt) => {
+      shown.update(pose, load ? "Laden" : "Free", dt);
+      if (load) hang(load, pose);
+    },
+    carry: (thing) => {
+      if (thing === load) return;
+      if (load) object.remove(load);
+      if (thing) object.add(thing);
+      load = thing;
+    },
     attend: (distance) => {
       object.visible = distance < SHOW_WITHIN;
-      if (url && !requested && distance < LOAD_WITHIN) load(url);
+      if (url && !requested && distance < LOAD_WITHIN) fetchModel(url);
     },
     dispose: () => {
       disposed = true;

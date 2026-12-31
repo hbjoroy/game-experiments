@@ -15,6 +15,7 @@ import { buildEnvironment } from "./render/environment";
 import { loadModels } from "./render/models";
 import { createPost, qualityFrom } from "./render/post";
 import { waterKiosk } from "./render/kiosk";
+import { createSupplies, inHand, inKitchen } from "./render/water";
 import { buildTown, toThree } from "./render/town";
 import { createStreaming, DEFAULT_OPTIONS, type StreamStats, type StreamingOptions } from "./streaming";
 import type { BaseData, Effect, Explore, GameEvent, HomePlan, Look, Neighbourhood, Player, Vec2, View } from "./types";
@@ -152,6 +153,7 @@ const main = async (): Promise<void> => {
   scene.add(town.group);
   const home = buildHome(models.home, homePlan);
   scene.add(home.group);
+  const carried = createSupplies();
   const streaming = createStreaming(manifest, town, game, streamingOptions(params));
   // The distant hills arrive when they arrive: nothing waits for them. (`?backdrop=0`, a development
   // aid, leaves them out, to measure what they cost.)
@@ -334,6 +336,10 @@ const main = async (): Promise<void> => {
         player.object.position.copy(shown);
         player.object.rotation.y = yawOf(p.heading);
         home.sleeper(p.motion);
+        home.water(inKitchen(phase.day.stage));
+        const load = inHand(phase.day.stage);
+        carried.show(load);
+        player.carry(load && carried.object);
         const talkingTo = phase.activity.kind === "Talking" ? phase.activity.person : -1;
         player.update(poseOf(p, prevZ, dt, talkingTo >= 0), dt);
         prevZ = p.pos[2];
