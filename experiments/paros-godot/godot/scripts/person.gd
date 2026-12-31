@@ -4,7 +4,7 @@ extends Node3D
 ## by the rules, which say it each frame through [method show_motion].
 ##
 ## The origin is between the feet on the ground and the person faces +x, so `rotation.y` is the
-## rules' heading. When swimming the origin is 1.25 m under the water; when lying it is on the
+## rules' heading. When swimming the origin is 1.25 m (times the body scale) under the water; when lying it is on the
 ## mattress under the hips, with the feet towards +x.
 ##
 ## The clips (models/people/motion.glb, see docs/people.md) hold local rotations that fit every body.
@@ -143,8 +143,8 @@ class Clip:
 
 
 ## Load the person `id` (a file in models/people/) and stand them up, `height` metres tall (0: as tall
-## as they were made).
-func setup(id: String, height: float) -> void:
+## as they were made), all of that times `share` (the rules' body_scale).
+func setup(id: String, height: float, share := 1.0) -> void:
 	_load_shared()
 	_random.seed = hash(id)
 	for child in get_children():
@@ -152,7 +152,7 @@ func setup(id: String, height: float) -> void:
 	var model: Node3D = (load(FOLDER + id + ".glb") as PackedScene).instantiate()
 	add_child(model)
 	var about: Dictionary = _looks[id]
-	_size = height / float(about["height"]) if height > 0.0 else 1.0
+	_size = share * (height / float(about["height"]) if height > 0.0 else 1.0)
 	model.scale = Vector3.ONE * _size
 	_hip_to_feet = float(about["leg"]) / _clip_leg
 	_skeleton = model.find_children("*", "Skeleton3D")[0]

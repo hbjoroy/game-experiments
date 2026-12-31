@@ -24,7 +24,7 @@ the motion is motion capture from Carnegie Mellon University, retargeted by scri
 
 A person faces **+x**, y is up, and the right hand is at +z; the origin is on the ground between the feet. In Godot
 `rotation.y` is therefore the heading of the rules (radians counter-clockwise from east), with nothing to add. While
-swimming the origin is 1.25 m below the surface; while lying it is on the mattress under the hips, feet towards +x.
+swimming the origin is 1.25 m (times `body_scale`) below the surface; while lying it is on the mattress under the hips, feet towards +x.
 
 ## Using a person
 

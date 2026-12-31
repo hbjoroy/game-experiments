@@ -93,6 +93,9 @@ Nothing in `godot/town`, `godot/textures`, `godot/models` or `godot/materials` i
   Windows crashes in the code it makes for a pixel shader (`d3d10warp!PixelJITProcessor::ExecuteJIT`), in an empty project with one cube
   too. CI therefore puts Microsoft's current one (the `Microsoft.Direct3D.WARP` package, for testing only) next to the game; it is not in
   the package we hand out.
+- 2026-12-31: **People are nine tenths of life size** (`movement::BODY`, as in `paros`): at full size they were clumsy to steer indoors.
+  The one number sets the body's width and headroom, how deep a swimmer floats, how tall everybody is drawn and how high the camera
+  looks (`ParosGame.body_scale()`). Speeds, jumps and climbs stay as they were. The people's models are still made life size.
 
 ## Ideas / next steps
 

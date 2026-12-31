@@ -134,7 +134,7 @@ func _populate(home: Vector2) -> void:
 		if at.distance_to(home) > STROLL_NEAR or not ResourceLoader.exists("res://models/people/%s.glb" % p["id"]):
 			continue
 		var node := Person.new()
-		node.setup(p["id"], float(p["look"]["height"]))
+		node.setup(p["id"], float(p["look"]["height"]), ParosGame.body_scale())
 		add_child(node)
 		node.position = Vector3(at.x, game.ground_height(at.x, at.y), -at.y)
 		node.rotation.y = float(p["facing"])
@@ -145,7 +145,7 @@ func _become() -> void:
 	if player != null:
 		player.queue_free()
 	player = Person.new()
-	player.setup(Options.player, 0.0)
+	player.setup(Options.player, 0.0, ParosGame.body_scale())
 	add_child(player)
 
 
@@ -241,7 +241,7 @@ func _play(delta: float) -> void:
 
 	var inside := game.indoors()
 	var shot := "Bed" if motion == "Lying" else "Room" if inside else "Open"
-	eye.follow(player.position, shot, delta)
+	eye.follow(player.position, shot, ParosGame.body_scale(), delta)
 	player.visible = eye.shows_person()
 	if town.bed_clothes != null:
 		town.bed_clothes.visible = motion == "Lying"
@@ -252,7 +252,7 @@ func _play(delta: float) -> void:
 ## The rules say where a sleeper's feet are, the model lies by its hips.
 func _in_bed(motion: String) -> Vector3:
 	var still := 1.0 if motion == "Lying" else 1.0 - smoothstep(0.0, 0.7, game.motion_progress()) if motion == "GettingUp" else 0.0
-	return -Vector3(cos(game.player_heading()), 0.0, -sin(game.player_heading())) * HIPS_TO_FEET * still
+	return -Vector3(cos(game.player_heading()), 0.0, -sin(game.player_heading())) * HIPS_TO_FEET * ParosGame.body_scale() * still
 
 
 ## The rules walk on the plain ground; kerbs, steps and mats are only drawn. Stand on what is drawn.
@@ -283,9 +283,9 @@ func _animate_folk(talking: int, feet: Vector3, delta: float) -> void:
 			continue
 		var wanted: float = atan2(-to.z, to.x) if i == talking else folk[i]["facing"]
 		node.rotation.y = lerp_angle(node.rotation.y, wanted, 1.0 - exp(-delta * 5.0))
-		node.look_at_point = feet + Vector3.UP * 1.55 if near < 5.0 else Vector3.INF
+		node.look_at_point = feet + Vector3.UP * 1.55 * ParosGame.body_scale() if near < 5.0 else Vector3.INF
 		node.show_motion("Talking" if i == talking else "Idle", 0.0, 0.0, delta)
-	player.look_at_point = (folk[talking]["node"] as Person).position + Vector3.UP * 1.5 if folk.has(talking) else Vector3.INF
+	player.look_at_point = (folk[talking]["node"] as Person).position + Vector3.UP * 1.5 * ParosGame.body_scale() if folk.has(talking) else Vector3.INF
 
 
 ## The opening: slow camera moves round the harbour, one after another.

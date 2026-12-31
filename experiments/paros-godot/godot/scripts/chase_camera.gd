@@ -3,10 +3,11 @@ extends Camera3D
 ## Over the shoulder of whoever walks: turned by mouse or stick, pulled in when a wall comes between,
 ## closer and wider indoors.
 
-## reach (metres back), lens (degrees), height looked at, how far to the side the person stands
+## reach (metres back), lens (degrees), height looked at on a full-size person, how far to the side the person stands
 const FRAMING := {
 	"Open": {"reach": 3.6, "lens": 58.0, "height": 1.52, "side": 0.38, "ease": 14.0},
-	"Room": {"reach": 1.9, "lens": 68.0, "height": 1.52, "side": 0.18, "ease": 5.0},
+	# In a room at the eyes, not the shoulders: lower down the furniture gets in the way.
+	"Room": {"reach": 1.9, "lens": 68.0, "height": 1.66, "side": 0.18, "ease": 5.0},
 	"Bed": {"reach": 2.1, "lens": 66.0, "height": 0.35, "side": 0.0, "ease": 5.0},
 }
 const BODY := 0.16 ## the camera's own radius
@@ -51,9 +52,9 @@ func shows_person() -> bool:
 	return _back > TOO_CLOSE
 
 
-func follow(feet: Vector3, shot: String, delta: float) -> void:
+func follow(feet: Vector3, shot: String, body_scale: float, delta: float) -> void:
 	var framing: Dictionary = FRAMING[shot]
-	var head := feet + Vector3.UP * float(framing["height"])
+	var head := feet + Vector3.UP * float(framing["height"]) * body_scale
 	var reach: float = framing["reach"] * (zoom if shot == "Open" else minf(zoom, 1.0))
 	if not _started:
 		_started = true

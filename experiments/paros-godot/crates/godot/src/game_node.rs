@@ -190,6 +190,12 @@ impl ParosGame {
         json(&game::view(&self.world, &self.state))
     }
 
+    /// How big people are drawn, against the heights in the data (`movement::BODY`).
+    #[func]
+    fn body_scale() -> f32 {
+        game::movement::BODY
+    }
+
     /// Height of the ground at a map position, for placing things that are only drawn.
     #[func]
     fn ground_height(&self, x: f32, y: f32) -> f32 {
