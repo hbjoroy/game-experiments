@@ -1,0 +1,79 @@
+{
+ "leg": 0.881,
+ "clips": {
+  "idle": {
+   "seconds": 10.0,
+   "loop": true
+  },
+  "talk": {
+   "seconds": 3.7,
+   "loop": true
+  },
+  "talk_2": {
+   "seconds": 3.2,
+   "loop": true
+  },
+  "talk_3": {
+   "seconds": 15.9,
+   "loop": true
+  },
+  "walk": {
+   "seconds": 1.0413,
+   "stride": 1.666,
+   "loop": true
+  },
+  "jog": {
+   "seconds": 0.6854,
+   "stride": 2.6732,
+   "loop": true
+  },
+  "sprint": {
+   "seconds": 0.56,
+   "stride": 3.696,
+   "loop": true
+  },
+  "jump": {
+   "seconds": 0.6667,
+   "loop": false
+  },
+  "leap": {
+   "seconds": 0.6333,
+   "loop": false
+  },
+  "land": {
+   "seconds": 0.9333,
+   "loop": false
+  },
+  "swim": {
+   "seconds": 2.1167,
+   "stride": 1.27,
+   "loop": true
+  },
+  "breast": {
+   "seconds": 1.4833,
+   "stride": 0.89,
+   "loop": true
+  },
+  "lie": {
+   "seconds": 8.0,
+   "loop": true
+  },
+  "get_up": {
+   "seconds": 2.2,
+   "loop": false
+  },
+  "climb": {
+   "seconds": 0.5208,
+   "stride": 1.25,
+   "loop": true
+  },
+  "mantle": {
+   "seconds": 0.46,
+   "loop": false
+  },
+  "tread": {
+   "seconds": 1.9,
+   "loop": true
+  }
+ }
+}

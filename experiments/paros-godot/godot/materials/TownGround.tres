@@ -1,0 +1,69 @@
+[gd_resource type="ShaderMaterial" load_steps=32 format=3]
+
+[ext_resource type="Shader" path="res://shaders/ground.gdshader" id="s"]
+[ext_resource type="Texture2D" path="res://textures/ground_a.png" id="t0"]
+[ext_resource type="Texture2D" path="res://textures/ground_b.png" id="t1"]
+[ext_resource type="Texture2D" path="res://textures/ground_wear.webp" id="t2"]
+[ext_resource type="Texture2D" path="res://textures/asphalt_col.webp" id="t3"]
+[ext_resource type="Texture2D" path="res://textures/asphalt_nor.webp" id="t4"]
+[ext_resource type="Texture2D" path="res://textures/asphalt_orm.webp" id="t5"]
+[ext_resource type="Texture2D" path="res://textures/concrete_col.webp" id="t6"]
+[ext_resource type="Texture2D" path="res://textures/concrete_nor.webp" id="t7"]
+[ext_resource type="Texture2D" path="res://textures/concrete_orm.webp" id="t8"]
+[ext_resource type="Texture2D" path="res://textures/quay_col.webp" id="t9"]
+[ext_resource type="Texture2D" path="res://textures/quay_nor.webp" id="t10"]
+[ext_resource type="Texture2D" path="res://textures/quay_orm.webp" id="t11"]
+[ext_resource type="Texture2D" path="res://textures/crazy_col.webp" id="t12"]
+[ext_resource type="Texture2D" path="res://textures/crazy_nor.webp" id="t13"]
+[ext_resource type="Texture2D" path="res://textures/crazy_orm.webp" id="t14"]
+[ext_resource type="Texture2D" path="res://textures/tiles_col.webp" id="t15"]
+[ext_resource type="Texture2D" path="res://textures/tiles_nor.webp" id="t16"]
+[ext_resource type="Texture2D" path="res://textures/tiles_orm.webp" id="t17"]
+[ext_resource type="Texture2D" path="res://textures/dirt_col.webp" id="t18"]
+[ext_resource type="Texture2D" path="res://textures/dirt_nor.webp" id="t19"]
+[ext_resource type="Texture2D" path="res://textures/dirt_orm.webp" id="t20"]
+[ext_resource type="Texture2D" path="res://textures/gravel_col.webp" id="t21"]
+[ext_resource type="Texture2D" path="res://textures/gravel_nor.webp" id="t22"]
+[ext_resource type="Texture2D" path="res://textures/gravel_orm.webp" id="t23"]
+[ext_resource type="Texture2D" path="res://textures/dry_grass_col.webp" id="t24"]
+[ext_resource type="Texture2D" path="res://textures/dry_grass_nor.webp" id="t25"]
+[ext_resource type="Texture2D" path="res://textures/dry_grass_orm.webp" id="t26"]
+[ext_resource type="Texture2D" path="res://textures/concrete_old_col.webp" id="t27"]
+[ext_resource type="Texture2D" path="res://textures/concrete_old_nor.webp" id="t28"]
+[ext_resource type="Texture2D" path="res://textures/concrete_old_orm.webp" id="t29"]
+
+[resource]
+render_priority = 0
+shader = ExtResource("s")
+shader_parameter/map_a = ExtResource("t0")
+shader_parameter/map_b = ExtResource("t1")
+shader_parameter/map_wear = ExtResource("t2")
+shader_parameter/window = 350.0
+shader_parameter/tint = PackedVector4Array(0.692, 0.716, 0.713, 0.5, 3.246, 2.975, 2.821, 0.4, 1.675, 1.91, 2.224, 0.36, 2.018, 1.904, 1.845, 0.5, 2.075, 1.551, 1.258, 0.7, 1.095, 1.299, 1.461, 0.4, 1.048, 1.672, 2.574, 0.5, 0.738, 0.834, 0.687, 0.4, 1.394, 1.563, 2.021, 0.35)
+shader_parameter/col0 = ExtResource("t3")
+shader_parameter/nor0 = ExtResource("t4")
+shader_parameter/orm0 = ExtResource("t5")
+shader_parameter/col1 = ExtResource("t6")
+shader_parameter/nor1 = ExtResource("t7")
+shader_parameter/orm1 = ExtResource("t8")
+shader_parameter/col2 = ExtResource("t9")
+shader_parameter/nor2 = ExtResource("t10")
+shader_parameter/orm2 = ExtResource("t11")
+shader_parameter/col3 = ExtResource("t12")
+shader_parameter/nor3 = ExtResource("t13")
+shader_parameter/orm3 = ExtResource("t14")
+shader_parameter/col4 = ExtResource("t15")
+shader_parameter/nor4 = ExtResource("t16")
+shader_parameter/orm4 = ExtResource("t17")
+shader_parameter/col5 = ExtResource("t18")
+shader_parameter/nor5 = ExtResource("t19")
+shader_parameter/orm5 = ExtResource("t20")
+shader_parameter/col6 = ExtResource("t21")
+shader_parameter/nor6 = ExtResource("t22")
+shader_parameter/orm6 = ExtResource("t23")
+shader_parameter/col7 = ExtResource("t24")
+shader_parameter/nor7 = ExtResource("t25")
+shader_parameter/orm7 = ExtResource("t26")
+shader_parameter/col8 = ExtResource("t27")
+shader_parameter/nor8 = ExtResource("t28")
+shader_parameter/orm8 = ExtResource("t29")

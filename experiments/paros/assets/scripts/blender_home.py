@@ -572,8 +572,9 @@ def cover(sk: Sketch, b: dict) -> None:
     w, d = (y1 - y0) / 2, (x1 - x0) / 2
     across = (sk.at(b["lie"][0], b["lie"][1], 0) - sk.at((x0 + x1) / 2, (y0 + y1) / 2, 0)).dot(m.to_3x3().col[0])
     feet = b["lie"][0] - (x0 + x1) / 2
-    # how high the body lifts them (above the mattress), from the feet up to the chest
-    shape = [(-0.22, 0.12), (-0.08, 0.33), (0.12, 0.36), (0.32, 0.26), (0.9, 0.25), (1.2, 0.28), (1.4, 0.27)]
+    # how high the body lifts them (above the mattress), from the feet up to the chest (of someone
+    # nine tenths of life size, as the rules have people: movement::BODY)
+    shape = [(-0.2, 0.12), (-0.07, 0.3), (0.11, 0.33), (0.29, 0.24), (0.81, 0.23), (1.08, 0.25), (1.26, 0.25)]
 
     def lift(back: float) -> float:
         for (a, ha), (c, hc) in zip(shape, shape[1:]):
@@ -582,7 +583,7 @@ def cover(sk: Sketch, b: dict) -> None:
                 return ha + (hc - ha) * k * k * (3 - 2 * k)
         return shape[0][1] if back < shape[0][0] else shape[-1][1]
 
-    y_top, y_foot = feet - 1.34, d - 0.1
+    y_top, y_foot = feet - 1.18, d - 0.1
 
     def f(s, t):
         x, y = (2 * s - 1) * (w + 0.055), y_top + t * (y_foot - y_top)

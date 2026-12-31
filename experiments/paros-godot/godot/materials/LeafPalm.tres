@@ -1,0 +1,17 @@
+[gd_resource type="ShaderMaterial" load_steps=5 format=3]
+
+[ext_resource type="Shader" path="res://shaders/foliage.gdshader" id="shader"]
+[ext_resource type="Texture2D" path="res://textures/veg_palm_col.webp" id="col"]
+[ext_resource type="Texture2D" path="res://textures/veg_palm_nor.webp" id="nor"]
+[ext_resource type="Texture2D" path="res://textures/veg_palm_orm.webp" id="orm"]
+
+[resource]
+render_priority = 0
+shader = ExtResource("shader")
+shader_parameter/albedo_map = ExtResource("col")
+shader_parameter/normal_map = ExtResource("nor")
+shader_parameter/orm_map = ExtResource("orm")
+shader_parameter/through = 0.7
+shader_parameter/shine = 0.14
+shader_parameter/sway_metres = 0.1
+shader_parameter/flutter_metres = 0.008

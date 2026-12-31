@@ -653,6 +653,11 @@ ML Building Footprints inside the bbox, cut from the Greece file for quadkey 122
   never arrived on a phone.
 - 2026-12-23 — **Installable app with offline play (PWA)**: `web/public/manifest.json` + icons, and `web/public/sw.js`, registered by `web/src/pwa.ts` in production builds only. Hashed `assets/` are cached first; everything else is network-first with a cache fallback, so a deploy shows up at once and one visit is enough to play offline. The cache is named after the worker's scope because all games share the games.bjoroy.me origin. `sw.js` and `pwa.ts` are identical copies in air-pocket, arcweld and paros: a candidate for `shared/`. World files are cached as they stream in, so offline play covers the parts of town already visited.
 - 2026-12-28 — **One visit really is enough for offline play**: the first version lost files in two ways. The page sent its list of loaded files once, so anything still downloading then was never cached; and the worker deleted every cached asset missing from that list, which an offline reload sends before most files have been asked for, so it wiped its own cache. Now `pwa.ts` reports every download as it finishes (`PerformanceObserver`), and `sw.js` only drops assets the running build no longer mentions, found by following file names through the page's own scripts and styles. Offline, an exact `?v=` match now wins over an earlier deploy's copy of a world file. Rejected: a build-time list of every file to download up front, because the whole town is a 23 MB download and most of it is never visited. `sw.js` and `pwa.ts` are still identical in air-pocket, arcweld and paros.
+- 2026-12-31 — **People are nine tenths of life size** (`movement::BODY`), by the owner's wish: at full size they were clumsy to steer
+  indoors. The rooms and streets stay life size, but the camera follows from behind, so a real body fills a room. The one number sets the
+  body's width and headroom, how deep a swimmer floats, how tall everybody is drawn and how high the camera looks (`body_scale()` tells the
+  client). Speeds, jumps and climbs stay as they were, so every roof can still be reached. In the home's rooms and corridor that gives 5 to 22% more floor
+  to stand on. Indoors the camera now looks at the eyes instead of the shoulders: lower down, plants and tables got in the way.
 
 ## Businesses
 

@@ -13,7 +13,7 @@ type Framing = {
   /** The farthest the camera stands back, metres. */
   readonly reach: number;
   readonly fov: number;
-  /** Height above the feet it looks at. */
+  /** Height above the feet it looks at, on a full-size person. */
   readonly height: number;
   /** Air kept between the camera and a wall, and the closest it comes to the player. */
   readonly margin: number;
@@ -22,7 +22,8 @@ type Framing = {
 
 const FRAMING: Readonly<Record<Shot, Framing>> = {
   Open: { reach: Infinity, fov: 55, height: 1.55, margin: 0.3, closest: 0.6 },
-  Room: { reach: 2.3, fov: 66, height: 1.5, margin: 0.16, closest: 0.2 },
+  // In a room at the eyes, not the shoulders: lower down the furniture gets in the way.
+  Room: { reach: 2.3, fov: 66, height: 1.66, margin: 0.16, closest: 0.2 },
   Bed: { reach: 2.3, fov: 66, height: 0.35, margin: 0.16, closest: 0.2 },
 };
 
@@ -47,7 +48,8 @@ export type CameraRig = {
 const MIN_PITCH = -0.35;
 const MAX_PITCH = 1.2;
 
-export const createCameraRig = (initialYaw: number): CameraRig => {
+/** `bodyScale` is how big people are drawn against life (the core's `body_scale`). */
+export const createCameraRig = (initialYaw: number, bodyScale: number): CameraRig => {
   const camera = new THREE.PerspectiveCamera(55, 1, 0.1, 10000);
   camera.layers.enable(DETAIL_LAYER);
   const raycaster = new THREE.Raycaster();
@@ -75,7 +77,7 @@ export const createCameraRig = (initialYaw: number): CameraRig => {
 
   const follow = (target: THREE.Vector3, dt: number, solids: readonly THREE.Object3D[], ground: HeightField, shot: Shot): void => {
     const framing = FRAMING[shot];
-    const head = target.clone().add(new THREE.Vector3(0, framing.height, 0));
+    const head = target.clone().add(new THREE.Vector3(0, framing.height * bodyScale, 0));
     if (!started) {
       focus.copy(head);
       shown = Math.min(distance, framing.reach);

@@ -1,0 +1,19 @@
+[gd_resource type="ShaderMaterial" load_steps=6 format=3]
+
+[ext_resource type="Shader" path="res://shaders/room.gdshader" id="s"]
+[ext_resource type="Texture2D" path="res://textures/stucco_col.webp" id="t0"]
+[ext_resource type="Texture2D" path="res://textures/stucco_nor.webp" id="t1"]
+[ext_resource type="Texture2D" path="res://textures/stucco_orm.webp" id="t2"]
+[ext_resource type="Texture2D" path="res://textures/oak_col.webp" id="t3"]
+
+[resource]
+render_priority = 0
+shader = ExtResource("s")
+shader_parameter/col = ExtResource("t0")
+shader_parameter/nor = ExtResource("t1")
+shader_parameter/orm = ExtResource("t2")
+shader_parameter/grain = ExtResource("t3")
+shader_parameter/tile = 0.8
+shader_parameter/relief = 0.35
+shader_parameter/rough = 1.0
+shader_parameter/own = 0.6

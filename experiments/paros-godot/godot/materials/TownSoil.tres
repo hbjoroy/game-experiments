@@ -1,0 +1,15 @@
+[gd_resource type="ShaderMaterial" load_steps=5 format=3]
+
+[ext_resource type="Shader" path="res://shaders/surface.gdshader" id="s"]
+[ext_resource type="Texture2D" path="res://textures/dirt_col.webp" id="t0"]
+[ext_resource type="Texture2D" path="res://textures/dirt_nor.webp" id="t1"]
+[ext_resource type="Texture2D" path="res://textures/dirt_orm.webp" id="t2"]
+
+[resource]
+render_priority = 0
+shader = ExtResource("s")
+shader_parameter/tile = 0.6
+shader_parameter/tint = Color(0.802, 0.836, 0.886, 1)
+shader_parameter/col = ExtResource("t0")
+shader_parameter/nor = ExtResource("t1")
+shader_parameter/orm = ExtResource("t2")

@@ -1,0 +1,17 @@
+[gd_resource type="ShaderMaterial" load_steps=5 format=3]
+
+[ext_resource type="Shader" path="res://shaders/bark.gdshader" id="shader"]
+[ext_resource type="Texture2D" path="res://textures/veg_bark_broadleaf_col.webp" id="col"]
+[ext_resource type="Texture2D" path="res://textures/veg_bark_broadleaf_nor.webp" id="nor"]
+[ext_resource type="Texture2D" path="res://textures/veg_bark_broadleaf_orm.webp" id="orm"]
+
+[resource]
+render_priority = 0
+shader = ExtResource("shader")
+shader_parameter/albedo_map = ExtResource("col")
+shader_parameter/normal_map = ExtResource("nor")
+shader_parameter/orm_map = ExtResource("orm")
+shader_parameter/brightness = 1.35
+shader_parameter/saturation = 0.6
+shader_parameter/normal_depth = 1.4
+shader_parameter/sway_metres = 0.12

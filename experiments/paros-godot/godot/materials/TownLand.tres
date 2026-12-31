@@ -1,0 +1,11 @@
+[gd_resource type="ShaderMaterial" load_steps=4 format=3]
+
+[ext_resource type="Shader" path="res://shaders/land.gdshader" id="s"]
+[ext_resource type="Texture2D" path="res://textures/dry_grass_col.webp" id="t0"]
+[ext_resource type="Texture2D" path="res://textures/dry_grass_nor.webp" id="t1"]
+
+[resource]
+render_priority = 0
+shader = ExtResource("s")
+shader_parameter/col = ExtResource("t0")
+shader_parameter/nor = ExtResource("t1")
